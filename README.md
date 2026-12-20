@@ -5,6 +5,8 @@
 
 > 👋 **如果你是接手继续开发的朋友，请先阅读 [开发者交接指南（docs/HANDOFF.md）](./docs/HANDOFF.md)！**
 
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
 ---
 
 ## 仓库目录总览

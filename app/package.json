@@ -3,6 +3,7 @@
   "version": "0.3.0",
   "private": true,
   "description": "千岁樱学园熟人联机 3D 校园互动游戏与校内 BBS（统一工作区入口）",
+  "license": "SEE LICENSE IN LICENSE",
   "scripts": {
     "install:all": "npm --prefix server install && npm --prefix client install",
     "dev:server": "npm --prefix server run start",
