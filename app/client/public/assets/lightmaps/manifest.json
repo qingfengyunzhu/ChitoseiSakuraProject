@@ -1,0 +1,44 @@
+{
+  "version": "vol-v2-1797781788",
+  "mode": "whole-map-volume-v2",
+  "hdrScale": 2.0,
+  "threeIntensityMultiplier": 6.28319,
+  "worldWidth": 315.0,
+  "worldDepth": 187.5,
+  "sliceWidth": 2048,
+  "sliceHeight": 1024,
+  "sliceHeightsY": [
+    0.55,
+    2.15,
+    4.15,
+    5.75,
+    7.75,
+    9.35
+  ],
+  "volumes": {
+    "1f": {
+      "url": "/assets/lightmaps/lm_vol_1f.webp",
+      "width": 2048,
+      "height": 2048,
+      "sliceHeight": 1024,
+      "lowZ": 0.55,
+      "highZ": 2.15
+    },
+    "2f": {
+      "url": "/assets/lightmaps/lm_vol_2f.webp",
+      "width": 2048,
+      "height": 2048,
+      "sliceHeight": 1024,
+      "lowZ": 4.15,
+      "highZ": 5.75
+    },
+    "3f": {
+      "url": "/assets/lightmaps/lm_vol_3f.webp",
+      "width": 2048,
+      "height": 2048,
+      "sliceHeight": 1024,
+      "lowZ": 7.75,
+      "highZ": 9.35
+    }
+  }
+}

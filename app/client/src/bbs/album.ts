@@ -85,6 +85,42 @@ export async function deleteAlbumPhoto(id: string): Promise<void> {
   db.close();
 }
 
+export async function deleteAlbumPhotos(ids: string[]): Promise<void> {
+  if (!ids.length) return;
+  const db = await openAlbumDb();
+  await new Promise<void>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    for (const id of ids) store.delete(id);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+}
+
+export async function toggleAlbumPhotoFavorite(id: string): Promise<boolean> {
+  const db = await openAlbumDb();
+  const nextFav = await new Promise<boolean>((resolve, reject) => {
+    const tx = db.transaction(STORE_NAME, "readwrite");
+    const store = tx.objectStore(STORE_NAME);
+    const getReq = store.get(id);
+    getReq.onsuccess = () => {
+      const item = getReq.result as LocalPhoto | undefined;
+      if (!item) {
+        resolve(false);
+        return;
+      }
+      item.favorite = !item.favorite;
+      store.put(item);
+      tx.oncomplete = () => resolve(Boolean(item.favorite));
+    };
+    getReq.onerror = () => reject(getReq.error);
+    tx.onerror = () => reject(tx.error);
+  });
+  db.close();
+  return nextFav;
+}
+
 export function downloadLocalPhoto(photo: LocalPhoto): void {
   const a = document.createElement("a");
   const ts = new Date(photo.createdAt)

@@ -114,8 +114,11 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
             if "SKYBRIDGE" in pair and "CORRIDOR" in pair:
                 return None
             if "GYM1" in pair:
-                if "CORRIDOR" in pair:
+                inner_k, _ = (k1, id1) if k2 == "GYM1" else (k2, id2)
+                if inner_k == "CORRIDOR":
                     return ("GYM1_DOOR", 0, 0)
+                if inner_k in ("STAIR", "ROOM"):
+                    return ("GYM1_SOLID", 0, 0)
                 return None
             if "OUTSIDE" in pair:
                 inner_k, inner_id = (k1, id1) if k2 == "OUTSIDE" else (k2, id2)
@@ -261,7 +264,7 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
 
             thick = (
                 campus_cfg.EXT_WALL_THICK
-                if kind.startswith("EXT") or kind in ("GYM1_DOOR", "SKYBRIDGE_SIDE", "LIB_SEP_WALL", "LIB_ENTRANCE")
+                if kind.startswith("EXT") or kind in ("GYM1_DOOR", "GYM1_SOLID", "SKYBRIDGE_SIDE", "LIB_SEP_WALL", "LIB_ENTRANCE")
                 else campus_cfg.INT_WALL_THICK
             )
             door_ops: list[dict] = []
@@ -418,16 +421,17 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
         else:
             walls_three.append({"floor": 1, "x0": round(coord, 3), "z0": round(-s1, 3), "x1": round(coord, 3), "z1": round(-s0, 3), "thick": round(thick, 3)})
 
-    # Gym 1 North, East, West (split around GYM1_DOOR), South (split around South courtyard entrance)
-    _add_1f_wall_blender("X", gy1 - gwt * 0.5, gx0, gx1, gwt)
+    # Gym 1 North, East, West (offset +0.20m to match build_buildings wx0, split around GYM1_DOOR), South (split around South courtyard entrance)
+    g1_wx0 = gx0 + 0.20
+    _add_1f_wall_blender("X", gy1 - gwt * 0.5, g1_wx0, gx1, gwt)
     _add_1f_wall_blender("Y", gx1 - gwt * 0.5, gy0, gy1, gwt)
-    _add_1f_wall_blender("Y", gx0 + gwt * 0.5, gy0, g1_wdy - 1.0, gwt)
-    _add_1f_wall_blender("Y", gx0 + gwt * 0.5, g1_wdy + 1.0, gy1, gwt)
-    _add_1f_wall_blender("X", gy0 + gwt * 0.5, gx0, gcx - 1.5, gwt)
+    _add_1f_wall_blender("Y", g1_wx0 + gwt * 0.5, gy0, g1_wdy - 1.0, gwt)
+    _add_1f_wall_blender("Y", g1_wx0 + gwt * 0.5, g1_wdy + 1.0, gy1, gwt)
+    _add_1f_wall_blender("X", gy0 + gwt * 0.5, g1_wx0, gcx - 1.5, gwt)
     _add_1f_wall_blender("X", gy0 + gwt * 0.5, gcx + 1.5, gx1, gwt)
 
     # Carve static west door leaf inside Standalone_第一体育馆 as well (MainBuilding_1F leaf already carved)
-    carve_boxes_by_floor[1].append((gx0 - 0.05, gx0 + gwt + 0.08, g1_wdy - 0.94, g1_wdy + 0.94, gz0 - 0.02, gz0 + 2.25))
+    carve_boxes_by_floor[1].append((gx0 - 0.05, g1_wx0 + gwt + 0.10, g1_wdy - 0.94, g1_wdy + 0.94, gz0 - 0.02, gz0 + 2.25))
 
     # Add openable South courtyard double door for Gym 1 + carve its static leaf in Standalone_第一体育馆
     door_counter += 1
@@ -464,6 +468,38 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
     _add_1f_wall_blender("Y", pg_x0 + 0.26, pg_y0, west_open_1[0], 0.20)
     _add_1f_wall_blender("Y", pg_x0 + 0.26, west_open_1[1], west_open_2[0], 0.20)
     _add_1f_wall_blender("Y", pg_x0 + 0.26, west_open_2[1], pg_y1, 0.20)
+
+    # ---- Closed Standalone Buildings: exact ground-level (z <= 3m) perimeter walls + entrance stairs/porticos ----
+    # Enforces full PLAYER_RADIUS pushout along exterior masonry, pilasters & portico columns without blocking overhead eaves!
+    closed_pads = {
+        "theatre": (0.20, 0.20),
+        "gym_2": (0.28, 0.04),
+        "canteen": (0.04, 0.04),
+        "museum": (0.15, 0.15),
+        "observatory": (0.15, 0.15),
+    }
+
+    def _add_1f_closed_box_walls(bx0: float, by0: float, bx1: float, by1: float, thick: float = 0.24):
+        _add_1f_wall_blender("X", by0, bx0, bx1, thick)
+        _add_1f_wall_blender("X", by1, bx0, bx1, thick)
+        _add_1f_wall_blender("Y", bx0, by0, by1, thick)
+        _add_1f_wall_blender("Y", bx1, by0, by1, thick)
+
+    for skey, (px, py) in closed_pads.items():
+        sspec = layout["site"]["standalone_specs"].get(skey)
+        if not sspec:
+            continue
+        bx0, by0, bx1, by1 = campus_cfg.bbox_to_world(*sspec["bbox"])
+        _add_1f_closed_box_walls(bx0 - px, by0 - py, bx1 + px, by1 + py, 0.24)
+        if sspec.get("stair_bbox"):
+            sx0, sy0, sx1, sy1 = campus_cfg.bbox_to_world(*sspec["stair_bbox"])
+            if skey == "theatre":
+                _add_1f_closed_box_walls(sx0 - 1.5, sy0, sx1 + 1.5, by0, 0.24)
+            elif skey == "museum":
+                mcx = 0.5 * (bx0 + bx1)
+                _add_1f_closed_box_walls(mcx - 3.6, sy0, mcx + 3.6, by0, 0.24)
+            else:
+                _add_1f_closed_box_walls(sx0, sy0, sx1, sy1, 0.24)
 
     return walls_three, doors_meta, stairs_meta, {"carve_boxes_by_floor": carve_boxes_by_floor, "states": states}
 
@@ -1132,11 +1168,21 @@ def export_campus_meta(
     furniture_colliders: list[dict],
     chairs: list[dict],
     lamps: list[dict],
+    states: dict[int, dict],
 ) -> Path:
     f1 = layout["floors"][1]
-    grid1: np.ndarray = f1["grid"].astype(np.uint8)
+    grid1: np.ndarray = f1["grid"].astype(np.uint8).copy()
     room_id_grid1: np.ndarray = f1["room_id_grid"].astype(np.uint8)
     z1 = campus_cfg.floor_z(1)
+
+    # Seal 1F closed standalone entrance steps (88 cells) so players cannot walk into closed porticos/steps
+    closed_keys = ("observatory", "theatre", "canteen", "gym_2", "museum")
+    for skey in closed_keys:
+        sspec = layout["site"]["standalone_specs"].get(skey)
+        if sspec and sspec.get("stair_bbox"):
+            sc0, sr0, sc1, sr1 = sspec["stair_bbox"]
+            sub = grid1[sr0:sr1, sc0:sc1]
+            sub[sub == campus_cfg.CID_STAIR] = campus_cfg.CID_ORANGE_D
 
     floors_meta: dict[str, dict] = {}
     rooms_meta = []
@@ -1144,7 +1190,11 @@ def export_campus_meta(
 
     for fnum in (1, 2, 3):
         fd = layout["floors"][fnum]
-        g: np.ndarray = fd["grid"].astype(np.uint8)
+        g: np.ndarray = grid1 if fnum == 1 else fd["grid"].astype(np.uint8).copy()
+        if fnum in (2, 3):
+            # Clear 180 floating non-interior CID_STAIR cells (1F exterior/standalone steps printed on 2F/3F PNGs)
+            non_int_stair = (g == campus_cfg.CID_STAIR) & (~states[fnum]["int_stair_mask"])
+            g[non_int_stair] = campus_cfg.CID_EMPTY
         rg: np.ndarray = fd["room_id_grid"].astype(np.uint8)
         zf = campus_cfg.floor_z(fnum)
         floors_meta[str(fnum)] = {
@@ -1355,7 +1405,7 @@ def main() -> None:
     layout = parse_all_floorplans(save_json=False)
     walls_three, doors_meta, stairs_meta, extra = extract_all_floors_walls_doors_stairs(layout)
     _, furniture_colliders, chairs, lamps = export_campus_glb(extra["carve_boxes_by_floor"], layout)
-    export_campus_meta(layout, walls_three, doors_meta, stairs_meta, furniture_colliders, chairs, lamps)
+    export_campus_meta(layout, walls_three, doors_meta, stairs_meta, furniture_colliders, chairs, lamps, extra["states"])
     print("[Export] Multi-floor 1F-3F campus + Tohoku surroundings export complete!")
 
 

@@ -228,10 +228,10 @@ def _build_single_floor(
     for c0, r0, c1, r1 in mesh_utils.merge_grid_to_rectangles(solid_slab_mask):
         x0, y0, x1, y1 = config.bbox_to_world(c0, r0, c1, r1)
         if fnum == 1:
-            mesh_utils.add_box(bm_struct, x0, y0, slab_z0, x1, y1, z_floor - 0.02, M["concrete_plinth"])
+            mesh_utils.add_box(bm_struct, x0, y0, slab_z0, x1, y1, z_floor - 0.05, M["concrete_plinth"])
         else:
-            mesh_utils.add_box(bm_struct, x0, y0, slab_z0, x1, y1, slab_z0 + 0.04, M["ceiling_white"])
-            mesh_utils.add_box(bm_struct, x0, y0, slab_z0 + 0.04, x1, y1, z_floor - 0.02, M["concrete_plinth"])
+            mesh_utils.add_box(bm_struct, x0, y0, slab_z0, x1, y1, slab_z0 + 0.10, M["ceiling_white"])
+            mesh_utils.add_box(bm_struct, x0, y0, slab_z0 + 0.10, x1, y1, z_floor - 0.05, M["concrete_plinth"])
 
     # Taisho exposed dark-timber ceiling beams (天井梁) every 3.0m inside rooms
     for rm in st["room_map"].values():
@@ -241,18 +241,18 @@ def _build_single_floor(
             for bx in np.arange(rx0 + 3.0, rx1 - 1.0, 3.0):
                 mesh_utils.add_box(bm_struct, float(bx) - 0.08, ry0 + 0.12, z_ceil - 0.16, float(bx) + 0.08, ry1 - 0.12, z_ceil, M["wood_beam"])
 
-    # Oiled wooden corridor & room floorboards
-    corr_finish_mask = (st["corridor_mask"] | st["skybridge_mask"]) & (~stair_cut_mask)
+    # Oiled wooden corridor, stair-landing & room floorboards (5cm thick finish prevents slab seam light leaks)
+    corr_finish_mask = (st["corridor_mask"] | st["skybridge_mask"] | st["int_stair_mask"]) & (~stair_cut_mask)
     for c0, r0, c1, r1 in mesh_utils.merge_grid_to_rectangles(corr_finish_mask):
         x0, y0, x1, y1 = config.bbox_to_world(c0, r0, c1, r1)
-        mesh_utils.add_box(bm_struct, x0, y0, z_floor - 0.02, x1, y1, z_floor, M["floor_terrazzo"])
+        mesh_utils.add_box(bm_struct, x0, y0, z_floor - 0.05, x1, y1, z_floor, M["floor_terrazzo"])
 
     for rm in st["room_map"].values():
         rm_mask = st["room_id"] == rm["id"]
         fmat = _room_floor_mat(rm["category"])
         for c0, r0, c1, r1 in mesh_utils.merge_grid_to_rectangles(rm_mask):
             x0, y0, x1, y1 = config.bbox_to_world(c0, r0, c1, r1)
-            mesh_utils.add_box(bm_struct, x0, y0, z_floor - 0.02, x1, y1, z_floor, fmat)
+            mesh_utils.add_box(bm_struct, x0, y0, z_floor - 0.05, x1, y1, z_floor, fmat)
 
     ext_step_mask = np.zeros((config.GRID_H, config.GRID_W), dtype=bool)
     if fnum == 1:
@@ -292,8 +292,11 @@ def _build_single_floor(
         if "SKYBRIDGE" in pair and "CORRIDOR" in pair:
             return None
         if "GYM1" in pair:
-            if "CORRIDOR" in pair:
+            inner_k, _ = (k1, id1) if k2 == "GYM1" else (k2, id2)
+            if inner_k == "CORRIDOR":
                 return ("GYM1_DOOR", 0, 0)
+            if inner_k in ("STAIR", "ROOM"):
+                return ("GYM1_SOLID", 0, 0)
             return None
         if "OUTSIDE" in pair:
             inner_k, inner_id = (k1, id1) if k2 == "OUTSIDE" else (k2, id2)
@@ -456,7 +459,7 @@ def _build_single_floor(
             mesh_utils._wall_box(bm_struct, axis, coord, u0 - 0.04, u1 + 0.04, z_floor + config.FLOOR_HEIGHT - 0.20, z_floor + config.FLOOR_HEIGHT + 0.02, config.EXT_WALL_THICK + 0.10, M["ext_wall_accent"])
             return
 
-        if kind == "LIB_SEP_WALL":
+        if kind in ("LIB_SEP_WALL", "GYM1_SOLID"):
             mesh_utils.add_wall_with_openings(
                 bm_struct, axis, coord, u0, u1, z_floor, z_floor + config.FLOOR_HEIGHT, config.EXT_WALL_THICK, [],
                 M["int_wall_white"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
@@ -484,7 +487,7 @@ def _build_single_floor(
                 ops.append({"u0": mid - 1.0, "u1": mid + 1.0, "z0": z_floor, "z1": z_floor + 2.30, "kind": "door_double"})
                 door_count += 1
             mesh_utils.add_wall_with_openings(
-                bm_openings if ops else bm_struct, axis, coord, u0, u1, z_floor, z_ceil, config.EXT_WALL_THICK, ops,
+                bm_openings if ops else bm_struct, axis, coord, u0, u1, z_floor, z_floor + config.FLOOR_HEIGHT, config.EXT_WALL_THICK, ops,
                 M["int_wall_white"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
                 mat_wainscot=M["wood_wainscot"], wainscot_h=1.15,
             )
@@ -572,8 +575,8 @@ def _build_roofs_and_skylight(
         z_roof = config.floor_z(fnum) + config.FLOOR_HEIGHT
         for c0, r0, c1, r1 in mesh_utils.merge_grid_to_rectangles(roof_mask):
             x0, y0, x1, y1 = config.bbox_to_world(c0, r0, c1, r1)
-            mesh_utils.add_box(bm_roof, x0, y0, z_roof - config.SLAB_THICKNESS, x1, y1, z_roof - 0.04, M["ceiling_white"])
-            mesh_utils.add_box(bm_roof, x0, y0, z_roof - 0.04, x1, y1, z_roof, M["roof_tile_terracotta"])
+            mesh_utils.add_box(bm_roof, x0, y0, z_roof - config.SLAB_THICKNESS, x1, y1, z_roof - 0.08, M["ceiling_white"])
+            mesh_utils.add_box(bm_roof, x0, y0, z_roof - 0.08, x1, y1, z_roof, M["roof_tile_terracotta"])
 
     # 2) Authentic Taisho pitched Ibushi-Kawara hip roofs over the distinct building wings
     z3 = config.floor_z(3) + config.FLOOR_HEIGHT
@@ -597,7 +600,13 @@ def _build_roofs_and_skylight(
     ]
     for c0, r0, c1, r1, rise in pitched_wings_3f:
         x0, y0, x1, y1 = config.bbox_to_world(c0, r0, c1, r1)
-        mesh_utils.add_pitched_hip_roof(bm_roof, x0, y0, x1, y1, z3, z3 + rise, M["roof_tile_terracotta"], M["observatory_dome"], M["wood_beam"], overhang=0.75)
+        # Keep North Wing (c1==92, x1==138.0) East eave tight (0.14m) so a crisp vertical air gap separates it from Gym1 at x=138.20m
+        oh_e = 0.14 if (c1 == 92 and r0 == 72) else None
+        mesh_utils.add_pitched_hip_roof(
+            bm_roof, x0, y0, x1, y1, z3, z3 + rise,
+            M["roof_tile_terracotta"], M["observatory_dome"], M["wood_beam"],
+            overhang=0.75, overhang_e=oh_e,
+        )
 
     # 3F Skybridge pitched kawara gable roof (渡り廊下屋根 - per merged rectangle)
     sb_mask = states[3]["skybridge_mask"]
@@ -607,13 +616,23 @@ def _build_roofs_and_skylight(
             mesh_utils.add_gable_roof_along(bm_roof, x0, y0, x1, y1, z3, z3 + 1.55, "Y", M["roof_tile_terracotta"], M["ext_wall_cream"], M["observatory_dome"], overhang=0.45)
 
     # 2F East Library Wing pitched kawara hip roof (c=108..120, r=96..114)
+    # Flush against 3F East exterior wall outer face (x0 + EXT_WALL_THICK/2) with zero West overhang so it never stabs into 3F rooms!
     x0, y0, x1, y1 = config.bbox_to_world(108, 96, 120, 114)
-    mesh_utils.add_pitched_hip_roof(bm_roof, x0, y0, x1, y1, z2, z2 + 3.2, M["roof_tile_terracotta"], M["observatory_dome"], M["wood_beam"], overhang=0.70)
+    mesh_utils.add_pitched_hip_roof(
+        bm_roof, x0 + config.EXT_WALL_THICK * 0.5, y0, x1, y1, z2, z2 + 3.2,
+        M["roof_tile_terracotta"], M["observatory_dome"], M["wood_beam"],
+        overhang=0.70, overhang_w=0.0,
+    )
 
     # 1F Student Entrance grand Taisho gabled timber porch canopy (玄関車寄せ)
+    # Flush against 2F South exterior wall outer face (ey1 - EXT_WALL_THICK/2) with zero North overhang so it never stabs into 2F 二年B班/三年A班/二年A班!
     ex0, ey0, ex1, ey1 = config.bbox_to_world(92, 114, 100, 118)
     z1_top = config.floor_z(1) + config.FLOOR_HEIGHT
-    mesh_utils.add_gable_roof_along(bm_roof, ex0, ey0, ex1, ey1, z1_top, z1_top + 1.9, "Y", M["roof_tile_terracotta"], M["ext_wall_cream"], M["observatory_dome"], overhang=0.6)
+    mesh_utils.add_gable_roof_along(
+        bm_roof, ex0, ey0, ex1, ey1 - config.EXT_WALL_THICK * 0.5, z1_top, z1_top + 1.9, "Y",
+        M["roof_tile_terracotta"], M["ext_wall_cream"], M["observatory_dome"],
+        overhang=0.55, overhang_n=0.0,
+    )
 
     # 3F Atrium classical timber-framed pitched skylight lantern (採光ランタン)
     atrium_3f = states[3]["atrium_mask"]

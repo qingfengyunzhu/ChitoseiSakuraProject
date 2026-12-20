@@ -1,7 +1,14 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { resolveAuthImageUrl, type PhotoWallEntry } from "../bbs/api";
 import type { ActionName, BlackboardData, CampusMeta, DoorMeta, RoomMeta } from "../types";
+import {
+  INST_KIND_DOOR,
+  inferFloorFromNameAndY,
+  type CampusVisibilityCuller,
+  type InstancedPoolRegistration,
+} from "./culling";
 
 export type InteractKind = "door" | "blackboard" | "photo_wall" | "radio" | "seat";
 
@@ -19,12 +26,51 @@ export interface CampusInteractSpot {
   seatRotY?: number;
 }
 
+export interface DoorLightingSample {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  axis: "X" | "Z";
+  width: number;
+  height: number;
+  openRatio: number; // 0 = closed, 1 = fully swung open
+  isGlass: boolean;
+  distSq: number;
+}
+
+interface InstancedDoorLeafRef {
+  shapeKey: string;
+  slotIndex: number;
+  hingeX: number;
+  hingeY: number;
+  hingeZ: number;
+  initRotY: number;
+  openSign: number;
+  width: number;
+  height: number;
+  floor: number;
+  woodPoolId: number;
+  glassPoolId: number;
+  brassPoolId: number;
+}
+
+interface DoorShapePool {
+  shapeKey: string;
+  isGlass: boolean;
+  geos: DoorLeafGeometries;
+  leaves: InstancedDoorLeafRef[];
+  woodMesh?: THREE.InstancedMesh;
+  glassMesh?: THREE.InstancedMesh;
+  brassMesh?: THREE.InstancedMesh;
+}
+
 interface AnimatedDoorRig {
   meta: DoorMeta;
   isOpen: boolean;
   currentAngle: number;
   targetAngle: number;
-  pivots: Array<{ pivot: THREE.Group; openSign: number }>;
+  leaves: InstancedDoorLeafRef[];
   spot: CampusInteractSpot;
 }
 
@@ -36,11 +82,54 @@ interface AnimatedDoorRig {
  * - 2F-linked Broadcast Radio consoles
  * - Sittable chairs & Infirmary rest bed spots
  */
+interface DoorLeafGeometries {
+  wood: THREE.BufferGeometry;
+  glass: THREE.BufferGeometry;
+  brass: THREE.BufferGeometry;
+}
+
+const SPOT_CELL_SIZE = 8;
+
 export class CampusInteractables {
   readonly group = new THREE.Group();
   readonly spots: CampusInteractSpot[] = [];
 
   private animatedDoors = new Map<string, AnimatedDoorRig>();
+  private activeSwingingDoors = new Set<AnimatedDoorRig>();
+  private spotGrid = new Map<string, CampusInteractSpot[]>();
+  private doorGeoCache = new Map<string, DoorLeafGeometries>();
+  private doorShapePools = new Map<string, DoorShapePool>();
+  private culler: CampusVisibilityCuller | null = null;
+  private readonly tmpLeafMat = new THREE.Matrix4();
+  private readonly tmpLeafPos = new THREE.Vector3();
+  private readonly tmpLeafQuat = new THREE.Quaternion();
+  private readonly tmpLeafScale = new THREE.Vector3(1, 1, 1);
+  private readonly tmpLeafEuler = new THREE.Euler(0, 0, 0, "YXZ");
+
+  private readonly doorWoodSolidMat = new THREE.MeshStandardMaterial({
+    color: 0x5c361d,
+    roughness: 0.45,
+  });
+  private readonly doorWoodGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x3b2618,
+    roughness: 0.45,
+  });
+  private readonly doorGlassMat = new THREE.MeshStandardMaterial({
+    color: 0xaad4e6,
+    roughness: 0.08,
+    metalness: 0.05,
+    transparent: true,
+    opacity: 0.36,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private readonly doorBrassMat = new THREE.MeshStandardMaterial({
+    color: 0xc29b48,
+    roughness: 0.35,
+    metalness: 0.8,
+  });
+  private readonly sharedBeaconGeo = new THREE.OctahedronGeometry(0.11, 0);
+
   private blackboardCanvases = new Map<
     string,
     { canvas: HTMLCanvasElement; texture: THREE.CanvasTexture }
@@ -51,7 +140,10 @@ export class CampusInteractables {
   }> = [];
   private blackboardsData = new Map<string, BlackboardData>();
   private photoWallEntries: PhotoWallEntry[] = [];
-  private beaconMeshes: THREE.Mesh[] = [];
+  private beaconSpecs: Array<{ x: number; baseY: number; z: number; colorHex: number }> = [];
+  private beaconInstMesh: THREE.InstancedMesh | null = null;
+  private doorInstancedMeshes: THREE.InstancedMesh[] = [];
+  private doorPoolRegistrations: InstancedPoolRegistration[] = [];
 
   constructor(meta: CampusMeta) {
     const roomMap = new Map<string, RoomMeta>();
@@ -59,11 +151,12 @@ export class CampusInteractables {
     const floorY = (f: number) =>
       meta.floors?.[String(f)]?.floor_y ?? meta.floor1_y + (f - 1) * (meta.floor_height ?? 3.6);
 
-    // 1. Animated 3D Doors for ALL openable 1F / 2F / 3F doorways
+    // 1. Animated 3D Doors for ALL openable 1F / 2F / 3F doorways (GPU-Instanced!)
     for (const door of meta.doors || []) {
       if (!door.openable) continue;
       this.createAnimatedDoor(door);
     }
+    this.finalizeDoorInstancedPools();
 
     // 2. Interactive 3D Blackboards on FRONT wall across 1F & 2F signature rooms
     for (const rName of ["一年A班", "一年B班", "影研社", "轻音部", "二年A班", "三年A班"]) {
@@ -143,103 +236,333 @@ export class CampusInteractables {
         seatRotY: 0,
       });
     }
+
+    this.finalizeBeaconInstancedMesh();
+    this.buildSpotSpatialIndex();
   }
 
-  private buildDoorLeafMesh(
+  /**
+   * Returns all GPU-instanced door meshes so CampusLightmapSystem can upgrade
+   * their materials cleanly before Frame 1 renders.
+   */
+  getInstancedMeshes(): THREE.InstancedMesh[] {
+    return this.doorInstancedMeshes;
+  }
+
+  /**
+   * Registers all GPU-instanced door pools with the multi-layer visibility culler
+   * so off-screen & multi-wall-occluded doors are culled cleanly every frame.
+   */
+  registerWithCuller(culler: CampusVisibilityCuller): void {
+    this.culler = culler;
+    let regIdx = 0;
+    for (const pool of this.doorShapePools.values()) {
+      const woodReg = this.doorPoolRegistrations[regIdx++];
+      const glassReg = this.doorPoolRegistrations[regIdx++];
+      const brassReg = this.doorPoolRegistrations[regIdx++];
+      const woodPoolId = culler.registerInstancedPool(woodReg);
+      const glassPoolId = culler.registerInstancedPool(glassReg);
+      const brassPoolId = culler.registerInstancedPool(brassReg);
+      for (const leaf of pool.leaves) {
+        leaf.woodPoolId = woodPoolId;
+        leaf.glassPoolId = glassPoolId;
+        leaf.brassPoolId = brassPoolId;
+      }
+    }
+  }
+
+  private buildSpotSpatialIndex(): void {
+    this.spotGrid.clear();
+    for (const s of this.spots) {
+      const cx = Math.floor(s.pos.x / SPOT_CELL_SIZE);
+      const cz = Math.floor(s.pos.z / SPOT_CELL_SIZE);
+      const key = `${cx},${cz}`;
+      let list = this.spotGrid.get(key);
+      if (!list) {
+        list = [];
+        this.spotGrid.set(key, list);
+      }
+      list.push(s);
+    }
+  }
+
+  private getOrCreateDoorLeafGeometries(
     width: number,
     height: number,
     isGlass: boolean,
     handleOnFarSide: boolean,
-  ): THREE.Group {
-    const leaf = new THREE.Group();
-    const woodMat = new THREE.MeshStandardMaterial({
-      color: isGlass ? 0x3b2618 : 0x5c361d,
-      roughness: 0.45,
-    });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0xaad4e6,
-      roughness: 0.08,
-      metalness: 0.05,
-      transparent: true,
-      opacity: 0.36,
-      side: THREE.DoubleSide,
-    });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xc29b48,
-      roughness: 0.35,
-      metalness: 0.8,
-    });
+  ): DoorLeafGeometries {
+    const key = `${width.toFixed(3)}_${height.toFixed(3)}_${isGlass ? 1 : 0}_${handleOnFarSide ? 1 : 0}`;
+    const cached = this.doorGeoCache.get(key);
+    if (cached) return cached;
 
     const thick = 0.052;
     const lowerH = isGlass ? height * 0.24 : height * 0.47;
-
-    // Lower solid panel
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(width, lowerH, thick), woodMat);
-    lower.position.set(width * 0.5, lowerH * 0.5 + 0.01, 0);
-    lower.castShadow = true;
-    lower.receiveShadow = true;
-    leaf.add(lower);
-
-    // Side stiles & top rail
     const stileW = 0.085;
     const upperH = height - lowerH - 0.02;
-    const leftStile = new THREE.Mesh(new THREE.BoxGeometry(stileW, upperH, thick), woodMat);
-    leftStile.position.set(stileW * 0.5, lowerH + upperH * 0.5, 0);
-    const rightStile = new THREE.Mesh(new THREE.BoxGeometry(stileW, upperH, thick), woodMat);
-    rightStile.position.set(width - stileW * 0.5, lowerH + upperH * 0.5, 0);
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.095, thick), woodMat);
-    topRail.position.set(width * 0.5, height - 0.05, 0);
-    leaf.add(leftStile, rightStile, topRail);
-
-    // Upper glazed vision panel + cross muntins
     const gw = Math.max(0.1, width - stileW * 2);
     const gh = Math.max(0.1, upperH - 0.095);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, 0.018), glassMat);
-    glass.position.set(width * 0.5, lowerH + gh * 0.5, 0);
-    const vMuntin = new THREE.Mesh(new THREE.BoxGeometry(0.028, gh, 0.036), woodMat);
-    vMuntin.position.set(width * 0.5, lowerH + gh * 0.5, 0);
-    const hMuntin = new THREE.Mesh(new THREE.BoxGeometry(gw, 0.028, 0.036), woodMat);
-    hMuntin.position.set(width * 0.5, lowerH + gh * 0.5, 0);
-    leaf.add(glass, vMuntin, hMuntin);
 
-    // Brass handle on both sides
+    const makeBox = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      return g;
+    };
+
+    const woodParts = [
+      makeBox(width, lowerH, thick, width * 0.5, lowerH * 0.5 + 0.01, 0),
+      makeBox(stileW, upperH, thick, stileW * 0.5, lowerH + upperH * 0.5, 0),
+      makeBox(stileW, upperH, thick, width - stileW * 0.5, lowerH + upperH * 0.5, 0),
+      makeBox(width, 0.095, thick, width * 0.5, height - 0.05, 0),
+      makeBox(0.028, gh, 0.036, width * 0.5, lowerH + gh * 0.5, 0),
+      makeBox(gw, 0.028, 0.036, width * 0.5, lowerH + gh * 0.5, 0),
+    ];
+    const wood = mergeGeometries(woodParts, false);
+    for (const p of woodParts) p.dispose();
+    if (!wood) {
+      throw new Error("Failed to merge door wood geometry");
+    }
+
+    const glass = makeBox(gw, gh, 0.018, width * 0.5, lowerH + gh * 0.5, 0);
     const hx = handleOnFarSide ? width - 0.09 : 0.09;
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.11), brassMat);
-    handle.position.set(hx, 0.98, 0);
-    leaf.add(handle);
+    const brass = makeBox(0.032, 0.16, 0.11, hx, 0.98, 0);
 
+    const bundle = { wood, glass, brass };
+    this.doorGeoCache.set(key, bundle);
+    return bundle;
+  }
+
+  private composeLeafMatrix(
+    hingeX: number,
+    hingeY: number,
+    hingeZ: number,
+    rotY: number,
+    outMat: THREE.Matrix4,
+  ): void {
+    this.tmpLeafPos.set(hingeX, hingeY, hingeZ);
+    this.tmpLeafEuler.set(0, rotY, 0);
+    this.tmpLeafQuat.setFromEuler(this.tmpLeafEuler);
+    outMat.compose(this.tmpLeafPos, this.tmpLeafQuat, this.tmpLeafScale);
+  }
+
+  private enqueueDoorLeaf(
+    width: number,
+    height: number,
+    isGlass: boolean,
+    hingeX: number,
+    hingeY: number,
+    hingeZ: number,
+    initRotY: number,
+    openSign: number,
+    floor: number,
+  ): InstancedDoorLeafRef {
+    const shapeKey = `${width.toFixed(3)}_${height.toFixed(3)}_${isGlass ? 1 : 0}_1`;
+    let pool = this.doorShapePools.get(shapeKey);
+    if (!pool) {
+      pool = {
+        shapeKey,
+        isGlass,
+        geos: this.getOrCreateDoorLeafGeometries(width, height, isGlass, true),
+        leaves: [],
+      };
+      this.doorShapePools.set(shapeKey, pool);
+    }
+
+    const leaf: InstancedDoorLeafRef = {
+      shapeKey,
+      slotIndex: pool.leaves.length,
+      hingeX,
+      hingeY,
+      hingeZ,
+      initRotY,
+      openSign,
+      width,
+      height,
+      floor,
+      woodPoolId: -1,
+      glassPoolId: -1,
+      brassPoolId: -1,
+    };
+    pool.leaves.push(leaf);
     return leaf;
+  }
+
+  private finalizeDoorInstancedPools(): void {
+    this.doorInstancedMeshes = [];
+    this.doorPoolRegistrations = [];
+    let totalLeaves = 0;
+
+    for (const pool of this.doorShapePools.values()) {
+      const count = pool.leaves.length;
+      if (count === 0) continue;
+      totalLeaves += count;
+
+      const woodMat = pool.isGlass ? this.doorWoodGlassMat : this.doorWoodSolidMat;
+      const woodIm = new THREE.InstancedMesh(pool.geos.wood, woodMat, count);
+      woodIm.name = `Inst_DoorWood_${pool.shapeKey}`;
+      woodIm.castShadow = true;
+      woodIm.receiveShadow = true;
+      woodIm.matrixAutoUpdate = false;
+      woodIm.updateMatrix();
+      woodIm.frustumCulled = false;
+
+      const glassIm = new THREE.InstancedMesh(pool.geos.glass, this.doorGlassMat, count);
+      glassIm.name = `Inst_DoorGlass_${pool.shapeKey}`;
+      glassIm.castShadow = false;
+      glassIm.receiveShadow = false;
+      glassIm.matrixAutoUpdate = false;
+      glassIm.updateMatrix();
+      glassIm.frustumCulled = false;
+
+      const brassIm = new THREE.InstancedMesh(pool.geos.brass, this.doorBrassMat, count);
+      brassIm.name = `Inst_DoorBrass_${pool.shapeKey}`;
+      brassIm.castShadow = true;
+      brassIm.receiveShadow = true;
+      brassIm.matrixAutoUpdate = false;
+      brassIm.updateMatrix();
+      brassIm.frustumCulled = false;
+
+      const woodMatrices = new Float32Array(count * 16);
+      const glassMatrices = new Float32Array(count * 16);
+      const brassMatrices = new Float32Array(count * 16);
+      const cx = new Float32Array(count);
+      const cy = new Float32Array(count);
+      const cz = new Float32Array(count);
+      const radius = new Float32Array(count);
+      const floor = new Uint8Array(count);
+
+      for (let i = 0; i < count; i++) {
+        const lf = pool.leaves[i];
+        this.composeLeafMatrix(lf.hingeX, lf.hingeY, lf.hingeZ, lf.initRotY, this.tmpLeafMat);
+        woodIm.setMatrixAt(i, this.tmpLeafMat);
+        glassIm.setMatrixAt(i, this.tmpLeafMat);
+        brassIm.setMatrixAt(i, this.tmpLeafMat);
+
+        const base = i * 16;
+        const me = this.tmpLeafMat.elements;
+        for (let k = 0; k < 16; k++) {
+          woodMatrices[base + k] = me[k];
+          glassMatrices[base + k] = me[k];
+          brassMatrices[base + k] = me[k];
+        }
+
+        const halfW = lf.width * 0.5;
+        const halfH = lf.height * 0.5;
+        cx[i] = lf.hingeX + Math.cos(lf.initRotY) * halfW;
+        cy[i] = lf.hingeY + halfH;
+        cz[i] = lf.hingeZ - Math.sin(lf.initRotY) * halfW;
+        radius[i] = Math.hypot(halfW, halfH) + 0.15;
+        floor[i] = lf.floor;
+      }
+
+      woodIm.instanceMatrix.needsUpdate = true;
+      glassIm.instanceMatrix.needsUpdate = true;
+      brassIm.instanceMatrix.needsUpdate = true;
+
+      pool.woodMesh = woodIm;
+      pool.glassMesh = glassIm;
+      pool.brassMesh = brassIm;
+
+      this.group.add(woodIm, glassIm, brassIm);
+      this.doorInstancedMeshes.push(woodIm, glassIm, brassIm);
+
+      this.doorPoolRegistrations.push(
+        {
+          name: woodIm.name,
+          mesh: woodIm,
+          kind: INST_KIND_DOOR,
+          castShadow: true,
+          matrices: woodMatrices,
+          cx: cx.slice(),
+          cy: cy.slice(),
+          cz: cz.slice(),
+          radius: radius.slice(),
+          floor: floor.slice(),
+          dynamic: true,
+        },
+        {
+          name: glassIm.name,
+          mesh: glassIm,
+          kind: INST_KIND_DOOR,
+          castShadow: false,
+          matrices: glassMatrices,
+          cx: cx.slice(),
+          cy: cy.slice(),
+          cz: cz.slice(),
+          radius: radius.slice(),
+          floor: floor.slice(),
+          dynamic: true,
+        },
+        {
+          name: brassIm.name,
+          mesh: brassIm,
+          kind: INST_KIND_DOOR,
+          castShadow: true,
+          matrices: brassMatrices,
+          cx: cx.slice(),
+          cy: cy.slice(),
+          cz: cz.slice(),
+          radius: radius.slice(),
+          floor: floor.slice(),
+          dynamic: true,
+        },
+      );
+    }
+
+    console.info(
+      `[CampusPerf] GPU-Instanced ${totalLeaves} door leaves (${totalLeaves * 3} parts) -> ${this.doorInstancedMeshes.length} InstancedMeshes`,
+    );
   }
 
   private createAnimatedDoor(door: DoorMeta): void {
     const baseRotY = door.axis === "X" ? 0 : -Math.PI / 2;
-    const pivots: Array<{ pivot: THREE.Group; openSign: number }> = [];
+    const fl = door.floor || inferFloorFromNameAndY(door.id, door.center[1]);
+    const leaves: InstancedDoorLeafRef[] = [];
 
     if (door.isDouble) {
       const halfW = Math.max(0.32, door.width * 0.5 - 0.008);
-
       // Left leaf hinged at p0
-      const pivotL = new THREE.Group();
-      pivotL.position.set(door.p0[0], door.p0[1], door.p0[2]);
-      pivotL.rotation.y = baseRotY;
-      pivotL.add(this.buildDoorLeafMesh(halfW, door.height, door.isGlass, true));
-      this.group.add(pivotL);
-      pivots.push({ pivot: pivotL, openSign: 1 });
-
+      leaves.push(
+        this.enqueueDoorLeaf(
+          halfW,
+          door.height,
+          door.isGlass,
+          door.p0[0],
+          door.p0[1],
+          door.p0[2],
+          baseRotY,
+          1,
+          fl,
+        ),
+      );
       // Right leaf hinged at p1, rotated 180 deg in wall plane so leaf extends back toward center
-      const pivotR = new THREE.Group();
-      pivotR.position.set(door.p1[0], door.p1[1], door.p1[2]);
-      pivotR.rotation.y = baseRotY + Math.PI;
-      pivotR.add(this.buildDoorLeafMesh(halfW, door.height, door.isGlass, true));
-      this.group.add(pivotR);
-      pivots.push({ pivot: pivotR, openSign: -1 });
+      leaves.push(
+        this.enqueueDoorLeaf(
+          halfW,
+          door.height,
+          door.isGlass,
+          door.p1[0],
+          door.p1[1],
+          door.p1[2],
+          baseRotY + Math.PI,
+          -1,
+          fl,
+        ),
+      );
     } else {
-      const pivot = new THREE.Group();
-      pivot.position.set(door.p0[0], door.p0[1], door.p0[2]);
-      pivot.rotation.y = baseRotY;
-      pivot.add(this.buildDoorLeafMesh(door.width - 0.01, door.height, door.isGlass, true));
-      this.group.add(pivot);
-      pivots.push({ pivot, openSign: 1 });
+      leaves.push(
+        this.enqueueDoorLeaf(
+          door.width - 0.01,
+          door.height,
+          door.isGlass,
+          door.p0[0],
+          door.p0[1],
+          door.p0[2],
+          baseRotY,
+          1,
+          fl,
+        ),
+      );
     }
 
     const spot: CampusInteractSpot = {
@@ -258,7 +581,7 @@ export class CampusInteractables {
       isOpen: false,
       currentAngle: 0,
       targetAngle: 0,
-      pivots,
+      leaves,
       spot,
     });
   }
@@ -269,6 +592,7 @@ export class CampusInteractables {
     rig.isOpen = open;
     rig.targetAngle = open ? Math.PI * 0.49 : 0; // Smooth 88° swing
     rig.spot.label = `${open ? "关闭" : "打开"}「${rig.meta.roomName}」门`;
+    this.activeSwingingDoors.add(rig);
   }
 
   isDoorOpen(doorId: string): boolean {
@@ -276,17 +600,37 @@ export class CampusInteractables {
   }
 
   private addSpotBeacon(pos: THREE.Vector3, colorHex: number): void {
-    const geo = new THREE.OctahedronGeometry(0.11, 0);
+    this.beaconSpecs.push({
+      x: pos.x,
+      baseY: pos.y + 1.95,
+      z: pos.z,
+      colorHex,
+    });
+  }
+
+  private finalizeBeaconInstancedMesh(): void {
+    const count = this.beaconSpecs.length;
+    if (count === 0) return;
     const mat = new THREE.MeshBasicMaterial({
-      color: colorHex,
+      color: 0xffffff,
       transparent: true,
       opacity: 0.78,
     });
-    const m = new THREE.Mesh(geo, mat);
-    m.position.set(pos.x, pos.y + 1.95, pos.z);
-    m.userData.baseY = pos.y + 1.95;
-    this.group.add(m);
-    this.beaconMeshes.push(m);
+    const im = new THREE.InstancedMesh(this.sharedBeaconGeo, mat, count);
+    im.name = "Inst_InteractBeacons";
+    im.frustumCulled = false;
+    const col = new THREE.Color();
+    for (let i = 0; i < count; i++) {
+      const b = this.beaconSpecs[i];
+      this.composeLeafMatrix(b.x, b.baseY, b.z, 0, this.tmpLeafMat);
+      im.setMatrixAt(i, this.tmpLeafMat);
+      col.setHex(b.colorHex);
+      im.setColorAt(i, col);
+    }
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    this.beaconInstMesh = im;
+    this.group.add(im);
   }
 
   /**
@@ -561,48 +905,146 @@ export class CampusInteractables {
   findNearestSpot(pos: THREE.Vector3): CampusInteractSpot | null {
     let best: CampusInteractSpot | null = null;
     let bestScore = Infinity;
-    for (const s of this.spots) {
-      // Strictly check vertical floor separation so 1F/2F/3F spots never bleed across floors!
-      if (Math.abs(pos.y - s.pos.y) > 1.75) continue;
-      const d = Math.hypot(pos.x - s.pos.x, pos.z - s.pos.z);
-      if (d <= s.radius) {
-        const weight =
-          s.kind === "door"
-            ? 0.72
-            : s.kind === "blackboard" || s.kind === "photo_wall" || s.kind === "radio"
-              ? 0.85
-              : 1.0;
-        const score = d * weight;
-        if (score < bestScore) {
-          best = s;
-          bestScore = score;
+    const baseCx = Math.floor(pos.x / SPOT_CELL_SIZE);
+    const baseCz = Math.floor(pos.z / SPOT_CELL_SIZE);
+
+    for (let dx = -1; dx <= 1; dx++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        const bucket = this.spotGrid.get(`${baseCx + dx},${baseCz + dz}`);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const s = bucket[i];
+          // Strictly check vertical floor separation so 1F/2F/3F spots never bleed across floors!
+          if (Math.abs(pos.y - s.pos.y) > 1.75) continue;
+          const d = Math.hypot(pos.x - s.pos.x, pos.z - s.pos.z);
+          if (d <= s.radius) {
+            const weight =
+              s.kind === "door"
+                ? 0.72
+                : s.kind === "blackboard" || s.kind === "photo_wall" || s.kind === "radio"
+                  ? 0.85
+                  : 1.0;
+            const score = d * weight;
+            if (score < bestScore) {
+              best = s;
+              bestScore = score;
+            }
+          }
         }
       }
     }
     return best;
   }
 
-  update(dt: number, elapsedSec: number): void {
-    // Animate swinging doors smoothly
-    const alpha = 1 - Math.exp(-9 * dt);
-    for (const rig of this.animatedDoors.values()) {
-      if (Math.abs(rig.targetAngle - rig.currentAngle) > 0.002) {
-        rig.currentAngle += (rig.targetAngle - rig.currentAngle) * alpha;
-        const baseRotY = rig.meta.axis === "X" ? 0 : -Math.PI / 2;
-        for (let i = 0; i < rig.pivots.length; i++) {
-          const item = rig.pivots[i];
-          const initRot = i === 1 ? baseRotY + Math.PI : baseRotY;
-          item.pivot.rotation.y = initRot + item.openSign * rig.currentAngle;
+  /**
+   * Returns up to `maxCount` nearest openable doors on the player's floor for live
+   * doorway shadow casting & baked-volume threshold light modulation.
+   */
+  getNearestDoorsForLighting(
+    pos: THREE.Vector3,
+    maxDist = 14,
+    maxCount = 4,
+  ): DoorLightingSample[] {
+    const out: DoorLightingSample[] = [];
+    const maxDistSq = maxDist * maxDist;
+    const baseCx = Math.floor(pos.x / SPOT_CELL_SIZE);
+    const baseCz = Math.floor(pos.z / SPOT_CELL_SIZE);
+    const cellRadius = Math.ceil(maxDist / SPOT_CELL_SIZE);
+
+    for (let dx = -cellRadius; dx <= cellRadius; dx++) {
+      for (let dz = -cellRadius; dz <= cellRadius; dz++) {
+        const bucket = this.spotGrid.get(`${baseCx + dx},${baseCz + dz}`);
+        if (!bucket) continue;
+        for (let i = 0; i < bucket.length; i++) {
+          const s = bucket[i];
+          if (s.kind !== "door" || !s.doorId) continue;
+          const rig = this.animatedDoors.get(s.doorId);
+          if (!rig) continue;
+          if (Math.abs(pos.y - rig.meta.center[1]) > 2.2) continue;
+          const ox = rig.meta.center[0] - pos.x;
+          const oz = rig.meta.center[2] - pos.z;
+          const dSq = ox * ox + oz * oz;
+          if (dSq > maxDistSq) continue;
+          const openRatio = Math.max(
+            0,
+            Math.min(1, Math.abs(rig.currentAngle) / (Math.PI * 0.5)),
+          );
+          out.push({
+            id: rig.meta.id,
+            x: rig.meta.center[0],
+            y: rig.meta.center[1],
+            z: rig.meta.center[2],
+            axis: rig.meta.axis,
+            width: rig.meta.width,
+            height: rig.meta.height,
+            openRatio,
+            isGlass: rig.meta.isGlass,
+            distSq: dSq,
+          });
         }
       }
     }
 
-    for (let i = 0; i < this.beaconMeshes.length; i++) {
-      const m = this.beaconMeshes[i];
-      const baseY = typeof m.userData.baseY === "number" ? m.userData.baseY : 2.1;
-      m.rotation.y = elapsedSec * 1.4 + i;
-      m.position.y = baseY + Math.sin(elapsedSec * 2.2 + i) * 0.08;
+    out.sort((a, b) => a.distSq - b.distSq);
+    if (out.length > maxCount) out.length = maxCount;
+    return out;
+  }
+
+  update(dt: number, elapsedSec: number): boolean {
+    let doorsMoved = false;
+
+    // Animate ONLY actively swinging doors (zero CPU cost for closed idle doors)
+    if (this.activeSwingingDoors.size > 0) {
+      doorsMoved = true;
+      const alpha = 1 - Math.exp(-9 * dt);
+      for (const rig of this.activeSwingingDoors) {
+        const diff = rig.targetAngle - rig.currentAngle;
+        if (Math.abs(diff) <= 0.0015) {
+          rig.currentAngle = rig.targetAngle;
+          this.activeSwingingDoors.delete(rig);
+        } else {
+          rig.currentAngle += diff * alpha;
+        }
+        for (let i = 0; i < rig.leaves.length; i++) {
+          const lf = rig.leaves[i];
+          const rotY = lf.initRotY + lf.openSign * rig.currentAngle;
+          this.composeLeafMatrix(lf.hingeX, lf.hingeY, lf.hingeZ, rotY, this.tmpLeafMat);
+
+          if (this.culler && lf.woodPoolId >= 0) {
+            const halfW = lf.width * 0.5;
+            const halfH = lf.height * 0.5;
+            const cx = lf.hingeX + Math.cos(rotY) * halfW;
+            const cy = lf.hingeY + halfH;
+            const cz = lf.hingeZ - Math.sin(rotY) * halfW;
+            this.culler.updateInstanceMatrix(lf.woodPoolId, lf.slotIndex, this.tmpLeafMat, cx, cy, cz);
+            this.culler.updateInstanceMatrix(lf.glassPoolId, lf.slotIndex, this.tmpLeafMat, cx, cy, cz);
+            this.culler.updateInstanceMatrix(lf.brassPoolId, lf.slotIndex, this.tmpLeafMat, cx, cy, cz);
+          } else {
+            const pool = this.doorShapePools.get(lf.shapeKey);
+            if (pool?.woodMesh && pool.glassMesh && pool.brassMesh) {
+              pool.woodMesh.setMatrixAt(lf.slotIndex, this.tmpLeafMat);
+              pool.glassMesh.setMatrixAt(lf.slotIndex, this.tmpLeafMat);
+              pool.brassMesh.setMatrixAt(lf.slotIndex, this.tmpLeafMat);
+              pool.woodMesh.instanceMatrix.needsUpdate = true;
+              pool.glassMesh.instanceMatrix.needsUpdate = true;
+              pool.brassMesh.instanceMatrix.needsUpdate = true;
+            }
+          }
+        }
+      }
     }
+
+    if (this.beaconInstMesh && this.beaconSpecs.length > 0) {
+      for (let i = 0; i < this.beaconSpecs.length; i++) {
+        const b = this.beaconSpecs[i];
+        const y = b.baseY + Math.sin(elapsedSec * 2.2 + i) * 0.08;
+        this.composeLeafMatrix(b.x, y, b.z, elapsedSec * 1.4 + i, this.tmpLeafMat);
+        this.beaconInstMesh.setMatrixAt(i, this.tmpLeafMat);
+      }
+      this.beaconInstMesh.instanceMatrix.needsUpdate = true;
+    }
+
+    return doorsMoved;
   }
 }
 

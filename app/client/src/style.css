@@ -1,72 +1,117 @@
 /* ============================================================================
- * Japan Blues — tweakcn theme (cmmhql9yf000404jshrdebgfj)
- * Cool, minimal, ocean, professional shadcn/ui aesthetic with warm washi paper
- * & Japanese indigo-blue accents. Supports Light (default) & Dark modes.
+ * Chitosei Sakura Editorial Campus Theme (ported from qfyz's game)
+ * Warm paper (#f7f6f2) + deep ink navy (#162b45) + vermilion (#ce5e48) dual-accent
+ * with full Light (default) & Dark (.dark) support.
  * ============================================================================ */
 :root {
-  --background: #faf9f5;
-  --foreground: oklch(0.145 0 0);
-  --card: #faf9f5;
-  --card-foreground: oklch(0.145 0 0);
-  --popover: #ffffff;
-  --popover-foreground: #28261b;
-  --primary: oklch(0.554 0.046 257.417);
-  --primary-soft: oklch(0.704 0.04 256.788);
+  /* Editorial qfyz tokens */
+  --bg-paper: #f7f6f2;
+  --bg-card: #ffffff;
+  --bg-subtle: #f3f2ec;
+  --bg-row-alt: #faf9f5;
+  --ink-navy: #162b45;
+  --ink-primary: #243040;
+  --ink-secondary: #536071;
+  --ink-muted: #7c8796;
+  --border-hairline: #e4e3dc;
+  --border-strong: #cfd5de;
+  --accent-slate: #4c6480;
+  --accent-slate-hover: #3b516b;
+  --accent-slate-soft: #ecf1f7;
+  --accent-vermilion: #ce5e48;
+  --accent-vermilion-soft: #f9ebe7;
+  --status-online: #388563;
+  --status-online-soft: #e7f4ee;
+  --block-sky: #dfe6f0;
+  --block-stone: #e6e7e2;
+  --block-blush: #f2e5e1;
+  --ease-expo: cubic-bezier(0.22, 1, 0.36, 1);
+
+  /* Compatibility aliases for existing 3D HUD & modals */
+  --background: var(--bg-paper);
+  --foreground: var(--ink-primary);
+  --card: var(--bg-paper);
+  --card-foreground: var(--ink-primary);
+  --popover: var(--bg-card);
+  --popover-foreground: var(--ink-primary);
+  --primary: var(--ink-navy);
+  --primary-soft: var(--accent-slate);
   --primary-foreground: #ffffff;
-  --secondary: oklch(0.869 0.022 252.894);
-  --secondary-foreground: oklch(0.372 0.044 257.287);
-  --muted: oklch(0.923 0.003 48.717);
-  --muted-foreground: oklch(0.553 0.013 58.071);
-  --accent: #e9e6dc;
-  --accent-foreground: #1b1d27;
-  --destructive: #c43b49;
+  --secondary: var(--accent-slate-soft);
+  --secondary-foreground: var(--ink-navy);
+  --muted: var(--bg-subtle);
+  --muted-foreground: var(--ink-secondary);
+  --accent: #eae8e0;
+  --accent-foreground: var(--ink-navy);
+  --destructive: var(--accent-vermilion);
   --destructive-foreground: #ffffff;
-  --border: oklch(0.869 0.005 56.366);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.554 0.046 257.417);
-  --sidebar: #f5f4ee;
-  --sidebar-foreground: oklch(0.268 0.007 34.298);
-  --chart-1: oklch(0.809 0.105 251.813);
-  --chart-5: oklch(0.588 0.158 241.966);
-  --glass: rgba(250, 249, 245, 0.9);
+  --border: var(--border-hairline);
+  --input: var(--border-strong);
+  --ring: var(--ink-navy);
+  --sidebar: var(--bg-subtle);
+  --sidebar-foreground: var(--ink-primary);
+  --chart-1: #4c6480;
+  --chart-5: #162b45;
+  --glass: rgba(247, 246, 242, 0.92);
   --glass-strong: rgba(255, 255, 255, 0.94);
-  --radius: 0.5rem;
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.1);
-  --shadow-md: 0 6px 20px rgba(24, 30, 42, 0.1);
-  --shadow-lg: 0 14px 36px rgba(20, 26, 38, 0.16);
-  --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Microsoft YaHei", sans-serif;
+  --radius: 12px;
+  --shadow-sm: 0 2px 10px rgba(22, 43, 69, 0.04);
+  --shadow-md: 0 8px 24px -10px rgba(22, 43, 69, 0.14);
+  --shadow-lg: 0 18px 48px -20px rgba(22, 43, 69, 0.22), 0 2px 8px rgba(22, 43, 69, 0.05);
+  --font-sans: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-serif: ui-serif, Georgia, Cambria, "Times New Roman", "Songti SC", serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 .dark {
-  --background: #262624;
-  --foreground: #c3c0b6;
-  --card: #262624;
-  --card-foreground: #faf9f5;
-  --popover: #30302e;
-  --popover-foreground: #e5e5e2;
-  --primary: oklch(0.901 0.058 230.902);
-  --primary-soft: oklch(0.746 0.16 232.661);
-  --primary-foreground: oklch(0.145 0 0);
-  --secondary: #373733;
-  --secondary-foreground: #faf9f5;
-  --muted: #1b1b19;
-  --muted-foreground: #b7b5a9;
-  --accent: #32312c;
-  --accent-foreground: #f5f4ee;
-  --destructive: #ef4444;
+  --bg-paper: #191d24;
+  --bg-card: #222731;
+  --bg-subtle: #1e232c;
+  --bg-row-alt: #262c37;
+  --ink-navy: #dce6f5;
+  --ink-primary: #e6eaf0;
+  --ink-secondary: #a4b0c2;
+  --ink-muted: #7c889b;
+  --border-hairline: #323a48;
+  --border-strong: #465164;
+  --accent-slate: #7fa2cb;
+  --accent-slate-hover: #9bb9dc;
+  --accent-slate-soft: rgba(127, 162, 203, 0.16);
+  --accent-vermilion: #e47862;
+  --accent-vermilion-soft: rgba(228, 120, 98, 0.16);
+  --status-online: #4db383;
+  --status-online-soft: rgba(77, 179, 131, 0.16);
+  --block-sky: #253042;
+  --block-stone: #272b33;
+  --block-blush: #352729;
+
+  --background: var(--bg-paper);
+  --foreground: var(--ink-primary);
+  --card: var(--bg-card);
+  --card-foreground: var(--ink-primary);
+  --popover: var(--bg-card);
+  --popover-foreground: var(--ink-primary);
+  --primary: #7fa2cb;
+  --primary-soft: #9bb9dc;
+  --primary-foreground: #0f1622;
+  --secondary: #2b3342;
+  --secondary-foreground: #e6eaf0;
+  --muted: #1e232c;
+  --muted-foreground: #a4b0c2;
+  --accent: #2c3340;
+  --accent-foreground: #eef2f8;
+  --destructive: #e47862;
   --destructive-foreground: #ffffff;
-  --border: #3e3e38;
-  --input: #34342f;
-  --ring: oklch(0.869 0.022 252.894);
-  --sidebar: #1f1e1d;
-  --sidebar-foreground: #c3c0b6;
-  --glass: rgba(38, 38, 36, 0.9);
-  --glass-strong: rgba(48, 48, 46, 0.94);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.38);
-  --shadow-lg: 0 18px 42px rgba(0, 0, 0, 0.5);
+  --border: var(--border-hairline);
+  --input: #343c4a;
+  --ring: #7fa2cb;
+  --sidebar: #1b2029;
+  --sidebar-foreground: #d8e0ec;
+  --glass: rgba(25, 29, 36, 0.9);
+  --glass-strong: rgba(34, 39, 49, 0.94);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 8px 24px rgba(0, 0, 0, 0.42);
+  --shadow-lg: 0 18px 42px rgba(0, 0, 0, 0.55);
 }
 
 * {
@@ -81,12 +126,148 @@ body,
 #bbs-app {
   width: 100%;
   height: 100%;
+  min-height: 100dvh;
   overflow: hidden;
   font-family: var(--font-sans);
+  font-feature-settings: "tnum" 1;
   color: var(--foreground);
   background: var(--background);
   user-select: none;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Crisp editorial motion keyframes */
+@keyframes blockGlideIn {
+  from {
+    opacity: 0;
+    transform: translate3d(var(--from-x, 0px), var(--from-y, 16px), 0) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes contentReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes barExpandX {
+  from {
+    opacity: 0;
+    transform: scaleX(0);
+  }
+  to {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes pageEnter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes loginExit {
+  to {
+    opacity: 0;
+    transform: translate3d(0, -8px, 0) scale(0.992);
+  }
+}
+
+@keyframes subtlePulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(1.25);
+  }
+}
+
+.anim-block {
+  animation: blockGlideIn 440ms var(--ease-expo) both;
+}
+
+.anim-reveal {
+  animation: contentReveal 360ms var(--ease-expo) both;
+}
+
+.anim-bar-x {
+  transform-origin: left center;
+  animation: barExpandX 400ms var(--ease-expo) both;
+}
+
+.anim-page {
+  animation: pageEnter 220ms var(--ease-expo) both;
+}
+
+.anim-login-exit {
+  animation: loginExit 220ms var(--ease-expo) forwards;
+}
+
+.anim-online-dot {
+  animation: subtlePulse 2.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .anim-block,
+  .anim-reveal,
+  .anim-bar-x,
+  .anim-page,
+  .anim-login-exit,
+  .anim-online-dot {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Modern scrollbars: standards-first with WebKit fallback */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@supports not (scrollbar-color: auto) {
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #d5d7d2;
+    border-radius: 999px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #b5bcc7;
+  }
 }
 
 /* ==================== Japan Blues Clean Backdrop ==================== */

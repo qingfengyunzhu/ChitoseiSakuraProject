@@ -6,6 +6,7 @@ import bmesh
 import bpy
 import numpy as np
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 from . import config
 from . import mesh_utils
@@ -53,16 +54,14 @@ def _eval_coastal_z(wx: float, wy: float) -> float:
     sea_dist = max(0.0, math.hypot(dx_e, dy_s) + cove_wave * 0.45)
     hill_dist = max(0.0, math.hypot(dx_w * 0.95, dy_n * 1.05) - cove_wave * 0.35)
 
-    if (dx_e > 0.0 or dy_s > 0.0) and hill_dist < 45.0:
-        t_sea = min(1.0, sea_dist / 58.0)
-        smooth_t = t_sea * t_sea * (3.0 - 2.0 * t_sea)
-        wz = -11.5 * smooth_t
-        if wx > 480.0 and wy > 160.0:
-            p_dist = math.hypot((wx - 660.0) * 0.72, (wy - 390.0) * 0.85)
-            pen = max(0.0, 1.0 - p_dist / 250.0)
-            if pen > 0.0:
-                wz = max(wz, -10.0 + pen * 58.0)
-        return wz
+    t_sea = min(1.0, sea_dist / 58.0)
+    smooth_t = t_sea * t_sea * (3.0 - 2.0 * t_sea)
+    wz_sea = -11.5 * smooth_t
+    if wx > 480.0 and wy > 160.0:
+        p_dist = math.hypot((wx - 660.0) * 0.72, (wy - 390.0) * 0.85)
+        pen = max(0.0, 1.0 - p_dist / 250.0)
+        if pen > 0.0:
+            wz_sea = max(wz_sea, -10.0 + pen * 58.0)
 
     t_hill = min(1.0, hill_dist / 210.0)
     smooth_h = t_hill * t_hill * (3.0 - 2.0 * t_hill)
@@ -76,7 +75,14 @@ def _eval_coastal_z(wx: float, wy: float) -> float:
         coastal_fade *= max(0.0, 1.0 - (wx - 360.0) / 180.0)
     if wy < -20.0:
         coastal_fade *= max(0.0, 1.0 - (-20.0 - wy) / 110.0)
-    return smooth_h * coastal_fade * (52.0 + 30.0 * (0.5 + 0.5 * ridge)) - (1.0 - coastal_fade) * 10.5
+    wz_hill = smooth_h * coastal_fade * (52.0 + 30.0 * (0.5 + 0.5 * ridge)) - (1.0 - coastal_fade) * 10.5
+
+    if dx_e > 0.0 or dy_s > 0.0:
+        # Smooth Hermite transition from bay to NE coastal hills (eliminates 33m vertical cliff discontinuity)
+        u = max(0.0, min(1.0, (hill_dist - 15.0) / 70.0))
+        blend = u * u * (3.0 - 2.0 * u)
+        return wz_sea * (1.0 - blend) + wz_hill * blend
+    return wz_hill
 
 
 def _build_ground_and_roads(layout: dict, mats: list, col: bpy.types.Collection) -> None:
@@ -130,14 +136,14 @@ def _build_onagawa_coastline(mats: list, col: bpy.types.Collection) -> None:
 
     # Non-uniform grid with extra resolution near campus shoreline boundary
     xs = sorted(set(
-        list(np.linspace(-560.0, -25.0, 22))
+        list(np.linspace(-560.0, -25.0, 26))
         + list(np.linspace(-25.0, world_w + 20.0, 24))
-        + list(np.linspace(world_w + 20.0, 860.0, 22))
+        + list(np.linspace(world_w + 20.0, 860.0, 34))
     ))
     ys = sorted(set(
-        list(np.linspace(-420.0, -18.0, 18))
+        list(np.linspace(-420.0, -18.0, 20))
         + list(np.linspace(-18.0, world_h + 24.0, 18))
-        + list(np.linspace(world_h + 24.0, 780.0, 20))
+        + list(np.linspace(world_h + 24.0, 780.0, 32))
     ))
 
     verts_grid = []
@@ -165,7 +171,7 @@ def _build_onagawa_coastline(mats: list, col: bpy.types.Collection) -> None:
 
     terr_obj = mesh_utils.finalize_bmesh_object("Site_Onagawa_Coastal_Terrain", bm_terr, col, mats, uv_scale=0.04)
     if terr_obj is not None:
-        terr_obj.data.polygons.foreach_set("use_smooth", [z > 0.2 or z < -0.2 for z in face_heights])
+        terr_obj.data.polygons.foreach_set("use_smooth", [True] * len(face_heights))
 
 
 def _build_parking_lots(layout: dict, mats: list, col: bpy.types.Collection) -> None:
@@ -476,17 +482,44 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
 
     mesh_utils.finalize_bmesh_object("Site_Courtyard_Plaza", bm, col, mats)
 
-    # Campus coastal black pines & autumn zelkova lining roads & campus perimeter (zero overlap)
+    # Build exact exclusion zones around all standalone buildings, porticos & stairs (+4.0m canopy clearance)
+    tree_clear_boxes: list[tuple[float, float, float, float]] = []
+    canopy_pad = 4.0
+    for skey, sspec in layout["site"]["standalone_specs"].items():
+        bx0, by0, bx1, by1 = config.bbox_to_world(*sspec["bbox"])
+        tree_clear_boxes.append((bx0 - canopy_pad, by0 - canopy_pad, bx1 + canopy_pad, by1 + canopy_pad))
+        if sspec.get("stair_bbox"):
+            sx0, sy0, sx1, sy1 = config.bbox_to_world(*sspec["stair_bbox"])
+            if skey == "theatre":
+                tree_clear_boxes.append((sx0 - 1.5 - canopy_pad, sy0 - canopy_pad, sx1 + 1.5 + canopy_pad, by0 + canopy_pad))
+            elif skey == "museum":
+                mcx = 0.5 * (bx0 + bx1)
+                tree_clear_boxes.append((mcx - 3.6 - canopy_pad, sy0 - canopy_pad, mcx + 3.6 + canopy_pad, by0 + canopy_pad))
+            else:
+                tree_clear_boxes.append((sx0 - canopy_pad, sy0 - canopy_pad, sx1 + canopy_pad, sy1 + canopy_pad))
+
+    def _hits_building_clearance(wx: float, wy: float) -> bool:
+        return any(bx0 <= wx <= bx1 and by0 <= wy <= by1 for bx0, by0, bx1, by1 in tree_clear_boxes)
+
+    # Campus coastal black pines & autumn zelkova lining roads & campus perimeter (zero building/portico overlap)
     gh, gw = g1.shape
     road_mask = layout["site"]["road_mask"]
     idx_seed = 0
     for r in range(5, gh - 5, 7):
         for c in range(5, gw - 5, 9):
             if np.all(g1[r - 1 : r + 2, c - 1 : c + 2] == config.CID_EMPTY):
+                # Also require 2-cell clearance from main building indoor walls/stairs
+                r_lo, r_hi = max(0, r - 2), min(gh, r + 3)
+                c_lo, c_hi = max(0, c - 2), min(gw, c + 3)
+                nb = g1[r_lo:r_hi, c_lo:c_hi]
+                if np.any((nb == config.CID_ORANGE_L) | (nb == config.CID_ORANGE_D) | (nb == config.CID_CORRIDOR) | (nb == config.CID_STAIR)):
+                    continue
                 near_road = np.any(road_mask[max(0, r - 4) : min(gh, r + 5), max(0, c - 4) : min(gw, c + 5)])
                 near_edge = (r < 12 or c < 12 or c > gw - 14)
                 if near_road or (near_edge and (r + c) % 3 == 0):
                     wx, wy = config.cell_to_world_xy(c + 0.5, r + 0.5)
+                    if _hits_building_clearance(wx, wy):
+                        continue
                     tkind = "autumn" if (idx_seed % 5 == 0) else "pine"
                     tree_positions.append((wx, wy, 0.0, tkind))
                     idx_seed += 1
@@ -495,6 +528,16 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
     pine_mesh_a = _create_realistic_tree_mesh("Asset_CoastalPine_A", mat_lib["tree_foliage"], mat_lib["tree_bark"], seed=101, is_pine=True)
     pine_mesh_b = _create_realistic_tree_mesh("Asset_CoastalPine_B", mat_lib["tree_foliage"], mat_lib["tree_bark"], seed=202, is_pine=True)
     autumn_mesh = _create_realistic_tree_mesh("Asset_TohokuZelkova", mat_lib["tree_foliage_autumn"], mat_lib["tree_bark"], seed=303, is_pine=False)
+
+    # Build BVH of actual Site_Onagawa_Coastal_Terrain mesh so every hillside tree snaps cleanly onto terrain surface
+    terr_bvh = None
+    terr_obj = bpy.data.objects.get("Site_Onagawa_Coastal_Terrain")
+    if terr_obj is not None and terr_obj.type == "MESH":
+        bm_t = bmesh.new()
+        bm_t.from_mesh(terr_obj.data)
+        bm_t.transform(terr_obj.matrix_world)
+        terr_bvh = BVHTree.FromBMesh(bm_t)
+        bm_t.free()
 
     # Scatter instanced coastal pines & zelkova along surrounding hills & town edges
     rng_hill = random.Random(7788)
@@ -514,10 +557,14 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
         else:
             tx = rng_hill.uniform(world_w + 15.0, world_w + 75.0)
             ty = rng_hill.uniform(90.0, world_h + 85.0)
-        tz = _eval_coastal_z(tx, ty)
+        if terr_bvh is not None:
+            hit_loc, _, _, _ = terr_bvh.ray_cast(Vector((tx, ty, 200.0)), Vector((0.0, 0.0, -1.0)))
+            tz = float(hit_loc.z) if hit_loc is not None else _eval_coastal_z(tx, ty)
+        else:
+            tz = _eval_coastal_z(tx, ty)
         if tz > -1.0:
             tkind = "autumn" if rng_hill.random() < 0.22 else "pine"
-            tree_positions.append((tx, ty, tz - 0.15, tkind))
+            tree_positions.append((tx, ty, tz - 0.18, tkind))
 
     for idx, (tx, ty, tz, tkind) in enumerate(tree_positions, 1):
         if tkind == "autumn":
@@ -644,7 +691,14 @@ def _add_tohoku_house(
     z_ground = _eval_coastal_z(cx, cy)
     if z_ground < -2.2:
         return
-    z_base = z_ground - 2.6  # Deep foundation skirt so houses never float on hillside slopes
+    z_min_corner = min(
+        z_ground,
+        _eval_coastal_z(cx - w * 0.5, cy - d * 0.5),
+        _eval_coastal_z(cx + w * 0.5, cy - d * 0.5),
+        _eval_coastal_z(cx - w * 0.5, cy + d * 0.5),
+        _eval_coastal_z(cx + w * 0.5, cy + d * 0.5),
+    )
+    z_base = z_min_corner - 3.5  # Deep foundation skirt anchored below lowest corner so houses never hover on steep slopes
     z0 = z_ground + 0.35
     h = stories * 3.05
     z1 = z0 + h

@@ -102,6 +102,21 @@ function pointInStair(stair: StairFlightMeta, x: number, z: number, pad = 0.05):
  * Multi-Floor (1F / 2F / 3F) Wall-Segment, Swinging-Door, Furniture AABB & Smooth Staircase Collision Engine.
  * Strictly keeps outdoor exploration inside the fenced school perimeter.
  */
+const COLLISION_CELL_SIZE = 8;
+
+interface FloorSpatialBuckets {
+  walls: Map<number, number[]>;
+  doors: Map<number, number[]>;
+  furniture: Map<number, number[]>;
+  wallStamp: Uint32Array;
+  doorStamp: Uint32Array;
+  furnStamp: Uint32Array;
+}
+
+function cellKey(cx: number, cz: number): number {
+  return ((cx + 2048) << 12) | ((cz + 2048) & 0xfff);
+}
+
 export class CampusNavigation {
   readonly meta: CampusMeta;
   private readonly grids = new Map<number, Uint8Array>();
@@ -111,6 +126,11 @@ export class CampusNavigation {
   private readonly wallsByFloor = new Map<number, WallSegmentMeta[]>();
   private readonly doorsByFloor = new Map<number, DoorMeta[]>();
   private readonly furnitureByFloor = new Map<number, FurnitureColliderMeta[]>();
+  private readonly spatialByFloor = new Map<number, FloorSpatialBuckets>();
+  private readonly nearbyWallIdx: number[] = [];
+  private readonly nearbyDoorIdx: number[] = [];
+  private readonly nearbyFurnIdx: number[] = [];
+  private queryStamp = 1;
   private readonly stairs: StairFlightMeta[];
   private readonly openDoorIds = new Set<string>();
   private seatedChairId: string | null = null;
@@ -160,6 +180,78 @@ export class CampusNavigation {
       const f = furn.floor || 1;
       this.furnitureByFloor.get(f)?.push(furn);
     }
+
+    // Build 2D spatial grids per floor so resolveMove tests ~5-15 nearby colliders instead of ~1,500+
+    const insertBox = (
+      map: Map<number, number[]>,
+      minX: number,
+      maxX: number,
+      minZ: number,
+      maxZ: number,
+      idx: number,
+    ) => {
+      const c0 = Math.floor(minX / COLLISION_CELL_SIZE);
+      const c1 = Math.floor(maxX / COLLISION_CELL_SIZE);
+      const r0 = Math.floor(minZ / COLLISION_CELL_SIZE);
+      const r1 = Math.floor(maxZ / COLLISION_CELL_SIZE);
+      for (let cx = c0; cx <= c1; cx++) {
+        for (let cz = r0; cz <= r1; cz++) {
+          const k = cellKey(cx, cz);
+          let arr = map.get(k);
+          if (!arr) {
+            arr = [];
+            map.set(k, arr);
+          }
+          arr.push(idx);
+        }
+      }
+    };
+
+    for (const fnum of [1, 2, 3]) {
+      const ws = this.wallsByFloor.get(fnum) || [];
+      const ds = this.doorsByFloor.get(fnum) || [];
+      const fs = this.furnitureByFloor.get(fnum) || [];
+      const wMap = new Map<number, number[]>();
+      const dMap = new Map<number, number[]>();
+      const fMap = new Map<number, number[]>();
+      for (let i = 0; i < ws.length; i++) {
+        const w = ws[i];
+        const pad = w.thick * 0.5 + PLAYER_RADIUS + 0.1;
+        insertBox(
+          wMap,
+          Math.min(w.x0, w.x1) - pad,
+          Math.max(w.x0, w.x1) + pad,
+          Math.min(w.z0, w.z1) - pad,
+          Math.max(w.z0, w.z1) + pad,
+          i,
+        );
+      }
+      for (let i = 0; i < ds.length; i++) {
+        const d = ds[i];
+        const pad = PLAYER_RADIUS + 0.2;
+        insertBox(
+          dMap,
+          Math.min(d.p0[0], d.p1[0]) - pad,
+          Math.max(d.p0[0], d.p1[0]) + pad,
+          Math.min(d.p0[2], d.p1[2]) - pad,
+          Math.max(d.p0[2], d.p1[2]) + pad,
+          i,
+        );
+      }
+      for (let i = 0; i < fs.length; i++) {
+        const f = fs[i];
+        const pad = PLAYER_RADIUS + 0.1;
+        insertBox(fMap, f.minX - pad, f.maxX + pad, f.minZ - pad, f.maxZ + pad, i);
+      }
+      this.spatialByFloor.set(fnum, {
+        walls: wMap,
+        doors: dMap,
+        furniture: fMap,
+        wallStamp: new Uint32Array(ws.length),
+        doorStamp: new Uint32Array(ds.length),
+        furnStamp: new Uint32Array(fs.length),
+      });
+    }
   }
 
   setDoorOpen(doorId: string, open: boolean): void {
@@ -173,6 +265,23 @@ export class CampusNavigation {
 
   setSeatedChairId(chairId: string | null): void {
     this.seatedChairId = chairId;
+  }
+
+  /** Exposes decoded per-floor architectural grids (read-only) for the visibility culler. */
+  getVisibilityGridData(): {
+    gridW: number;
+    gridH: number;
+    cellM: number;
+    grids: Map<number, Uint8Array>;
+    roomIdGrids: Map<number, Uint8Array>;
+  } {
+    return {
+      gridW: this.meta.grid_w,
+      gridH: this.meta.grid_h,
+      cellM: this.meta.cell_m,
+      grids: this.grids,
+      roomIdGrids: this.roomIdGrids,
+    };
   }
 
   floorFromY(y: number): number {
@@ -429,10 +538,70 @@ export class CampusNavigation {
     const walls = this.wallsByFloor.get(floor) || [];
     const doors = this.doorsByFloor.get(floor) || [];
     const furniture = this.furnitureByFloor.get(floor) || [];
+    const spatial = this.spatialByFloor.get(floor);
+
+    // Gather deduplicated local candidate indices covering [from..to] bounding box (zero allocations)
+    const wallIndices = this.nearbyWallIdx;
+    const doorIndices = this.nearbyDoorIdx;
+    const furnIndices = this.nearbyFurnIdx;
+    wallIndices.length = 0;
+    doorIndices.length = 0;
+    furnIndices.length = 0;
+
+    if (spatial) {
+      let stamp = ++this.queryStamp;
+      if (stamp >= 0xfffffff0) {
+        this.queryStamp = 1;
+        stamp = 1;
+        spatial.wallStamp.fill(0);
+        spatial.doorStamp.fill(0);
+        spatial.furnStamp.fill(0);
+      }
+      const c0 = Math.floor((Math.min(fromX, toX) - 1.2) / COLLISION_CELL_SIZE);
+      const c1 = Math.floor((Math.max(fromX, toX) + 1.2) / COLLISION_CELL_SIZE);
+      const r0 = Math.floor((Math.min(fromZ, toZ) - 1.2) / COLLISION_CELL_SIZE);
+      const r1 = Math.floor((Math.max(fromZ, toZ) + 1.2) / COLLISION_CELL_SIZE);
+      for (let cx = c0; cx <= c1; cx++) {
+        for (let cz = r0; cz <= r1; cz++) {
+          const k = cellKey(cx, cz);
+          const wb = spatial.walls.get(k);
+          if (wb) {
+            for (let i = 0; i < wb.length; i++) {
+              const idx = wb[i];
+              if (spatial.wallStamp[idx] !== stamp) {
+                spatial.wallStamp[idx] = stamp;
+                wallIndices.push(idx);
+              }
+            }
+          }
+          const db = spatial.doors.get(k);
+          if (db) {
+            for (let i = 0; i < db.length; i++) {
+              const idx = db[i];
+              if (spatial.doorStamp[idx] !== stamp) {
+                spatial.doorStamp[idx] = stamp;
+                doorIndices.push(idx);
+              }
+            }
+          }
+          const fb = spatial.furniture.get(k);
+          if (fb) {
+            for (let i = 0; i < fb.length; i++) {
+              const idx = fb[i];
+              if (spatial.furnStamp[idx] !== stamp) {
+                spatial.furnStamp[idx] = stamp;
+                furnIndices.push(idx);
+              }
+            }
+          }
+        }
+      }
+    }
 
     for (let iter = 0; iter < 4; iter++) {
-      // 1. Solid wall segments on current floor
-      for (const w of walls) {
+      // 1. Solid wall segments on current floor (spatially indexed)
+      for (let wi = 0; wi < wallIndices.length; wi++) {
+        const w = walls[wallIndices[wi]];
         const pad = PLAYER_RADIUS + w.thick * 0.5 + 0.05;
         if (
           x < Math.min(w.x0, w.x1) - pad ||
@@ -457,8 +626,9 @@ export class CampusNavigation {
         }
       }
 
-      // 2. Closed doors on current floor
-      for (const d of doors) {
+      // 2. Closed doors on current floor (spatially indexed)
+      for (let di = 0; di < doorIndices.length; di++) {
+        const d = doors[doorIndices[di]];
         if (d.openable && this.openDoorIds.has(d.id)) continue;
         const ax = d.p0[0];
         const az = d.p0[2];
@@ -491,8 +661,9 @@ export class CampusNavigation {
         }
       }
 
-      // 3. Furniture AABBs on current floor
-      for (const f of furniture) {
+      // 3. Furniture AABBs on current floor (spatially indexed)
+      for (let fi = 0; fi < furnIndices.length; fi++) {
+        const f = furniture[furnIndices[fi]];
         if (this.seatedChairId && f.chairId === this.seatedChairId) continue;
         if (
           x < f.minX - PLAYER_RADIUS ||
@@ -528,15 +699,17 @@ export class CampusNavigation {
       }
     }
 
-    // 4. Anti-tunneling segment check against current floor walls & closed doors
-    for (const w of walls) {
+    // 4. Anti-tunneling segment check against local walls & closed doors
+    for (let wi = 0; wi < wallIndices.length; wi++) {
+      const w = walls[wallIndices[wi]];
       if (segmentsCross(fromX, fromZ, x, z, w.x0, w.z0, w.x1, w.z1)) {
         x = fromX;
         z = fromZ;
         break;
       }
     }
-    for (const d of doors) {
+    for (let di = 0; di < doorIndices.length; di++) {
+      const d = doors[doorIndices[di]];
       if (d.openable && this.openDoorIds.has(d.id)) continue;
       if (segmentsCross(fromX, fromZ, x, z, d.p0[0], d.p0[2], d.p1[0], d.p1[2])) {
         x = fromX;

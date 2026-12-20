@@ -1,0 +1,618 @@
+/* ============================================================================
+ * Apple Maps-Inspired Full Campus Map Overlay (Live 2D 1F/2F/3F + 3D Bird's-Eye)
+ * Modern CSS: @container queries, dvh/dvw, clamp(), overscroll-behavior: contain,
+ * standards-first scrollbar-color/scrollbar-width with @supports fallback.
+ * ============================================================================ */
+
+.fullmap-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 44;
+  display: flex;
+  flex-direction: column;
+  pointer-events: none;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  user-select: none;
+}
+
+.fullmap-overlay.mode-2d {
+  background: #eaece7;
+  pointer-events: auto;
+}
+
+.dark .fullmap-overlay.mode-2d {
+  background: #171b22;
+}
+
+.fullmap-stage-2d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: grab;
+  touch-action: none;
+}
+
+.fullmap-stage-2d:active {
+  cursor: grabbing;
+}
+
+.fullmap-canvas-2d {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.fullmap-pins-3d {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* Apple Maps Frosted 3D Landmark Pins */
+.fullmap-overlay .map3d-pin {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.1);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(10px);
+  color: #162b45;
+  font-size: 12px;
+  font-weight: 600;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+}
+
+.dark .fullmap-overlay .map3d-pin {
+  background: rgba(28, 33, 43, 0.92);
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #edf2f8;
+}
+
+.fullmap-overlay .map3d-pin::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: -4px;
+  width: 8px;
+  height: 8px;
+  background: inherit;
+  border-right: 1px solid rgba(0, 0, 0, 0.08);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
+  transform: translateX(-50%) rotate(45deg);
+}
+
+.fullmap-overlay .map3d-pin:hover {
+  transform: translate(-50%, -100%) scale(1.06);
+  background: rgba(255, 255, 255, 0.98);
+  color: #007aff;
+  border-color: rgba(0, 122, 255, 0.35);
+}
+
+.fullmap-overlay .map3d-pin.is-selected {
+  z-index: 6;
+  transform: translate(-50%, -100%) scale(1.1);
+  background: #007aff;
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.65);
+}
+
+.fullmap-overlay .map3d-pin .pin-dot {
+  color: #ce5e48;
+  display: inline-flex;
+  align-items: center;
+}
+
+.fullmap-overlay .map3d-pin.is-selected .pin-dot {
+  color: #ffffff;
+}
+
+/* ==================== Top-Left Status Mode Pill ==================== */
+.cmap-title-pill {
+  position: absolute;
+  top: clamp(14px, 2.4dvh, 22px);
+  left: clamp(14px, 2.4dvw, 22px);
+  z-index: 12;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.12);
+  color: #162b45;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.dark .cmap-title-pill {
+  background: rgba(26, 31, 41, 0.9);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #eef2f8;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+}
+
+.cmap-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #007aff;
+  box-shadow: 0 0 0 3px rgba(0, 122, 255, 0.22);
+}
+
+/* ==================== Right-Side Floating Frosted Vertical Capsule ==================== */
+.cmap-right-rail {
+  position: absolute;
+  top: clamp(14px, 2.4dvh, 22px);
+  right: clamp(14px, 2.4dvw, 22px);
+  z-index: 14;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cmap-capsule {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(14px);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 8px 26px rgba(15, 23, 42, 0.15);
+  color: #1c1c1e;
+}
+
+.dark .cmap-capsule {
+  background: rgba(26, 31, 41, 0.9);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #eef2f8;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.42);
+}
+
+.cmap-cap-btn {
+  position: relative;
+  width: 44px;
+  height: 42px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.07);
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.dark .cmap-cap-btn {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+.cmap-cap-btn:last-child {
+  border-bottom: none;
+}
+
+.cmap-cap-btn:hover {
+  background: rgba(0, 0, 0, 0.05);
+}
+
+.dark .cmap-cap-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.cmap-cap-btn.accent {
+  color: #007aff;
+}
+
+.dark .cmap-cap-btn.accent {
+  color: #0a84ff;
+}
+
+.cmap-cap-btn.active {
+  background: #007aff;
+  color: #ffffff;
+}
+
+.dark .cmap-cap-btn.active {
+  background: #0a84ff;
+  color: #ffffff;
+}
+
+.cmap-cap-btn.close-btn {
+  color: #636366;
+  font-family: var(--font-sans);
+  font-size: 15px;
+}
+
+.dark .cmap-cap-btn.close-btn {
+  color: #a4b0c2;
+}
+
+.cmap-cap-btn.close-btn:hover {
+  color: #ff3b30;
+}
+
+.cmap-cap-divider {
+  height: 1px;
+  background: rgba(0, 0, 0, 0.09);
+}
+
+.dark .cmap-cap-divider {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+/* ==================== Floating Frosted Apple Maps Bottom Sheet ==================== */
+.cmap-sheet-wrap {
+  position: absolute;
+  left: 50%;
+  bottom: clamp(14px, 2.4dvh, 22px);
+  transform: translateX(-50%);
+  z-index: 14;
+  width: min(440px, calc(100dvw - 28px));
+  pointer-events: auto;
+  container-type: inline-size;
+  container-name: mapsheet;
+}
+
+.cmap-sheet {
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.93);
+  backdrop-filter: blur(18px);
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  box-shadow: 0 12px 36px rgba(15, 23, 42, 0.18);
+  color: #1c1c1e;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  transition: transform 0.22s var(--ease-expo);
+}
+
+.dark .cmap-sheet {
+  background: rgba(26, 31, 41, 0.92);
+  border-color: rgba(255, 255, 255, 0.12);
+  color: #eef2f8;
+  box-shadow: 0 14px 40px rgba(0, 0, 0, 0.48);
+}
+
+.cmap-sheet-handle-btn {
+  width: 100%;
+  border: none;
+  background: transparent;
+  padding: 8px 0 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cmap-sheet-handle {
+  width: 38px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(60, 60, 67, 0.24);
+  transition: background-color 0.15s ease, width 0.15s ease;
+}
+
+.dark .cmap-sheet-handle {
+  background: rgba(255, 255, 255, 0.26);
+}
+
+.cmap-sheet-handle-btn:hover .cmap-sheet-handle {
+  width: 48px;
+  background: rgba(0, 122, 255, 0.65);
+}
+
+.cmap-sheet-body {
+  padding: 6px 14px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.cmap-sheet.is-collapsed .cmap-sheet-collapsible {
+  display: none;
+}
+
+/* Selected Place Detail Card */
+.cmap-place-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: rgba(0, 122, 255, 0.06);
+  border: 1px solid rgba(0, 122, 255, 0.16);
+}
+
+.dark .cmap-place-card {
+  background: rgba(10, 132, 255, 0.12);
+  border-color: rgba(10, 132, 255, 0.26);
+}
+
+.cmap-place-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.cmap-place-info {
+  min-width: 0;
+}
+
+.cmap-place-title-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.cmap-place-name {
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmap-floor-pill {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #007aff;
+  color: #ffffff;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.cmap-place-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  color: #636366;
+}
+
+.dark .cmap-place-sub {
+  color: #a4b0c2;
+}
+
+.cmap-place-dismiss {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: 50%;
+  background: rgba(120, 120, 128, 0.2);
+  color: inherit;
+  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cmap-place-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cmap-place-btn {
+  flex: 1;
+  border: none;
+  border-radius: 11px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  transition: opacity 0.14s ease, background-color 0.14s ease;
+}
+
+.cmap-place-btn.primary {
+  background: #007aff;
+  color: #ffffff;
+}
+
+.cmap-place-btn.primary:hover {
+  background: #0066d6;
+}
+
+.cmap-place-btn.secondary {
+  background: rgba(255, 255, 255, 0.85);
+  color: #162b45;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+}
+
+.dark .cmap-place-btn.secondary {
+  background: rgba(255, 255, 255, 0.1);
+  color: #eef2f8;
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Search Input Bar */
+.cmap-search-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cmap-search-box {
+  position: relative;
+  flex: 1;
+  display: flex;
+  align-items: center;
+}
+
+.cmap-search-ico {
+  position: absolute;
+  left: 11px;
+  color: #8e8e93;
+  pointer-events: none;
+  display: inline-flex;
+}
+
+.cmap-search-input {
+  width: 100%;
+  border: none;
+  border-radius: 12px;
+  background: #efeff4;
+  color: #1c1c1e;
+  padding: 9px 30px 9px 34px;
+  font-size: 13px;
+  outline: none;
+  transition: box-shadow 0.14s ease;
+}
+
+.dark .cmap-search-input {
+  background: rgba(255, 255, 255, 0.08);
+  color: #eef2f8;
+}
+
+.cmap-search-input::placeholder {
+  color: #8e8e93;
+}
+
+.cmap-search-input:focus {
+  box-shadow: 0 0 0 2px rgba(0, 122, 255, 0.4);
+}
+
+.cmap-search-clear {
+  position: absolute;
+  right: 8px;
+  width: 20px;
+  height: 20px;
+  border: none;
+  border-radius: 50%;
+  background: rgba(142, 142, 147, 0.35);
+  color: #ffffff;
+  font-size: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.cmap-search-clear.hidden {
+  display: none;
+}
+
+/* Quick-Jump Scrollable Chips */
+.cmap-chip-strip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  padding-bottom: 3px;
+  --scrollbar-thumb: rgba(142, 142, 147, 0.42);
+  --scrollbar-track: transparent;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+}
+
+.cmap-chip {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 0, 0, 0.08);
+  background: #f5f5f8;
+  color: #1c1c1e;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.dark .cmap-chip {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #e6eaf0;
+}
+
+.cmap-chip:hover {
+  border-color: rgba(0, 122, 255, 0.45);
+  color: #007aff;
+}
+
+.dark .cmap-chip:hover {
+  color: #4ea5ff;
+}
+
+.cmap-chip.active {
+  background: #007aff;
+  color: #ffffff;
+  border-color: #007aff;
+}
+
+.cmap-chip-floor {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  opacity: 0.7;
+}
+
+.cmap-chip.active .cmap-chip-floor {
+  opacity: 0.92;
+}
+
+.cmap-chip-empty {
+  font-size: 12px;
+  color: #8e8e93;
+  padding: 4px 2px;
+}
+
+@container mapsheet (max-width: 340px) {
+  .cmap-sheet-body {
+    padding: 5px 10px 10px;
+  }
+
+  .cmap-place-actions {
+    flex-direction: column;
+  }
+
+  .cmap-place-btn {
+    width: 100%;
+  }
+}
+
+@supports not (scrollbar-color: auto) {
+  .cmap-chip-strip {
+    scrollbar-width: auto;
+  }
+
+  .cmap-chip-strip::-webkit-scrollbar {
+    height: 4px;
+  }
+
+  .cmap-chip-strip::-webkit-scrollbar-thumb {
+    background: var(--scrollbar-thumb);
+    border-radius: 999px;
+  }
+
+  .cmap-chip-strip::-webkit-scrollbar-track {
+    background: var(--scrollbar-track);
+  }
+}

@@ -9,12 +9,14 @@ and export_campus_phase1.py (runtime light centers).
 from __future__ import annotations
 
 from collections import deque
+import json
 from pathlib import Path
 import numpy as np
 
 from . import config
 
 LAMP_MAPS_DIR = config.WORKSPACE_DIR / "细调修改" / "灯光标注"
+CACHED_LAMPS_JSON = Path(__file__).resolve().parent / "annotated_lamps.json"
 
 MARKER_RGB = {
     "room": np.array([255, 0, 0], dtype=np.int16),
@@ -24,8 +26,12 @@ MARKER_RGB = {
 }
 
 
-def has_annotated_lamp_maps() -> bool:
+def has_annotated_lamp_pngs() -> bool:
     return all((LAMP_MAPS_DIR / f"灯光标注_{f}F.png").exists() for f in (1, 2, 3))
+
+
+def has_annotated_lamp_maps() -> bool:
+    return has_annotated_lamp_pngs() or CACHED_LAMPS_JSON.exists()
 
 
 def _px_to_world_xy(px: float, py: float) -> tuple[float, float]:
@@ -290,6 +296,10 @@ def _symmetrize_corridor_lamps(
 
 def compute_lamp_plan(layout: dict) -> dict[int, list[dict]]:
     """Return symmetry-snapped lamp coordinates per floor (1, 2, 3) in Blender XY."""
+    if not has_annotated_lamp_pngs() and CACHED_LAMPS_JSON.exists():
+        raw_cached = json.loads(CACHED_LAMPS_JSON.read_text(encoding="utf-8"))
+        return {int(k): list(v) for k, v in raw_cached.items()}
+
     atrium_mask = layout["floors"][2]["grid"] == config.CID_ATRIUM
     plan: dict[int, list[dict]] = {1: [], 2: [], 3: []}
 

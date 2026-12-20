@@ -51,20 +51,27 @@ def _add_basketball_court(bm: bmesh.types.BMesh, x0: float, y0: float, x1: float
     mesh_utils.add_box(bm, mx1 - lw, my0, z, mx1, my1, zt, BM["marking_white"])
     mesh_utils.add_box(bm, mx0, cy - lw * 0.5, z, mx1, cy + lw * 0.5, zt, BM["marking_white"])
 
-    # Center jump circle (16-segment ring)
+    # Center jump circle (closed 3D 16-segment ring so zero open boundary edges exist)
     n_seg = 16
     r_in, r_out = 1.72, 1.84
+    b_out, b_in, t_out, t_in = [], [], [], []
     for i in range(n_seg):
-        a0 = 2.0 * math.pi * i / n_seg
-        a1 = 2.0 * math.pi * (i + 1) / n_seg
-        pts = [
-            bm.verts.new((cx + r_out * math.cos(a0), cy + r_out * math.sin(a0), zt)),
-            bm.verts.new((cx + r_out * math.cos(a1), cy + r_out * math.sin(a1), zt)),
-            bm.verts.new((cx + r_in * math.cos(a1), cy + r_in * math.sin(a1), zt)),
-            bm.verts.new((cx + r_in * math.cos(a0), cy + r_in * math.sin(a0), zt)),
-        ]
-        f = bm.faces.new(pts)
-        f.material_index = BM["marking_white"]
+        a = 2.0 * math.pi * i / n_seg
+        ca, sa = math.cos(a), math.sin(a)
+        b_out.append(bm.verts.new((cx + r_out * ca, cy + r_out * sa, z)))
+        b_in.append(bm.verts.new((cx + r_in * ca, cy + r_in * sa, z)))
+        t_out.append(bm.verts.new((cx + r_out * ca, cy + r_out * sa, zt)))
+        t_in.append(bm.verts.new((cx + r_in * ca, cy + r_in * sa, zt)))
+    for i in range(n_seg):
+        ni = (i + 1) % n_seg
+        for fv in (
+            (t_out[i], t_out[ni], t_in[ni], t_in[i]),
+            (b_in[i], b_in[ni], b_out[ni], b_out[i]),
+            (b_out[i], b_out[ni], t_out[ni], t_out[i]),
+            (t_in[i], t_in[ni], b_in[ni], b_in[i]),
+        ):
+            f = bm.faces.new(fv)
+            f.material_index = BM["marking_white"]
 
     for end_y, dir_y in ((my0 + 1.2, 1.0), (my1 - 1.2, -1.0)):
         # Key lane lines
@@ -112,10 +119,13 @@ def _build_gym(key: str, spec: dict, mats: list, col: bpy.types.Collection, gym1
     wt = 0.36
     dado_h = 3.2
     is_gym1 = key == "gym_1"
+    # For gym_1, offset West exterior face to x0 + 0.20 (2cm clear of MainBuilding East stone belt courses/sills at x0 + 0.18)
+    # so ZERO triangles intersect MainBuilding 1F/2F/3F walls, belt courses, or 3F East corridor!
+    wx0 = (x0 + 0.20) if is_gym1 else x0
 
-    mesh_utils.add_box(bm, x0, y0, 0.0, x1, y1, z0 - 0.02, BM["concrete_plinth"])
-    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0 - 0.02, x1 - wt, y1 - wt, z0, BM["floor_wood_gym"])
-    _add_basketball_court(bm, x0 + wt, y0 + wt, x1 - wt, y1 - wt, z0, y_offset=-3.0 if is_gym1 else 0.0)
+    mesh_utils.add_box(bm, wx0, y0, 0.0, x1, y1, z0 - 0.02, BM["concrete_plinth"])
+    mesh_utils.add_box(bm, wx0 + wt, y0 + wt, z0 - 0.02, x1 - wt, y1 - wt, z0, BM["floor_wood_gym"])
+    _add_basketball_court(bm, wx0 + wt, y0 + wt, x1 - wt, y1 - wt, z0, y_offset=-3.0 if is_gym1 else 0.0)
 
     cl_z0 = z0 + eh - 2.9
     cl_z1 = z0 + eh - 0.75
@@ -148,30 +158,39 @@ def _build_gym(key: str, spec: dict, mats: list, col: bpy.types.Collection, gym1
         west_doors = [{"u0": wdy - 1.0, "u1": wdy + 1.0, "z0": z0, "z1": z0 + 2.30, "kind": "door_double"}]
 
     # Lower brick dado + upper plaster clerestory walls
-    for axis, coord, u0, u1, ent, cdoors in (
-        ("X", y0 + wt * 0.5, x0, x1, False, south_doors),
-        ("X", y1 - wt * 0.5, x0, x1, False, None),
-        ("Y", x1 - wt * 0.5, y0, y1, False, None),
-        ("Y", x0 + wt * 0.5, y0, y1, key == "gym_2", west_doors),
+    for wall_tag, axis, coord, u0, u1, ent, cdoors in (
+        ("S", "X", y0 + wt * 0.5, wx0, x1, False, south_doors),
+        ("N", "X", y1 - wt * 0.5, wx0, x1, False, None),
+        ("E", "Y", x1 - wt * 0.5, y0, y1, False, None),
+        ("W", "Y", wx0 + wt * 0.5, y0, y1, key == "gym_2", west_doors),
     ):
         mesh_utils.add_wall_with_openings(
             bm, axis, coord, u0, u1, z0, z0 + eh, wt, gym_openings(u0, u1, ent, cdoors),
             BM["ext_wall_cream"], BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"],
             mat_wainscot=BM["ext_brick_warm"], wainscot_h=dado_h, mat_sill_stone=BM["ext_wall_accent"],
         )
-        # Carved stone stringcourse above brick dado & at eave cornice
-        mesh_utils._wall_box(bm, axis, coord, u0 - 0.08, u1 + 0.08, z0 + dado_h - 0.10, z0 + dado_h + 0.14, wt + 0.14, BM["ext_wall_accent"])
-        mesh_utils._wall_box(bm, axis, coord, u0 - 0.10, u1 + 0.10, z0 + eh - 0.22, z0 + eh + 0.04, wt + 0.18, BM["ext_wall_accent"])
+        # Carved stone stringcourse above brick dado & at eave cornice (never protrude west of wx0 on gym_1!)
+        if is_gym1 and wall_tag == "W":
+            continue
+        sc_u0 = u0 if (is_gym1 and axis == "X") else (u0 - 0.08)
+        ec_u0 = u0 if (is_gym1 and axis == "X") else (u0 - 0.10)
+        mesh_utils._wall_box(bm, axis, coord, sc_u0, u1 + 0.08, z0 + dado_h - 0.10, z0 + dado_h + 0.14, wt + 0.14, BM["ext_wall_accent"])
+        mesh_utils._wall_box(bm, axis, coord, ec_u0, u1 + 0.10, z0 + eh - 0.22, z0 + eh + 0.04, wt + 0.18, BM["ext_wall_accent"])
 
-    # Red brick buttress pilasters along East & West walls (skip West pilasters near gym_1 corridor doorway!)
+    # Red brick buttress pilasters along East & West walls (omit gym_1 West pilasters facing MainBuilding so min X stays >= wx0)
     for i in range(0, 8):
         py = y0 + (y1 - y0) * i / 7.0
         mesh_utils.add_box(bm, x1 - 0.10, py - 0.30, 0.0, x1 + 0.28, py + 0.30, z0 + eh, BM["ext_brick_warm"])
-        if not (is_gym1 and gym1_west_door_y is not None and abs(py - gym1_west_door_y) < 1.8):
-            mesh_utils.add_box(bm, x0 - 0.28, py - 0.30, 0.0, x0 + 0.10, py + 0.30, z0 + eh, BM["ext_brick_warm"])
+        if not is_gym1:
+            mesh_utils.add_box(bm, wx0 - 0.28, py - 0.30, 0.0, wx0 + 0.10, py + 0.30, z0 + eh, BM["ext_brick_warm"])
 
     # Traditional pitched Japanese Ibushi-Kawara hip roof with verdigris copper ridge
-    mesh_utils.add_pitched_hip_roof(bm, x0, y0, x1, y1, z0 + eh, z0 + rh, BM["roof_tile_terracotta"], BM["observatory_dome"], BM["wood_beam"], overhang=1.0)
+    # For gym_1, zero West overhang at wx0 = 138.125 so eave stays completely outside MainBuilding 3F East corridor!
+    mesh_utils.add_pitched_hip_roof(
+        bm, wx0, y0, x1, y1, z0 + eh, z0 + rh,
+        BM["roof_tile_terracotta"], BM["observatory_dome"], BM["wood_beam"],
+        overhang=1.0, overhang_w=0.0 if is_gym1 else None,
+    )
 
     # Rich interior & exterior entry details for open First Gymnasium (第一体育馆)
     if is_gym1:
@@ -188,12 +207,14 @@ def _build_gym(key: str, spec: dict, mats: list, col: bpy.types.Collection, gym1
         # 2. Interior hardwood wainscot paneling along all 4 walls (split around West & South doorways)
         wh = z0 + 2.35
         wdy = gym1_west_door_y if gym1_west_door_y is not None else 64.5
-        mesh_utils.add_box(bm, x0 + wt, y1 - wt - 0.06, z0, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
+        # Threshold floor bridge connecting MainBuilding corridor seamlessly into Gym1 West doorway (clear of 1F frame at x0+0.14)
+        mesh_utils.add_box(bm, x0 + 0.145, wdy - 1.00, 0.0, wx0 + wt, wdy + 1.00, z0 - 0.002, BM["floor_wood_gym"])
+        mesh_utils.add_box(bm, wx0 + wt, y1 - wt - 0.06, z0, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
         mesh_utils.add_box(bm, x1 - wt - 0.06, y0 + wt, z0, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
-        mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0, cx - 1.65, y0 + wt + 0.06, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, wx0 + wt, y0 + wt, z0, cx - 1.65, y0 + wt + 0.06, wh, BM["wood_wainscot"])
         mesh_utils.add_box(bm, cx + 1.65, y0 + wt, z0, x1 - wt, y0 + wt + 0.06, wh, BM["wood_wainscot"])
-        mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0, x0 + wt + 0.06, wdy - 1.15, wh, BM["wood_wainscot"])
-        mesh_utils.add_box(bm, x0 + wt, wdy + 1.15, z0, x0 + wt + 0.06, y1 - wt, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, wx0 + wt, y0 + wt, z0, wx0 + wt + 0.06, wdy - 1.15, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, wx0 + wt, wdy + 1.15, z0, wx0 + wt + 0.06, y1 - wt, wh, BM["wood_wainscot"])
 
         # 3. North Assembly Stage (礼堂舞台) with center steps, burgundy curtains & podium
         st_x0, st_x1 = x0 + 5.0, x1 - 5.0
@@ -216,7 +237,7 @@ def _build_gym(key: str, spec: dict, mats: list, col: bpy.types.Collection, gym1
         # 4. Exposed dark-timber roof trusses & 12 suspended high-bay lamps (glow at night!)
         for ty in [y0 + 6.0 + i * 6.0 for i in range(6)]:
             if ty < y1 - 2.0:
-                mesh_utils.add_box(bm, x0 + wt, ty - 0.14, z0 + eh - 0.45, x1 - wt, ty + 0.14, z0 + eh - 0.10, BM["wood_beam"])
+                mesh_utils.add_box(bm, wx0 + wt, ty - 0.14, z0 + eh - 0.45, x1 - wt, ty + 0.14, z0 + eh - 0.10, BM["wood_beam"])
                 mesh_utils.add_box(bm, cx - 0.12, ty - 0.10, z0 + eh - 0.10, cx + 0.12, ty + 0.10, z0 + rh - 0.6, BM["wood_beam"])
         for lx in (cx - 11.0, cx, cx + 11.0):
             for ly in (y0 + 8.0, y0 + 17.0, y0 + 26.0, y0 + 35.0):
@@ -246,8 +267,8 @@ def _build_gym(key: str, spec: dict, mats: list, col: bpy.types.Collection, gym1
         mesh_utils.add_box(bm, x1 - 5.5, y0 + 1.8, z0, x1 - 3.9, y0 + 2.8, z0 + 0.95, BM["metal_steel_light"])
         mesh_utils.add_box(bm, x1 - 5.4, y0 + 1.9, z0 + 0.10, x1 - 4.0, y0 + 2.7, z0 + 0.85, BM["ext_brick_warm"])
         # West wall mounted manual scoreboard
-        mesh_utils.add_box(bm, x0 + wt + 0.04, cy - 2.2, z0 + 3.2, x0 + wt + 0.20, cy + 2.2, z0 + 4.8, BM["frame_dark_alu"])
-        mesh_utils.add_box(bm, x0 + wt + 0.18, cy - 2.0, z0 + 3.35, x0 + wt + 0.24, cy + 2.0, z0 + 4.65, BM["roof_membrane"])
+        mesh_utils.add_box(bm, wx0 + wt + 0.04, cy - 2.2, z0 + 3.2, wx0 + wt + 0.20, cy + 2.2, z0 + 4.8, BM["frame_dark_alu"])
+        mesh_utils.add_box(bm, wx0 + wt + 0.18, cy - 2.0, z0 + 3.35, wx0 + wt + 0.24, cy + 2.0, z0 + 4.65, BM["roof_membrane"])
 
     if spec.get("stair_bbox"):
         sx0, sy0, sx1, sy1 = config.bbox_to_world(*spec["stair_bbox"])
@@ -479,6 +500,9 @@ def _build_observatory(spec: dict, mats: list, col: bpy.types.Collection) -> Non
         nsi = (si + 1) % n_seg
         f = bm.faces.new((rings[-1][si], rings[-1][nsi], apex))
         f.material_index = BM["metal_steel_light"] if si in (20, 21) else BM["observatory_dome"]
+    # Cap dome base ring so the observatory dome is watertight (0 open boundary edges)
+    f_cap = bm.faces.new(list(reversed(rings[0])))
+    f_cap.material_index = BM["ext_wall_accent"]
 
     sx0, sy0, sx1, sy1 = config.bbox_to_world(*spec["stair_bbox"])
     mesh_utils.add_stair_flight(bm, sx0, sy0, sx1, sy1, 0.0, z0, "N", BM["concrete_plinth"], BM["concrete_plinth"], BM["frame_dark_alu"], is_exterior=True)

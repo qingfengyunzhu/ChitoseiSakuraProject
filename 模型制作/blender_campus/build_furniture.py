@@ -200,6 +200,95 @@ def _largest_inscribed_rect(room_id_grid: np.ndarray, rid: int) -> tuple[int, in
     return max(rects, key=lambda r: (r[2] - r[0]) * (r[3] - r[1]))
 
 
+def _pick_podium_wall(
+    fnum: int,
+    c0: int,
+    r0: int,
+    c1: int,
+    r1: int,
+    rid: int,
+    grid: np.ndarray,
+    rid_grid: np.ndarray,
+) -> tuple[str, float]:
+    """Choose the best solid interior wall ('E', 'W', 'S', or 'N') for the teacher podium & chalkboard.
+
+    Guarantees blackboards never block corridor doors or cover exterior Taisho windows, and returns
+    the exact wall half-thickness so the chalkboard frame mounts flush against the wall inner face.
+    """
+    gh, gw = grid.shape
+
+    def _score_cells(cells: list[tuple[int, int]]) -> int:
+        if not cells:
+            return -10000
+        score = 0
+        for r, c in cells:
+            if r < 0 or r >= gh or c < 0 or c >= gw:
+                score -= 20  # Exterior wall (windows)
+                continue
+            adj_rid = int(rid_grid[r, c])
+            adj_cid = int(grid[r, c])
+            if adj_rid > 0 and adj_rid != rid:
+                score += 20  # Solid ROOM_ROOM partition wall
+            elif adj_cid == config.CID_STAIR:
+                score += 18  # Solid ROOM_STAIR partition wall
+            elif adj_cid in (config.CID_CORRIDOR, config.CID_SKYBRIDGE):
+                score -= 200  # Corridor wall (doors & high transom windows)
+            else:
+                score -= 20  # Exterior wall (windows)
+        return score
+
+    candidates = [
+        ("E", _score_cells([(r, c1) for r in range(r0, r1)]), 4),
+        ("W", _score_cells([(r, c0 - 1) for r in range(r0, r1)]), 3),
+        ("S", _score_cells([(r1, c) for c in range(c0, c1)]), 2),
+        ("N", _score_cells([(r0 - 1, c) for c in range(c0, c1)]), 1),
+    ]
+    best_side = max(candidates, key=lambda item: (item[1], item[2]))[0]
+
+    # Determine exact wall half-thickness at the chosen side (EXT_WALL_THICK vs INT_WALL_THICK)
+    if best_side == "E":
+        adj_cells = [(r, c1) for r in range(r0, r1)]
+        is_lib_sep = fnum in (1, 2) and c1 == 108 and r0 < 114 and r1 > 96
+    elif best_side == "W":
+        adj_cells = [(r, c0 - 1) for r in range(r0, r1)]
+        is_lib_sep = fnum in (1, 2) and c0 == 108 and r0 < 114 and r1 > 96
+    elif best_side == "S":
+        adj_cells = [(r1, c) for c in range(c0, c1)]
+        is_lib_sep = False
+    else:
+        adj_cells = [(r0 - 1, c) for c in range(c0, c1)]
+        is_lib_sep = False
+
+    is_ext = any(
+        r < 0 or r >= gh or c < 0 or c >= gw or (int(rid_grid[r, c]) == 0 and int(grid[r, c]) not in (config.CID_CORRIDOR, config.CID_SKYBRIDGE, config.CID_STAIR))
+        for r, c in adj_cells
+    )
+    wall_half_t = (config.EXT_WALL_THICK * 0.5) if (is_ext or is_lib_sep) else (config.INT_WALL_THICK * 0.5)
+    return best_side, wall_half_t
+
+
+def _podium_pose_and_grid_params(
+    side: str,
+    wall_half_t: float,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    zf: float,
+) -> tuple[tuple[float, float, float], float]:
+    """Compute exact wall-flush podium origin & rotation_z (frame back at local +0.20 sits 5mm into plaster)."""
+    cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+    # Local chalkboard wood frame back is at x = +0.20; place it 5mm inside the plaster face for zero air gap
+    inset = wall_half_t + 0.195
+    if side == "E":
+        return (x1 - inset, cy, zf), 0.0
+    if side == "W":
+        return (x0 + inset, cy, zf), math.pi
+    if side == "S":
+        return (cx, y0 + inset, zf), -math.pi * 0.5
+    return (cx, y1 - inset, zf), math.pi * 0.5
+
+
 def build_furniture(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> int:
     root_col = mesh_utils.ensure_collection("06_Interior_Furniture")
     assets = _build_asset_library(mat_lib)
@@ -264,22 +353,50 @@ def build_furniture(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> int
                         lidx += 1
 
             if cat in ("classroom", "tiered_classroom", "club"):
-                _place_instance(f"{rname}_Podium", assets["teacher_podium"], fcol, (x1 - 0.55, cy, zf), 0.0)
+                side, wall_half_t = _pick_podium_wall(fnum, c0, r0, c1, r1, rm["id"], fd["grid"], rid_grid)
+                pod_loc, pod_rot = _podium_pose_and_grid_params(side, wall_half_t, x0, y0, x1, y1, zf)
+                _place_instance(f"{rname}_Podium", assets["teacher_podium"], fcol, pod_loc, pod_rot)
                 total_placed += 1
                 idx = 1
-                for gx in np.arange(x0 + 1.35, x1 - 2.35, 1.55):
-                    for gy in np.arange(y0 + 1.15, y1 - 1.15, 1.25):
-                        _place_instance(f"{rname}_Desk_{idx}", assets["student_desk"], fcol, (float(gx), float(gy), zf), 0.0)
+                if side == "E":
+                    xs_d = np.arange(x0 + 1.35, x1 - 2.15, 1.55)
+                    ys_d = np.arange(y0 + 1.15, y1 - 1.15, 1.25)
+                elif side == "W":
+                    xs_d = np.arange(x0 + 2.15, x1 - 1.35, 1.55)
+                    ys_d = np.arange(y0 + 1.15, y1 - 1.15, 1.25)
+                elif side == "S":
+                    xs_d = np.arange(x0 + 1.15, x1 - 1.15, 1.25)
+                    ys_d = np.arange(y0 + 2.15, y1 - 1.35, 1.55)
+                else:  # N
+                    xs_d = np.arange(x0 + 1.15, x1 - 1.15, 1.25)
+                    ys_d = np.arange(y0 + 1.35, y1 - 2.15, 1.55)
+                for gx in xs_d:
+                    for gy in ys_d:
+                        _place_instance(f"{rname}_Desk_{idx}", assets["student_desk"], fcol, (float(gx), float(gy), zf), pod_rot)
                         total_placed += 1
                         idx += 1
 
             elif cat == "lab":
-                _place_instance(f"{rname}_Podium", assets["teacher_podium"], fcol, (x1 - 0.55, cy, zf), 0.0)
+                side, wall_half_t = _pick_podium_wall(fnum, c0, r0, c1, r1, rm["id"], fd["grid"], rid_grid)
+                pod_loc, pod_rot = _podium_pose_and_grid_params(side, wall_half_t, x0, y0, x1, y1, zf)
+                _place_instance(f"{rname}_Podium", assets["teacher_podium"], fcol, pod_loc, pod_rot)
                 total_placed += 1
                 idx = 1
-                for gx in np.arange(x0 + 1.8, x1 - 2.4, 2.7):
-                    for gy in np.arange(y0 + 1.8, y1 - 1.6, 3.0):
-                        _place_instance(f"{rname}_LabBench_{idx}", assets["lab_bench"], fcol, (float(gx), float(gy), zf), 0.0)
+                if side == "E":
+                    xs_l = np.arange(x0 + 1.8, x1 - 2.2, 2.7)
+                    ys_l = np.arange(y0 + 1.8, y1 - 1.6, 3.0)
+                elif side == "W":
+                    xs_l = np.arange(x0 + 2.2, x1 - 1.8, 2.7)
+                    ys_l = np.arange(y0 + 1.8, y1 - 1.6, 3.0)
+                elif side == "S":
+                    xs_l = np.arange(x0 + 1.8, x1 - 1.6, 3.0)
+                    ys_l = np.arange(y0 + 2.2, y1 - 1.8, 2.7)
+                else:  # N
+                    xs_l = np.arange(x0 + 1.8, x1 - 1.6, 3.0)
+                    ys_l = np.arange(y0 + 1.8, y1 - 2.2, 2.7)
+                for gx in xs_l:
+                    for gy in ys_l:
+                        _place_instance(f"{rname}_LabBench_{idx}", assets["lab_bench"], fcol, (float(gx), float(gy), zf), pod_rot)
                         total_placed += 1
                         idx += 1
 

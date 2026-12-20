@@ -859,6 +859,15 @@ async function enterCampusWorld(): Promise<void> {
       world?.setPhoneOpen(open);
       crosshairEl.style.display = open ? "none" : "";
     },
+    onApplyGameSettings: (settings) => {
+      radioEngine?.setMuted(settings.audio.muted);
+      const effectiveBgm =
+        (settings.audio.master / 100) * (settings.audio.bgm / 100) * 0.65;
+      radioEngine?.setVolume(Math.max(0, Math.min(1, effectiveBgm)));
+      world?.setGraphicsQuality(settings.graphics.quality);
+      world?.setCameraSensitivity(settings.graphics.cameraSensitivity);
+      world?.setPerfHudVisible(settings.graphics.showFps);
+    },
     onToast: (msg) => showToast(msg, 2400),
   });
 

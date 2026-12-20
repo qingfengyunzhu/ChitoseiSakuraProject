@@ -42,6 +42,8 @@ export interface LocalPhoto {
   height: number;
   filterName: string;
   createdAt: number;
+  favorite?: boolean;
+  locationLabel?: string;
 }
 
 export const BOARD_LABELS: Record<BbsBoard, string> = {

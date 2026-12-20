@@ -4,7 +4,7 @@ import importlib
 import sys
 from pathlib import Path
 
-WORKSPACE_ROOT = Path(r"D:\ComputerScience\WorkSpace\261214_school_model")
+WORKSPACE_ROOT = Path(__file__).resolve().parent.parent
 if str(WORKSPACE_ROOT) not in sys.path:
     sys.path.insert(0, str(WORKSPACE_ROOT))
 

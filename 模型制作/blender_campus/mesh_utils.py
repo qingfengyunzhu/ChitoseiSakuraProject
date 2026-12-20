@@ -123,6 +123,68 @@ def add_cylinder_z(
     ft.material_index = mat_idx
 
 
+def _add_triangular_prism_x(
+    bm: bmesh.types.BMesh,
+    x0: float,
+    x1: float,
+    y0: float,
+    y1: float,
+    ym: float,
+    z_eave: float,
+    z_ridge: float,
+    mat_idx: int,
+) -> None:
+    """Add a closed watertight gable-end triangular prism spanning x in [x0, x1]."""
+    if x1 - x0 <= 1e-5:
+        return
+    a0 = bm.verts.new((x0, y0, z_eave))
+    b0 = bm.verts.new((x0, y1, z_eave))
+    c0 = bm.verts.new((x0, ym, z_ridge))
+    a1 = bm.verts.new((x1, y0, z_eave))
+    b1 = bm.verts.new((x1, y1, z_eave))
+    c1 = bm.verts.new((x1, ym, z_ridge))
+    for fv in (
+        (a0, c0, b0),
+        (a1, b1, c1),
+        (a0, b0, b1, a1),
+        (b0, c0, c1, b1),
+        (c0, a0, a1, c1),
+    ):
+        f = bm.faces.new(fv)
+        f.material_index = mat_idx
+
+
+def _add_triangular_prism_y(
+    bm: bmesh.types.BMesh,
+    y0: float,
+    y1: float,
+    x0: float,
+    x1: float,
+    xm: float,
+    z_eave: float,
+    z_ridge: float,
+    mat_idx: int,
+) -> None:
+    """Add a closed watertight gable-end triangular prism spanning y in [y0, y1]."""
+    if y1 - y0 <= 1e-5:
+        return
+    a0 = bm.verts.new((x0, y0, z_eave))
+    b0 = bm.verts.new((x1, y0, z_eave))
+    c0 = bm.verts.new((xm, y0, z_ridge))
+    a1 = bm.verts.new((x0, y1, z_eave))
+    b1 = bm.verts.new((x1, y1, z_eave))
+    c1 = bm.verts.new((xm, y1, z_ridge))
+    for fv in (
+        (a0, b0, c0),
+        (a1, c1, b1),
+        (a0, a1, b1, b0),
+        (b0, b1, c1, c0),
+        (c0, c1, a1, a0),
+    ):
+        f = bm.faces.new(fv)
+        f.material_index = mat_idx
+
+
 def add_pitched_hip_roof(
     bm: bmesh.types.BMesh,
     x0: float,
@@ -135,10 +197,18 @@ def add_pitched_hip_roof(
     mat_ridge: int,
     mat_eave: int,
     overhang: float = 0.85,
+    overhang_w: float | None = None,
+    overhang_e: float | None = None,
+    overhang_s: float | None = None,
+    overhang_n: float | None = None,
 ) -> None:
-    """Add an authentic Japanese hipped kawara roof with overhanging timber soffit & ridge cap."""
-    rx0, rx1 = x0 - overhang, x1 + overhang
-    ry0, ry1 = y0 - overhang, y1 + overhang
+    """Add a closed watertight Japanese hipped kawara roof with directional overhangs & ridge cap."""
+    oh_w = overhang if overhang_w is None else overhang_w
+    oh_e = overhang if overhang_e is None else overhang_e
+    oh_s = overhang if overhang_s is None else overhang_s
+    oh_n = overhang if overhang_n is None else overhang_n
+    rx0, rx1 = x0 - oh_w, x1 + oh_e
+    ry0, ry1 = y0 - oh_s, y1 + oh_n
     dx, dy = rx1 - rx0, ry1 - ry0
     cx, cy = 0.5 * (rx0 + rx1), 0.5 * (ry0 + ry1)
 
@@ -167,6 +237,9 @@ def add_pitched_hip_roof(
     for fv in faces:
         f = bm.faces.new(fv)
         f.material_index = mat_roof
+    # Close the hip roof underside at z_eave so the sloped shell is a 100% watertight solid (0 open edges)
+    f_bot = bm.faces.new((sw, nw, ne, se))
+    f_bot.material_index = mat_eave
 
 
 def add_gable_roof_along(
@@ -182,11 +255,20 @@ def add_gable_roof_along(
     mat_gable: int,
     mat_ridge: int,
     overhang: float = 0.55,
+    overhang_w: float | None = None,
+    overhang_e: float | None = None,
+    overhang_s: float | None = None,
+    overhang_n: float | None = None,
 ) -> None:
-    """Add a pitched gable roof running along 'X' (EW) or 'Y' (NS)."""
-    rx0, rx1 = x0 - overhang, x1 + overhang
-    ry0, ry1 = y0 - overhang, y1 + overhang
+    """Add a closed watertight pitched gable roof running along 'X' (EW) or 'Y' (NS)."""
+    oh_w = overhang if overhang_w is None else overhang_w
+    oh_e = overhang if overhang_e is None else overhang_e
+    oh_s = overhang if overhang_s is None else overhang_s
+    oh_n = overhang if overhang_n is None else overhang_n
+    rx0, rx1 = x0 - oh_w, x1 + oh_e
+    ry0, ry1 = y0 - oh_s, y1 + oh_n
     t = 0.18
+    gt = 0.18
     if ridge_axis == "X":
         ym = 0.5 * (y0 + y1)
         sw, se = bm.verts.new((rx0, ry0, z_eave)), bm.verts.new((rx1, ry0, z_eave))
@@ -205,10 +287,8 @@ def add_gable_roof_along(
             f = bm.faces.new(q)
             f.material_index = mat_roof
         add_box(bm, rx0, ym - 0.14, z_ridge + t - 0.04, rx1, ym + 0.14, z_ridge + t + 0.16, mat_ridge)
-        f1 = bm.faces.new((bm.verts.new((x0, y0, z_eave)), bm.verts.new((x0, y1, z_eave)), bm.verts.new((x0, ym, z_ridge))))
-        f1.material_index = mat_gable
-        f2 = bm.faces.new((bm.verts.new((x1, y1, z_eave)), bm.verts.new((x1, y0, z_eave)), bm.verts.new((x1, ym, z_ridge))))
-        f2.material_index = mat_gable
+        _add_triangular_prism_x(bm, x0, min(x0 + gt, x1), y0, y1, ym, z_eave, z_ridge, mat_gable)
+        _add_triangular_prism_x(bm, max(x1 - gt, x0), x1, y0, y1, ym, z_eave, z_ridge, mat_gable)
     else:
         xm = 0.5 * (x0 + x1)
         sw, se = bm.verts.new((rx0, ry0, z_eave)), bm.verts.new((rx1, ry0, z_eave))
@@ -227,10 +307,8 @@ def add_gable_roof_along(
             f = bm.faces.new(q)
             f.material_index = mat_roof
         add_box(bm, xm - 0.14, ry0, z_ridge + t - 0.04, xm + 0.14, ry1, z_ridge + t + 0.16, mat_ridge)
-        f1 = bm.faces.new((bm.verts.new((x0, y0, z_eave)), bm.verts.new((x1, y0, z_eave)), bm.verts.new((xm, y0, z_ridge))))
-        f1.material_index = mat_gable
-        f2 = bm.faces.new((bm.verts.new((x1, y1, z_eave)), bm.verts.new((x0, y1, z_eave)), bm.verts.new((xm, y1, z_ridge))))
-        f2.material_index = mat_gable
+        _add_triangular_prism_y(bm, y0, min(y0 + gt, y1), x0, x1, xm, z_eave, z_ridge, mat_gable)
+        _add_triangular_prism_y(bm, max(y1 - gt, y0), y1, x0, x1, xm, z_eave, z_ridge, mat_gable)
 
 
 def _wall_box(
@@ -394,27 +472,32 @@ def add_wall_with_openings(
     mat_wainscot: int | None = None,
     wainscot_h: float = 1.15,
     mat_sill_stone: int | None = None,
+    z_embed_bot: float = 0.02,
+    z_embed_top: float = 0.02,
 ) -> None:
-    """Build a watertight Taisho wall with optional wooden wainscoting, chair rail & openings."""
+    """Build a watertight Taisho wall with optional wooden wainscoting, chair rail, slab overlap & openings."""
     if u1 - u0 <= 1e-4 or z1 - z0 <= 1e-4:
         return
 
     def emit_solid_wall_piece(su0: float, su1: float, sz0: float, sz1: float):
         if su1 - su0 <= 1e-4 or sz1 - sz0 <= 1e-4:
             return
+        # Overlap slightly into adjacent structural floor/ceiling slabs to eliminate hairline shadow/light leaks
+        ez0 = (sz0 - z_embed_bot) if sz0 <= z0 + 1e-4 else sz0
+        ez1 = (sz1 + z_embed_top) if sz1 >= z1 - 1e-4 else sz1
         if mat_wainscot is not None:
             wz = z0 + wainscot_h
             # Lower dark cedar wainscoting + projecting chair rail
-            if sz0 < wz:
-                w_top = min(sz1, wz)
-                _wall_box(bm, axis, coord, su0, su1, sz0, w_top, thick + 0.02, mat_wainscot)
+            if ez0 < wz:
+                w_top = min(ez1, wz)
+                _wall_box(bm, axis, coord, su0, su1, ez0, w_top, thick + 0.02, mat_wainscot)
                 if w_top >= wz - 0.01:
                     _wall_box(bm, axis, coord, su0, su1, wz - 0.05, wz + 0.02, thick + 0.055, mat_frame)
             # Upper lime plaster wall
-            if sz1 > wz:
-                _wall_box(bm, axis, coord, su0, su1, max(sz0, wz), sz1, thick, mat_wall)
+            if ez1 > wz:
+                _wall_box(bm, axis, coord, su0, su1, max(ez0, wz), ez1, thick, mat_wall)
         else:
-            _wall_box(bm, axis, coord, su0, su1, sz0, sz1, thick, mat_wall)
+            _wall_box(bm, axis, coord, su0, su1, ez0, ez1, thick, mat_wall)
 
     valid = []
     for op in sorted(openings, key=lambda o: o["u0"]):
