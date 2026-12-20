@@ -1,0 +1,542 @@
+import * as THREE from "three";
+
+import type { LampSpotMeta, WeatherType } from "../types";
+
+// Onagawa / Ishinomaki, Miyagi Prefecture (Tohoku, Northeast Japan, UTC+9)
+const TOHOKU_LAT_DEG = 38.44;
+const TOHOKU_LON_DEG = 141.44;
+const JST_MERIDIAN_DEG = 135.0;
+
+export interface TohokuSunState {
+  jstHour: number; // Fractional hour in JST [0..24)
+  altitudeDeg: number; // Sun elevation above horizon (-90..+90)
+  azimuthDeg: number; // 0 = North, 90 = East, 180 = South, 270 = West
+  sunDir: THREE.Vector3; // Normalized vector toward sun in Three.js (+X=E, -Z=N, +Y=Up)
+  moonDir: THREE.Vector3;
+  dayFactor: number; // 0 at night, 1 in full day
+  sunsetFactor: number; // Peaks around golden hour / dusk / dawn (-4° .. +10°)
+  nightFactor: number; // 0 in daytime (alt >= 4°), smoothly 1 at night (alt <= -3°)
+}
+
+export interface LiveWeatherState {
+  weather: WeatherType;
+  cloudCover: number; // 0..1
+}
+
+function clamp01(v: number): number {
+  return Math.max(0, Math.min(1, v));
+}
+
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+
+/**
+ * Computes physically-based solar position for Tohoku, Northeast Japan (38.44°N, 141.44°E, JST UTC+9).
+ * For example, on Dec 20 at 16:00 JST, altitude is ~+2.3° (authentic golden Tohoku sunset!).
+ */
+export function computeTohokuSunState(now: Date = new Date()): TohokuSunState {
+  const jstMs = now.getTime() + 9 * 60 * 60 * 1000;
+  const jst = new Date(jstMs);
+
+  const yearStart = Date.UTC(jst.getUTCFullYear(), 0, 1);
+  const dayOfYear = Math.floor((jstMs - yearStart) / 86_400_000) + 1;
+
+  const jstHour =
+    jst.getUTCHours() +
+    jst.getUTCMinutes() / 60 +
+    jst.getUTCSeconds() / 3600;
+
+  // Solar declination & equation of time (Spencer approximation)
+  const b = ((2 * Math.PI) / 365) * (dayOfYear - 81);
+  const eqTimeMin = 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b);
+  const declRad = (23.44 * Math.PI) / 180 * Math.sin(((2 * Math.PI) / 365) * (dayOfYear - 81));
+
+  // True solar time in hours (141.44°E is +25.76 min ahead of 135°E JST meridian)
+  const lonOffsetHr = (TOHOKU_LON_DEG - JST_MERIDIAN_DEG) / 15;
+  const solarTimeHr = jstHour + lonOffsetHr + eqTimeMin / 60;
+  const hourAngleRad = ((solarTimeHr - 12) * 15 * Math.PI) / 180;
+  const latRad = (TOHOKU_LAT_DEG * Math.PI) / 180;
+
+  const sinAlt =
+    Math.sin(latRad) * Math.sin(declRad) +
+    Math.cos(latRad) * Math.cos(declRad) * Math.cos(hourAngleRad);
+  const altRad = Math.asin(Math.max(-1, Math.min(1, sinAlt)));
+  const altitudeDeg = (altRad * 180) / Math.PI;
+
+  const cosAlt = Math.max(1e-5, Math.cos(altRad));
+  const sinAz = (-Math.cos(declRad) * Math.sin(hourAngleRad)) / cosAlt;
+  const cosAz =
+    (Math.sin(declRad) - Math.sin(latRad) * Math.sin(altRad)) /
+    (Math.cos(latRad) * cosAlt);
+  let azRad = Math.atan2(sinAz, cosAz);
+  if (azRad < 0) azRad += Math.PI * 2;
+  const azimuthDeg = (azRad * 180) / Math.PI;
+
+  // Map azimuth (0=N, 90=E, 180=S, 270=W) to Three.js (+X=E, -Z=N, +Y=Up)
+  const sunDir = new THREE.Vector3(
+    Math.cos(altRad) * Math.sin(azRad),
+    Math.sin(altRad),
+    -Math.cos(altRad) * Math.cos(azRad),
+  ).normalize();
+
+  // Gentle elevated moon direction opposite solar azimuth at night
+  const moonAz = azRad + Math.PI * 0.85;
+  const moonAlt = Math.max(0.32, Math.min(0.88, -altRad + 0.42));
+  const moonDir = new THREE.Vector3(
+    Math.cos(moonAlt) * Math.sin(moonAz),
+    Math.sin(moonAlt),
+    -Math.cos(moonAlt) * Math.cos(moonAz),
+  ).normalize();
+
+  const dayFactor = smoothstep(-5, 10, altitudeDeg);
+  // Sunset/sunrise warmth peaks right between -2° and +8°
+  const sunsetFactor =
+    smoothstep(-7, 1.5, altitudeDeg) * (1 - smoothstep(4.5, 16, altitudeDeg));
+  // Interior lights strictly OFF in daylight (alt >= 4.5°), smoothly turning ON at dusk and FULL at night (alt <= -2°)
+  const nightFactor = 1 - smoothstep(-2.0, 4.5, altitudeDeg);
+
+  return {
+    jstHour,
+    altitudeDeg,
+    azimuthDeg,
+    sunDir,
+    moonDir,
+    dayFactor,
+    sunsetFactor,
+    nightFactor,
+  };
+}
+
+/**
+ * Fetches live real-world weather for Tohoku / Miyagi (Onagawa, 38.44°N 141.44°E) via Open-Meteo.
+ * Gracefully falls back to clear/partly cloudy seasonal Tohoku weather if offline.
+ */
+export async function fetchTohokuLiveWeather(): Promise<LiveWeatherState> {
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    const url =
+      "https://api.open-meteo.com/v1/forecast?latitude=38.44&longitude=141.44&current=weather_code,cloud_cover,precipitation&timezone=Asia%2FTokyo";
+    const res = await fetch(url, { signal: controller.signal });
+    clearTimeout(timer);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const cur = data?.current;
+    const code = Number(cur?.weather_code ?? 0);
+    const cloudCover = clamp01(Number(cur?.cloud_cover ?? 25) / 100);
+
+    let weather: WeatherType = "clear";
+    if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+      weather = "snow";
+    } else if (
+      (code >= 51 && code <= 67) ||
+      (code >= 80 && code <= 82) ||
+      code >= 95
+    ) {
+      weather = "rain";
+    } else if (code >= 2 || cloudCover >= 0.6) {
+      weather = "cloudy";
+    }
+
+    return { weather, cloudCover };
+  } catch {
+    return { weather: "clear", cloudCover: 0.28 };
+  }
+}
+
+const SKY_VERT = /* glsl */ `
+varying vec3 vWorldDir;
+void main() {
+  vec4 wp = modelMatrix * vec4(position, 1.0);
+  vWorldDir = normalize(position);
+  gl_Position = projectionMatrix * viewMatrix * wp;
+}
+`;
+
+const SKY_FRAG = /* glsl */ `
+uniform vec3 uZenithColor;
+uniform vec3 uMidColor;
+uniform vec3 uHorizonColor;
+uniform vec3 uGroundColor;
+uniform vec3 uSunDir;
+uniform vec3 uMoonDir;
+uniform vec3 uSunColor;
+uniform float uTime;
+uniform float uCloudCover;
+uniform float uStarAlpha;
+uniform float uSunsetFactor;
+
+varying vec3 vWorldDir;
+
+float hash21(vec2 p) {
+  p = fract(p * vec2(123.34, 456.21));
+  p += dot(p, p + 45.32);
+  return fract(p.x * p.y);
+}
+
+float noise2(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  float a = hash21(i);
+  float b = hash21(i + vec2(1.0, 0.0));
+  float c = hash21(i + vec2(0.0, 1.0));
+  float d = hash21(i + vec2(1.0, 1.0));
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise2(p);
+    p = p * 2.03 + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  vec3 dir = normalize(vWorldDir);
+  float h = dir.y;
+
+  // Smooth vertical Rayleigh/horizon gradient
+  vec3 sky;
+  if (h >= 0.0) {
+    float tMid = smoothstep(0.0, 0.24, h);
+    float tZen = smoothstep(0.18, 0.82, h);
+    sky = mix(uHorizonColor, uMidColor, tMid);
+    sky = mix(sky, uZenithColor, tZen);
+  } else {
+    sky = mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.25, h));
+  }
+
+  // Sun glow & crisp solar disc
+  float sunCos = max(0.0, dot(dir, normalize(uSunDir)));
+  float sunHorizonBand = exp(-abs(h) * 6.5) * pow(sunCos, 3.0) * (0.32 + 0.65 * uSunsetFactor);
+  sky += uSunColor * sunHorizonBand * (1.0 - 0.55 * uCloudCover);
+
+  if (uSunDir.y > -0.08) {
+    float sunVisibility = smoothstep(-0.08, 0.04, uSunDir.y) * (1.0 - 0.72 * uCloudCover);
+    float halo = pow(sunCos, 42.0) * 0.55 + pow(sunCos, 6.0) * 0.14;
+    float disc = smoothstep(0.99935, 0.99982, sunCos) * 2.2;
+    sky += uSunColor * (halo + disc) * sunVisibility * smoothstep(-0.02, 0.02, h);
+  }
+
+  // Moon & Stars at night
+  if (uStarAlpha > 0.01 && h > 0.01) {
+    float moonCos = max(0.0, dot(dir, normalize(uMoonDir)));
+    float moonHalo = pow(moonCos, 36.0) * 0.22;
+    float moonDisc = smoothstep(0.99955, 0.99986, moonCos) * 1.15;
+    sky += vec3(0.82, 0.89, 1.0) * (moonHalo + moonDisc) * uStarAlpha * (1.0 - 0.75 * uCloudCover);
+
+    // Procedural Tohoku crisp starry sky
+    vec2 starUv = vec2(atan(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0))) * 78.0;
+    vec2 cell = floor(starUv);
+    vec2 frac = fract(starUv) - 0.5;
+    float rnd = hash21(cell);
+    if (rnd > 0.968) {
+      float d = length(frac);
+      float twinkle = 0.72 + 0.28 * sin(uTime * 1.8 + rnd * 90.0);
+      float star = smoothstep(0.22, 0.02, d) * twinkle;
+      sky += vec3(0.90, 0.94, 1.0) * star * uStarAlpha * smoothstep(0.05, 0.28, h) * (1.0 - 0.85 * uCloudCover);
+    }
+  }
+
+  // Soft layered Tohoku coastal clouds
+  if (h > 0.02 && uCloudCover > 0.05) {
+    vec2 cloudUv = dir.xz / (h + 0.16) * 0.95 + vec2(uTime * 0.0045, uTime * 0.002);
+    float n = fbm(cloudUv);
+    float thresh = mix(0.68, 0.34, uCloudCover);
+    float cloud = smoothstep(thresh, thresh + 0.28, n) * smoothstep(0.02, 0.18, h);
+    vec3 cloudDay = mix(vec3(0.95, 0.96, 0.98), vec3(0.66, 0.70, 0.76), uCloudCover * 0.7);
+    vec3 cloudSunset = mix(vec3(1.0, 0.62, 0.42), vec3(0.75, 0.42, 0.46), n);
+    vec3 cloudNight = vec3(0.11, 0.14, 0.20);
+    vec3 cloudCol = mix(cloudNight, cloudDay, 1.0 - uStarAlpha);
+    cloudCol = mix(cloudCol, cloudSunset, uSunsetFactor * (0.55 + 0.45 * pow(sunCos, 2.0)));
+    sky = mix(sky, cloudCol, cloud * (0.35 + 0.52 * uCloudCover));
+  }
+
+  gl_FragColor = vec4(sky, 1.0);
+}
+`;
+
+/**
+ * Physically-inspired Tohoku Atmospheric Sky Dome + Dynamic Real-Time Lighting & Interior Lamp Pool.
+ */
+export class TohokuAtmosphereController {
+  readonly skyMesh: THREE.Mesh;
+  readonly interiorLightsGroup = new THREE.Group();
+
+  private readonly skyMat: THREE.ShaderMaterial;
+  private readonly lampPool: THREE.PointLight[] = [];
+  private readonly indoorFillLight: THREE.PointLight;
+  private lampSpots: LampSpotMeta[] = [];
+  private lampMaterials: THREE.MeshStandardMaterial[] = [];
+
+  private readonly cZenithDay = new THREE.Color(0x3a76b8);
+  private readonly cMidDay = new THREE.Color(0x7fb4e2);
+  private readonly cHorizDay = new THREE.Color(0xd2e6f5);
+
+  private readonly cZenithSunset = new THREE.Color(0x2d4374);
+  private readonly cMidSunset = new THREE.Color(0xb86d6a);
+  private readonly cHorizSunset = new THREE.Color(0xf69a5c);
+
+  private readonly cZenithNight = new THREE.Color(0x070d1c);
+  private readonly cMidNight = new THREE.Color(0x101c33);
+  private readonly cHorizNight = new THREE.Color(0x1c2b47);
+
+  private readonly cOvercastSky = new THREE.Color(0x8894a1);
+  private readonly cOvercastHoriz = new THREE.Color(0xb3bcc4);
+
+  private readonly tmpZen = new THREE.Color();
+  private readonly tmpMid = new THREE.Color();
+  private readonly tmpHor = new THREE.Color();
+  private readonly tmpSun = new THREE.Color();
+
+  constructor(scene: THREE.Scene) {
+    this.skyMat = new THREE.ShaderMaterial({
+      vertexShader: SKY_VERT,
+      fragmentShader: SKY_FRAG,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uZenithColor: { value: this.cZenithDay.clone() },
+        uMidColor: { value: this.cMidDay.clone() },
+        uHorizonColor: { value: this.cHorizDay.clone() },
+        uGroundColor: { value: new THREE.Color(0x283340) },
+        uSunDir: { value: new THREE.Vector3(0.4, 0.5, 0.6).normalize() },
+        uMoonDir: { value: new THREE.Vector3(-0.4, 0.6, -0.5).normalize() },
+        uSunColor: { value: new THREE.Color(0xfff1d6) },
+        uTime: { value: 0 },
+        uCloudCover: { value: 0.25 },
+        uStarAlpha: { value: 0 },
+        uSunsetFactor: { value: 0 },
+      },
+    });
+
+    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(860, 32, 20), this.skyMat);
+    this.skyMesh.frustumCulled = false;
+    this.skyMesh.renderOrder = -10;
+    scene.add(this.skyMesh);
+
+    // 14 proximity-pooled warm interior PointLights (bright & zero WebGL shader-limit risk!)
+    const poolSize = 14;
+    for (let i = 0; i < poolSize; i++) {
+      const pl = new THREE.PointLight(0xffe5b8, 0, 22, 1.35);
+      pl.visible = false;
+      this.interiorLightsGroup.add(pl);
+      this.lampPool.push(pl);
+    }
+
+    // Soft indoor ambient fill that follows player ONLY indoors at night for crisp shadow-free readability
+    this.indoorFillLight = new THREE.PointLight(0xffe9c7, 0, 18, 1.15);
+    this.indoorFillLight.visible = false;
+    this.interiorLightsGroup.add(this.indoorFillLight);
+
+    scene.add(this.interiorLightsGroup);
+  }
+
+  registerCampusLamps(lamps: LampSpotMeta[], campusRoot: THREE.Object3D): void {
+    this.lampSpots = lamps;
+    this.lampMaterials = [];
+    const seen = new Set<THREE.Material>();
+    campusRoot.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const mats = Array.isArray((obj as THREE.Mesh).material)
+        ? ((obj as THREE.Mesh).material as THREE.Material[])
+        : [(obj as THREE.Mesh).material as THREE.Material];
+      for (const m of mats) {
+        if (!m || seen.has(m)) continue;
+        seen.add(m);
+        if (m.name.includes("lamp_milk_glass")) {
+          const std = m as THREE.MeshStandardMaterial;
+          std.emissive = new THREE.Color(0xffe2a6);
+          std.emissiveIntensity = 0;
+          this.lampMaterials.push(std);
+        }
+      }
+    });
+  }
+
+  update(params: {
+    elapsedSec: number;
+    sunState: TohokuSunState;
+    weather: WeatherType;
+    cloudCover: number;
+    playerPos: THREE.Vector3;
+    playerFloor: number;
+    isIndoors: boolean;
+    cameraPos: THREE.Vector3;
+    sunLight: THREE.DirectionalLight;
+    hemiLight: THREE.HemisphereLight;
+    ambientLight: THREE.AmbientLight;
+    scene: THREE.Scene;
+  }): number {
+    const {
+      elapsedSec,
+      sunState,
+      weather,
+      cloudCover,
+      playerPos,
+      playerFloor,
+      isIndoors,
+      cameraPos,
+      sunLight,
+      hemiLight,
+      ambientLight,
+      scene,
+    } = params;
+
+    // Keep sky dome centered around camera so player never approaches dome wall
+    this.skyMesh.position.set(cameraPos.x, 0, cameraPos.z);
+
+    const { dayFactor, sunsetFactor, nightFactor, sunDir, moonDir } = sunState;
+    const weatherOvercast =
+      weather === "rain" || weather === "snow"
+        ? Math.max(0.75, cloudCover)
+        : weather === "cloudy"
+          ? Math.max(0.55, cloudCover)
+          : cloudCover;
+
+    // Blend sky palette: Night -> Day -> Sunset -> Overcast
+    this.tmpZen.copy(this.cZenithNight).lerp(this.cZenithDay, dayFactor).lerp(this.cZenithSunset, sunsetFactor * 0.85);
+    this.tmpMid.copy(this.cMidNight).lerp(this.cMidDay, dayFactor).lerp(this.cMidSunset, sunsetFactor * 0.9);
+    this.tmpHor.copy(this.cHorizNight).lerp(this.cHorizDay, dayFactor).lerp(this.cHorizSunset, sunsetFactor * 0.95);
+
+    const cloudTint = weatherOvercast * dayFactor * 0.62;
+    this.tmpZen.lerp(this.cOvercastSky, cloudTint);
+    this.tmpMid.lerp(this.cOvercastSky, cloudTint);
+    this.tmpHor.lerp(this.cOvercastHoriz, cloudTint);
+
+    this.tmpSun.setHex(0xfff5e4).lerp(new THREE.Color(0xff8e47), sunsetFactor);
+
+    const u = this.skyMat.uniforms;
+    u.uZenithColor.value.copy(this.tmpZen);
+    u.uMidColor.value.copy(this.tmpMid);
+    u.uHorizonColor.value.copy(this.tmpHor);
+    u.uGroundColor.value.copy(this.tmpHor).multiplyScalar(0.32);
+    u.uSunDir.value.copy(sunDir);
+    u.uMoonDir.value.copy(moonDir);
+    u.uSunColor.value.copy(this.tmpSun);
+    u.uTime.value = elapsedSec;
+    u.uCloudCover.value = weatherOvercast;
+    u.uStarAlpha.value = nightFactor;
+    u.uSunsetFactor.value = sunsetFactor;
+
+    // Matching exponential distance haze (subtle so Tohoku bay & hills stay crisp)
+    const fogDensity =
+      weather === "rain" || weather === "snow"
+        ? 0.0022
+        : weather === "cloudy"
+          ? 0.0014
+          : 0.00085 + nightFactor * 0.00055;
+    if (!(scene.fog instanceof THREE.FogExp2)) {
+      scene.fog = new THREE.FogExp2(this.tmpHor.getHex(), fogDensity);
+    } else {
+      scene.fog.color.copy(this.tmpHor);
+      scene.fog.density = fogDensity;
+    }
+
+    // Directional Sun / Moon light
+    const campusCenterX = 140;
+    const campusCenterZ = -58;
+    const activeDir = nightFactor > 0.72 ? moonDir : sunDir;
+    const lightElevY = Math.max(0.18, activeDir.y);
+    sunLight.position.set(
+      campusCenterX + activeDir.x * 210,
+      lightElevY * 210,
+      campusCenterZ + activeDir.z * 210,
+    );
+    sunLight.target.position.set(campusCenterX, 0, campusCenterZ);
+    sunLight.target.updateMatrixWorld();
+
+    const cloudSunDamp = 1 - weatherOvercast * 0.45;
+    if (nightFactor > 0.72) {
+      sunLight.color.setHex(0x88aef0);
+      sunLight.intensity = 0.48 * (1 - weatherOvercast * 0.35);
+    } else {
+      sunLight.color.copy(this.tmpSun);
+      sunLight.intensity = (0.35 + 1.85 * dayFactor) * cloudSunDamp;
+    }
+
+    // Hemisphere & Ambient bounce
+    hemiLight.color.copy(this.tmpMid).lerp(new THREE.Color(0xffffff), 0.3 * dayFactor);
+    hemiLight.groundColor.setHex(0x8e7c6a).lerp(new THREE.Color(0x232533), nightFactor);
+    hemiLight.intensity = 0.42 + 0.68 * dayFactor * (1 - weatherOvercast * 0.18);
+    ambientLight.intensity = 0.24 + 0.16 * dayFactor;
+
+    // ==================== Interior Lighting (OFF in Daytime, ON & Bright at Night!) ====================
+    const lampOn = nightFactor > 0.04;
+    const lampGlow = lampOn ? 2.6 * nightFactor : 0;
+    for (const mat of this.lampMaterials) {
+      mat.emissiveIntensity = lampGlow;
+    }
+
+    if (!lampOn || this.lampSpots.length === 0) {
+      for (const pl of this.lampPool) {
+        pl.visible = false;
+        pl.intensity = 0;
+      }
+      this.indoorFillLight.visible = false;
+      this.indoorFillLight.intensity = 0;
+    } else {
+      // Select nearest ceiling lamps to the player, strongly preferring the player's current floor
+      const scored: Array<{ lamp: LampSpotMeta; score: number }> = [];
+      for (const lamp of this.lampSpots) {
+        const dx = lamp.pos[0] - playerPos.x;
+        const dy = lamp.pos[1] - (playerPos.y + 2.4);
+        const dz = lamp.pos[2] - playerPos.z;
+        const maxDist = lamp.kind === "outdoor_flood" ? 64 : lamp.kind === "gym" ? 50 : 46;
+        const distSq = dx * dx + dz * dz + dy * dy * (lamp.kind === "room" || lamp.kind === "corridor" ? 1.8 : 0.45);
+        if (distSq > maxDist * maxDist) continue;
+        const floorPenalty = lamp.floor === playerFloor ? 1.0 : 2.6;
+        scored.push({ lamp, score: distSq * floorPenalty });
+      }
+      scored.sort((a, b) => a.score - b.score);
+
+      const baseLampIntensity = 18.0 * nightFactor;
+      for (let i = 0; i < this.lampPool.length; i++) {
+        const pl = this.lampPool[i];
+        const pick = scored[i];
+        if (pick) {
+          pl.visible = true;
+          pl.position.set(pick.lamp.pos[0], pick.lamp.pos[1], pick.lamp.pos[2]);
+          if (pick.lamp.kind === "gym") {
+            pl.distance = 34;
+            pl.intensity = baseLampIntensity * 2.2;
+          } else if (pick.lamp.kind === "outdoor_flood") {
+            pl.distance = 52;
+            pl.intensity = baseLampIntensity * 3.0;
+          } else {
+            pl.distance = 22;
+            pl.intensity = pick.lamp.kind === "room" ? baseLampIntensity : baseLampIntensity * 0.85;
+          }
+        } else {
+          pl.visible = false;
+          pl.intensity = 0;
+        }
+      }
+
+      // Smooth warm interior fill right above player when indoors at night
+      if (isIndoors) {
+        this.indoorFillLight.visible = true;
+        this.indoorFillLight.position.set(playerPos.x, playerPos.y + 2.45, playerPos.z);
+        this.indoorFillLight.intensity = 5.5 * nightFactor;
+      } else {
+        this.indoorFillLight.visible = false;
+        this.indoorFillLight.intensity = 0;
+      }
+    }
+
+    return 1.08 + 0.08 * dayFactor;
+  }
+
+  dispose(): void {
+    this.skyMesh.geometry.dispose();
+    this.skyMat.dispose();
+  }
+}

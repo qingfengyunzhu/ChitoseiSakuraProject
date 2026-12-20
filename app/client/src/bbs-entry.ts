@@ -9,13 +9,14 @@ import {
   setSavedToken,
 } from "./api";
 import { CampusBbsView } from "./bbs/bbsView";
+import { AdminConsoleView } from "./portal/adminView";
 import { ContactsView } from "./portal/contactsView";
 import { ProfileDossierView } from "./portal/profileView";
 import { renderResourcesView } from "./portal/resourcesView";
 import type { CharacterCatalogItem, UserProfile } from "./types";
 import { renderMinimalLogin } from "./ui/loginView";
 
-type PortalTab = "bbs" | "profile" | "contacts" | "resources";
+type PortalTab = "bbs" | "profile" | "contacts" | "resources" | "admin";
 
 const rootEl = document.getElementById("bbs-app")!;
 const THEME_KEY = "chitosei_jb_theme_v1";
@@ -63,6 +64,10 @@ function renderPortalShell(): void {
     return;
   }
 
+  if (activeTab === "admin" && currentUser.role !== "admin") {
+    activeTab = "bbs";
+  }
+
   rootEl.innerHTML = `
     <div class="portal-shell">
       <header class="portal-nav">
@@ -76,6 +81,11 @@ function renderPortalShell(): void {
             <button class="portal-tab ${activeTab === "profile" ? "active" : ""}" data-tab="profile">个人档案</button>
             <button class="portal-tab ${activeTab === "contacts" ? "active" : ""}" data-tab="contacts">通讯录</button>
             <button class="portal-tab ${activeTab === "resources" ? "active" : ""}" data-tab="resources">VR校园资源</button>
+            ${
+              currentUser.role === "admin"
+                ? `<button class="portal-tab ${activeTab === "admin" ? "active" : ""}" data-tab="admin">控制台</button>`
+                : ""
+            }
           </nav>
         </div>
 
@@ -160,6 +170,21 @@ async function mountActiveTab(): Promise<void> {
     });
   } else if (activeTab === "resources") {
     await renderResourcesView(contentEl);
+  } else if (activeTab === "admin" && currentUser.role === "admin") {
+    activeDisposable = new AdminConsoleView({
+      container: contentEl,
+      onSelfUpdated: async () => {
+        try {
+          const me = await fetchMe();
+          currentUser = me.user;
+          currentChar = me.character;
+          const tag = rootEl.querySelector(".portal-user-tag");
+          if (tag && currentUser) tag.textContent = currentUser.nickname;
+        } catch {
+          // ignore
+        }
+      },
+    });
   }
 }
 

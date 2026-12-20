@@ -40,7 +40,7 @@ ROOM_LABELS = {
         ((79, 100), "仓库_1F", "storage"),
         ((96, 101), "办公室_1F东", "office"),
         ((104, 101), "WC_1F东", "wc"),
-        ((111, 98), "阅览室", "library"),
+        ((111, 98), "阅览室", "study"),
         ((117, 104), "图书室_1F", "library"),
         # South wing bottom row (west to east)
         ((6, 107), "WC_1F西", "wc"),
@@ -167,4 +167,15 @@ DOUBLE_DOOR_CATEGORIES = {
 # Open zones that should not have solid corridor partition walls
 OPEN_TO_CORRIDOR_CATEGORIES = {
     "open_space",
+}
+
+# Independent 2-story Library building zones (separated from Teaching Building at col=108;
+# NO interior partition walls between zones inside the Library!)
+LIBRARY_ROOM_NAMES = {
+    "阅览室",
+    "图书室_1F",
+    "资料室_1F东",
+    "讨论室",
+    "图书室_2F",
+    "静音自习室",
 }

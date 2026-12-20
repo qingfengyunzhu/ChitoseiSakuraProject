@@ -27,26 +27,15 @@ import numpy as np
 
 WORKSPACE = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(WORKSPACE))
+sys.path.insert(0, str(WORKSPACE / "模型制作"))
 
 from blender_campus import build_architecture as arch
 from blender_campus import config as campus_cfg
 from blender_campus import room_registry
 from blender_campus.parse_floorplans import parse_all_floorplans
-from blender_characters.character_specs import CHARACTER_SPECS
 
 CLIENT_ASSETS_DIR = WORKSPACE / "app" / "client" / "public" / "assets"
 SHARED_DIR = WORKSPACE / "app" / "shared"
-
-PHASE1_OPEN_1F_ROOMS = {
-    "一年A班",
-    "一年B班",
-    "影研社",
-    "轻音部",
-    "音乐教室",
-    "图书室_1F",
-    "阅览室",
-    "保健室",
-}
 
 
 def blender_to_three(x: float, y: float, z: float) -> list[float]:
@@ -59,246 +48,424 @@ def cell_center_three(col: float, row: float, z_blender: float) -> list[float]:
 
 
 # =============================================================================
-# 1. Exact 1F Wall Segments & Door Openings Extraction (mirrors build_architecture.py)
+# 1. Exact Multi-Floor (1F / 2F / 3F) Wall Segments, Doors & Stairs Extraction
 # =============================================================================
-def extract_1f_walls_and_doors(layout: dict) -> tuple[list[dict], list[dict], dict]:
-    """Compute exact 1F wall collision segments (split around door openings) and door metadata."""
+def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], list[dict], list[dict], dict]:
+    """Compute exact 1F/2F/3F wall collision segments, openable doors, and inter-floor stairs."""
     states = arch._build_floor_state_grids(layout)
-    st = states[1]
-    z1 = campus_cfg.floor_z(1)
 
-    ext_step_mask = np.zeros((campus_cfg.GRID_H, campus_cfg.GRID_W), dtype=bool)
-    for est in st["ext_stairs"]:
-        c0, r0, c1, r1 = est["bbox"]
-        ext_step_mask[
-            max(0, r0 - 1) : min(campus_cfg.GRID_H, r1 + 1),
-            max(0, c0 - 1) : min(campus_cfg.GRID_W, c1 + 1),
-        ] = True
-
-    def classify_pair(t1, t2, r_adj, c_adj):
-        k1, id1 = t1
-        k2, id2 = t2
-        if t1 == t2:
-            return None
-        pair = {k1, k2}
-        if "ATRIUM" in pair and ("CORRIDOR" in pair or "ROOM" in pair):
-            return ("ATRIUM_RAIL", 0, 0)
-        if "GYM1" in pair:
-            if "CORRIDOR" in pair:
-                return ("GYM1_DOOR", 0, 0)
-            return None
-        if "OUTSIDE" in pair:
-            inner_k, inner_id = (k1, id1) if k2 == "OUTSIDE" else (k2, id2)
-            if inner_k == "ROOM":
-                return ("EXT_ROOM", inner_id, 0)
-            if inner_k == "CORRIDOR":
-                if ext_step_mask[r_adj, c_adj]:
-                    return ("EXT_ENTRANCE", 0, 0)
-                return ("EXT_CORRIDOR", 0, 0)
-            if inner_k == "STAIR":
-                return ("EXT_STAIR", 0, 0)
-            return None
-        if pair == {"ROOM", "CORRIDOR"}:
-            return ("ROOM_CORR", id1 if k1 == "ROOM" else id2, 0)
-        if k1 == "ROOM" and k2 == "ROOM" and id1 != id2:
-            a, b = (id1, id2) if id1 < id2 else (id2, id1)
-            return ("ROOM_ROOM", a, b)
-        if pair == {"ROOM", "STAIR"}:
-            return ("ROOM_STAIR", id1 if k1 == "ROOM" else id2, 0)
-        return None
-
-    h_edges, v_edges = [], []
-    for r in range(campus_cfg.GRID_H + 1):
-        for c in range(campus_cfg.GRID_W):
-            res = classify_pair(
-                arch._cell_tag(st, r - 1, c),
-                arch._cell_tag(st, r, c),
-                min(max(r - 1, 0), campus_cfg.GRID_H - 1),
-                c,
-            )
-            if res:
-                h_edges.append((r, c, res[0], res[1], res[2]))
-
-    for c in range(campus_cfg.GRID_W + 1):
-        for r in range(campus_cfg.GRID_H):
-            res = classify_pair(
-                arch._cell_tag(st, r, c - 1),
-                arch._cell_tag(st, r, c),
-                r,
-                min(max(c - 1, 0), campus_cfg.GRID_W - 1),
-            )
-            if res:
-                v_edges.append((c, r, res[0], res[1], res[2]))
-
-    h_runs = arch._merge_runs(h_edges)
-    v_runs = arch._merge_runs(v_edges)
-
-    rooms_with_corr_wall = set()
-    best_corr_span_by_room: dict[int, tuple[str, int, int]] = {}
-    for orient, runs in (("H", h_runs), ("V", v_runs)):
-        for idx, run in enumerate(runs):
-            if run["kind"] == "ROOM_CORR":
-                rid = run["id_a"]
-                rooms_with_corr_wall.add(rid)
-                length = run["s1"] - run["s0"]
-                prev = best_corr_span_by_room.get(rid)
-                if prev is None or length > prev[2]:
-                    best_corr_span_by_room[rid] = (orient, idx, length)
-
-    fallback_room_pairs = set()
-    for rid in st["room_map"]:
-        if rid not in rooms_with_corr_wall:
-            best_pair, best_len = None, -1
-            for runs in (h_runs, v_runs):
-                for run in runs:
-                    if run["kind"] == "ROOM_ROOM" and (run["id_a"] == rid or run["id_b"] == rid):
-                        ln = run["s1"] - run["s0"]
-                        if ln > best_len:
-                            best_len, best_pair = ln, (run["id_a"], run["id_b"])
-            if best_pair:
-                fallback_room_pairs.add(best_pair)
-
-    used_fallback_pairs = set()
     walls_three: list[dict] = []
     doors_meta: list[dict] = []
-    door_carve_boxes_blender: list[tuple[float, float, float, float, float, float]] = []
+    stairs_meta: list[dict] = []
+    carve_boxes_by_floor: dict[int, list[tuple[float, float, float, float, float, float]]] = {1: [], 2: [], 3: []}
     door_counter = 0
 
-    def add_wall_seg_blender(axis: str, coord: float, s0: float, s1: float, thick: float):
+    for fnum in (1, 2, 3):
+        st = states[fnum]
+        zf = campus_cfg.floor_z(fnum)
+
+        stair_cut_mask = np.zeros((campus_cfg.GRID_H, campus_cfg.GRID_W), dtype=bool)
+        if fnum > 1:
+            for bst in states[fnum - 1]["int_stairs"]:
+                c0, r0, c1, r1 = bst["bbox"]
+                if c1 - c0 > r1 - r0:
+                    stair_cut_mask[r0:r1, c0 + 1 : c1 - 1] = True
+                elif c0 >= 108 and bst.get("direction") == "N":
+                    stair_cut_mask[r0 + 1 : r1, c0:c1] = True
+                else:
+                    stair_cut_mask[r0 + 1 : r1 - 1, c0:c1] = True
+
+        ext_step_mask = np.zeros((campus_cfg.GRID_H, campus_cfg.GRID_W), dtype=bool)
+        if fnum == 1:
+            for est in st["ext_stairs"]:
+                c0, r0, c1, r1 = est["bbox"]
+                ext_step_mask[
+                    max(0, r0 - 1) : min(campus_cfg.GRID_H, r1 + 1),
+                    max(0, c0 - 1) : min(campus_cfg.GRID_W, c1 + 1),
+                ] = True
+
+        lib_rids = {
+            rid for rid, rm in st["room_map"].items() if rm["name"] in room_registry.LIBRARY_ROOM_NAMES
+        }
+        seminar_rids = {
+            rid for rid, rm in st["room_map"].items() if "研讨空间" in rm["name"]
+        }
+
+        def is_lib_cell(r: int, c: int) -> bool:
+            return c >= 108 and 96 <= r < 114 and (st["room_id"][r, c] in lib_rids or st["int_stair_mask"][r, c])
+
+        def classify_pair(t1, t2, r1, c1, r2, c2):
+            k1, id1 = t1
+            k2, id2 = t2
+
+            # Independent Library Building separator wall along col=108
+            if fnum in (1, 2) and c1 != c2 and min(c1, c2) == 107 and max(c1, c2) == 108 and 96 <= r1 < 114:
+                if fnum == 1 and 106 <= r1 < 108:
+                    return ("LIB_ENTRANCE", 0, 0)
+                return ("LIB_SEP_WALL", 0, 0)
+
+            if t1 == t2:
+                return None
+            pair = {k1, k2}
+            if "ATRIUM" in pair and ("CORRIDOR" in pair or "ROOM" in pair):
+                return ("ATRIUM_RAIL", 0, 0)
+            if "SKYBRIDGE" in pair and "OUTSIDE" in pair:
+                return ("SKYBRIDGE_SIDE", 0, 0)
+            if "SKYBRIDGE" in pair and "CORRIDOR" in pair:
+                return None
+            if "GYM1" in pair:
+                if "CORRIDOR" in pair:
+                    return ("GYM1_DOOR", 0, 0)
+                return None
+            if "OUTSIDE" in pair:
+                inner_k, inner_id = (k1, id1) if k2 == "OUTSIDE" else (k2, id2)
+                if inner_k == "ROOM":
+                    return ("EXT_ROOM", inner_id, 0)
+                if inner_k == "CORRIDOR":
+                    if fnum == 1 and ext_step_mask[r1 if k1 != "OUTSIDE" else r2, c1 if k1 != "OUTSIDE" else c2]:
+                        return ("EXT_ENTRANCE", 0, 0)
+                    return ("EXT_CORRIDOR", 0, 0)
+                if inner_k == "STAIR":
+                    return ("EXT_STAIR", 0, 0)
+                return None
+            if pair == {"ROOM", "CORRIDOR"}:
+                rid = id1 if k1 == "ROOM" else id2
+                if rid in seminar_rids:
+                    return ("SEMINAR_LOW_WALL", rid, 0)
+                return ("ROOM_CORR", rid, 0)
+            if k1 == "ROOM" and k2 == "ROOM" and id1 != id2:
+                if id1 in lib_rids and id2 in lib_rids:
+                    return None
+                a, b = (id1, id2) if id1 < id2 else (id2, id1)
+                return ("ROOM_ROOM", a, b)
+            if pair == {"ROOM", "STAIR"}:
+                rid = id1 if k1 == "ROOM" else id2
+                if rid in seminar_rids:
+                    return ("ATRIUM_RAIL", 0, 0)
+                if rid in lib_rids and (is_lib_cell(r1, c1) or is_lib_cell(r2, c2)):
+                    if fnum == 1:
+                        return None
+                    sr = r1 if k1 == "STAIR" else r2
+                    rr = r1 if k1 == "ROOM" else r2
+                    if rr < sr:
+                        return None
+                    if sr == 100 and rr == 100:
+                        return None
+                    return ("ATRIUM_RAIL", 0, 0)
+                return ("ROOM_STAIR", rid, 0)
+            if pair == {"STAIR", "CORRIDOR"} and fnum in (2, 3):
+                sr, sc = (r1, c1) if k1 == "STAIR" else (r2, c2)
+                if stair_cut_mask[sr, sc]:
+                    return ("ATRIUM_RAIL", 0, 0)
+            return None
+
+        h_edges, v_edges = [], []
+        for r in range(campus_cfg.GRID_H + 1):
+            for c in range(campus_cfg.GRID_W):
+                r1 = min(max(r - 1, 0), campus_cfg.GRID_H - 1)
+                r2 = min(max(r, 0), campus_cfg.GRID_H - 1)
+                res = classify_pair(
+                    arch._cell_tag(st, r - 1, c),
+                    arch._cell_tag(st, r, c),
+                    r1,
+                    c,
+                    r2,
+                    c,
+                )
+                if res:
+                    h_edges.append((r, c, res[0], res[1], res[2]))
+
+        for c in range(campus_cfg.GRID_W + 1):
+            for r in range(campus_cfg.GRID_H):
+                c1 = min(max(c - 1, 0), campus_cfg.GRID_W - 1)
+                c2 = min(max(c, 0), campus_cfg.GRID_W - 1)
+                res = classify_pair(
+                    arch._cell_tag(st, r, c - 1),
+                    arch._cell_tag(st, r, c),
+                    r,
+                    c1,
+                    r,
+                    c2,
+                )
+                if res:
+                    v_edges.append((c, r, res[0], res[1], res[2]))
+
+        h_runs = arch._merge_runs(h_edges)
+        v_runs = arch._merge_runs(v_edges)
+
+        rooms_with_corr_wall = set()
+        best_corr_span_by_room: dict[int, tuple[str, int, int]] = {}
+        for orient, runs in (("H", h_runs), ("V", v_runs)):
+            for idx, run in enumerate(runs):
+                if run["kind"] == "ROOM_CORR":
+                    rid = run["id_a"]
+                    rooms_with_corr_wall.add(rid)
+                    length = run["s1"] - run["s0"]
+                    prev = best_corr_span_by_room.get(rid)
+                    if prev is None or length > prev[2]:
+                        best_corr_span_by_room[rid] = (orient, idx, length)
+
+        fallback_room_pairs = set()
+        for rid in st["room_map"]:
+            if rid not in rooms_with_corr_wall:
+                best_pair, best_len = None, -1
+                for runs in (h_runs, v_runs):
+                    for run in runs:
+                        if run["kind"] == "ROOM_ROOM" and (run["id_a"] == rid or run["id_b"] == rid):
+                            ln = run["s1"] - run["s0"]
+                            if ln > best_len:
+                                best_len, best_pair = ln, (run["id_a"], run["id_b"])
+                if best_pair:
+                    fallback_room_pairs.add(best_pair)
+
+        used_fallback_pairs = set()
+
+        def add_wall_seg_blender(axis: str, coord: float, s0: float, s1: float, thick: float):
+            if s1 - s0 < 0.05:
+                return
+            if axis == "X":
+                walls_three.append(
+                    {
+                        "floor": fnum,
+                        "x0": round(s0, 3),
+                        "z0": round(-coord, 3),
+                        "x1": round(s1, 3),
+                        "z1": round(-coord, 3),
+                        "thick": round(thick, 3),
+                    }
+                )
+            else:
+                walls_three.append(
+                    {
+                        "floor": fnum,
+                        "x0": round(coord, 3),
+                        "z0": round(-s1, 3),
+                        "x1": round(coord, 3),
+                        "z1": round(-s0, 3),
+                        "thick": round(thick, 3),
+                    }
+                )
+
+        def process_run(orient: str, idx: int, run: dict):
+            nonlocal door_counter
+            kind = run["kind"]
+            if orient == "H":
+                axis = "X"
+                coord = (campus_cfg.GRID_H - run["fixed"]) * campus_cfg.CELL_M
+                u0, u1 = run["s0"] * campus_cfg.CELL_M, run["s1"] * campus_cfg.CELL_M
+            else:
+                axis = "Y"
+                coord = run["fixed"] * campus_cfg.CELL_M
+                u0 = (campus_cfg.GRID_H - run["s1"]) * campus_cfg.CELL_M
+                u1 = (campus_cfg.GRID_H - run["s0"]) * campus_cfg.CELL_M
+
+            thick = (
+                campus_cfg.EXT_WALL_THICK
+                if kind.startswith("EXT") or kind in ("GYM1_DOOR", "SKYBRIDGE_SIDE", "LIB_SEP_WALL", "LIB_ENTRANCE")
+                else campus_cfg.INT_WALL_THICK
+            )
+            door_ops: list[dict] = []
+            room_id = 0
+            room_name = ""
+            openable = False
+
+            if kind == "SEMINAR_LOW_WALL":
+                span = u1 - u0
+                gap = min(3.4, span * 0.40) if span >= 5.0 else min(2.2, span * 0.45)
+                mid = 0.5 * (u0 + u1)
+                add_wall_seg_blender(axis, coord, u0, mid - gap * 0.5, thick)
+                add_wall_seg_blender(axis, coord, mid + gap * 0.5, u1, thick)
+                return
+
+            if kind == "EXT_ENTRANCE":
+                ops = arch._exterior_window_openings(u0, u1, zf, is_corridor=True, is_entrance_zone=True)
+                door_ops = [o for o in ops if o["kind"].startswith("door")]
+                room_name = "教学楼入口大门"
+                openable = True
+            elif kind == "LIB_ENTRANCE":
+                mid = 0.5 * (u0 + u1)
+                dw = min(1.80, (u1 - u0) - 0.30)
+                door_ops = [{"u0": mid - dw * 0.5, "u1": mid + dw * 0.5, "z0": zf, "z1": zf + 2.30, "kind": "door_double"}]
+                room_name = "图书馆入口大门"
+                openable = True
+            elif kind == "GYM1_DOOR":
+                if fnum == 1 and u1 - u0 >= 2.2:
+                    mid = 0.5 * (u0 + u1)
+                    door_ops = [{"u0": mid - 1.0, "u1": mid + 1.0, "z0": zf, "z1": zf + 2.30, "kind": "door_double"}]
+                    room_name = "第一体育馆西通道门"
+                    openable = True
+            elif kind == "ROOM_CORR":
+                rid = run["id_a"]
+                rm = st["room_map"][rid]
+                room_id = int(rid)
+                room_name = rm["name"]
+                openable = True  # All rooms on 1F/2F/3F are open!
+                best = best_corr_span_by_room.get(rid)
+                place_door = best is not None and best[0] == orient and best[1] == idx
+                if place_door:
+                    ops = arch._corridor_partition_openings(u0, u1, zf, rm["category"], place_door=True)
+                    door_ops = [o for o in ops if o["kind"].startswith("door")]
+            elif kind == "ROOM_ROOM":
+                pair = (run["id_a"], run["id_b"])
+                if pair in fallback_room_pairs and pair not in used_fallback_pairs and (u1 - u0) >= 1.5:
+                    used_fallback_pairs.add(pair)
+                    mid = 0.5 * (u0 + u1)
+                    rm_a = st["room_map"][pair[0]]
+                    rm_b = st["room_map"][pair[1]]
+                    room_id = int(pair[0])
+                    room_name = f"{rm_a['name']}/{rm_b['name']}"
+                    openable = True
+                    door_ops = [{"u0": mid - 0.50, "u1": mid + 0.50, "z0": zf, "z1": zf + campus_cfg.DOOR_HEIGHT, "kind": "door_single"}]
+
+            door_ops.sort(key=lambda o: o["u0"])
+            cursor = u0
+            for op in door_ops:
+                ou0 = max(u0, op["u0"])
+                ou1 = min(u1, op["u1"])
+                add_wall_seg_blender(axis, coord, cursor, ou0, thick)
+                cursor = ou1
+
+                door_counter += 1
+                fw = 0.07
+                in_u0, in_u1 = ou0 + fw, ou1 - fw
+                in_z1 = op["z1"] - fw
+                width = max(0.4, in_u1 - in_u0)
+                height = max(1.8, in_z1 - op["z0"])
+
+                if axis == "X":
+                    p0 = [round(in_u0, 3), round(zf, 3), round(-coord, 3)]
+                    p1 = [round(in_u1, 3), round(zf, 3), round(-coord, 3)]
+                    center = [round(0.5 * (in_u0 + in_u1), 3), round(zf, 3), round(-coord, 3)]
+                    if openable:
+                        carve_boxes_by_floor[fnum].append((in_u0 - 0.005, in_u1 + 0.005, coord - 0.09, coord + 0.09, zf - 0.02, in_z1 + 0.005))
+                else:
+                    p0 = [round(coord, 3), round(zf, 3), round(-in_u1, 3)]
+                    p1 = [round(coord, 3), round(zf, 3), round(-in_u0, 3)]
+                    center = [round(coord, 3), round(zf, 3), round(-0.5 * (in_u0 + in_u1), 3)]
+                    if openable:
+                        carve_boxes_by_floor[fnum].append((coord - 0.09, coord + 0.09, in_u0 - 0.005, in_u1 + 0.005, zf - 0.02, in_z1 + 0.005))
+
+                doors_meta.append(
+                    {
+                        "id": f"door_{fnum}f_{door_counter}",
+                        "floor": fnum,
+                        "axis": "X" if axis == "X" else "Z",
+                        "p0": p0,
+                        "p1": p1,
+                        "center": center,
+                        "width": round(width, 3),
+                        "height": round(height, 3),
+                        "kind": op["kind"],
+                        "isDouble": op["kind"] in ("door_double", "door_glass"),
+                        "isGlass": op["kind"] == "door_glass",
+                        "roomId": room_id,
+                        "roomName": room_name,
+                        "openable": openable,
+                    }
+                )
+
+            add_wall_seg_blender(axis, coord, cursor, u1, thick)
+
+        for idx, run in enumerate(h_runs):
+            process_run("H", idx, run)
+        for idx, run in enumerate(v_runs):
+            process_run("V", idx, run)
+
+        # Extract interior stair flights (1F->2F and 2F->3F)
+        if fnum in (1, 2):
+            for s_idx, ist in enumerate(st["int_stairs"], 1):
+                x0, y0, x1, y1 = campus_cfg.bbox_to_world(*ist["bbox"])
+                dx, dy = x1 - x0, y1 - y0
+                direction = ist["direction"]
+                landing = min(1.2, (dy if direction in ("N", "S") else dx) * 0.16)
+                stairs_meta.append(
+                    {
+                        "id": f"stair_{fnum}f_{s_idx}",
+                        "name": ist.get("name", f"{fnum}F楼梯{s_idx}"),
+                        "fromFloor": fnum,
+                        "toFloor": fnum + 1,
+                        "minX": round(x0, 3),
+                        "maxX": round(x1, 3),
+                        "minZ": round(-y1, 3),
+                        "maxZ": round(-y0, 3),
+                        "y0": round(zf, 3),
+                        "y1": round(zf + campus_cfg.FLOOR_HEIGHT, 3),
+                        "direction": direction,
+                        "landing": round(landing, 3),
+                    }
+                )
+
+    # ---- Open First Gymnasium (第一体育馆) perimeter walls + South courtyard entrance door ----
+    gym1_spec = layout["site"]["standalone_specs"]["gym_1"]
+    gx0, gy0, gx1, gy1 = campus_cfg.bbox_to_world(*gym1_spec["bbox"])
+    gcx = 0.5 * (gx0 + gx1)
+    gz0 = campus_cfg.GROUND_PLINTH_H
+    gwt = 0.36
+    # Find gym_1 west corridor door Y center (matches build_buildings._find_gym1_west_door_y)
+    g1_c0, g1_r0, _, g1_r1 = gym1_spec["bbox"]
+    f1_grid = layout["floors"][1]["grid"]
+    g1_corr_rows = [r for r in range(g1_r0, g1_r1) if int(f1_grid[r, g1_c0 - 1]) == campus_cfg.CID_CORRIDOR]
+    if g1_corr_rows:
+        g1_wdy = 0.5 * ((campus_cfg.GRID_H - (max(g1_corr_rows) + 1)) * campus_cfg.CELL_M + (campus_cfg.GRID_H - min(g1_corr_rows)) * campus_cfg.CELL_M)
+    else:
+        g1_wdy = 64.5
+
+    def _add_1f_wall_blender(axis: str, coord: float, s0: float, s1: float, thick: float):
         if s1 - s0 < 0.05:
             return
         if axis == "X":
-            # Horizontal wall in Blender: X in [s0, s1], Y = coord -> Three.js X in [s0, s1], Z = -coord
-            walls_three.append(
-                {
-                    "x0": round(s0, 3),
-                    "z0": round(-coord, 3),
-                    "x1": round(s1, 3),
-                    "z1": round(-coord, 3),
-                    "thick": round(thick, 3),
-                }
-            )
+            walls_three.append({"floor": 1, "x0": round(s0, 3), "z0": round(-coord, 3), "x1": round(s1, 3), "z1": round(-coord, 3), "thick": round(thick, 3)})
         else:
-            # Vertical wall in Blender: X = coord, Y in [s0, s1] -> Three.js X = coord, Z in [-s1, -s0]
-            walls_three.append(
-                {
-                    "x0": round(coord, 3),
-                    "z0": round(-s1, 3),
-                    "x1": round(coord, 3),
-                    "z1": round(-s0, 3),
-                    "thick": round(thick, 3),
-                }
-            )
+            walls_three.append({"floor": 1, "x0": round(coord, 3), "z0": round(-s1, 3), "x1": round(coord, 3), "z1": round(-s0, 3), "thick": round(thick, 3)})
 
-    def process_run(orient: str, idx: int, run: dict):
-        nonlocal door_counter
-        kind = run["kind"]
-        if orient == "H":
-            axis = "X"
-            coord = (campus_cfg.GRID_H - run["fixed"]) * campus_cfg.CELL_M
-            u0, u1 = run["s0"] * campus_cfg.CELL_M, run["s1"] * campus_cfg.CELL_M
-        else:
-            axis = "Y"
-            coord = run["fixed"] * campus_cfg.CELL_M
-            u0 = (campus_cfg.GRID_H - run["s1"]) * campus_cfg.CELL_M
-            u1 = (campus_cfg.GRID_H - run["s0"]) * campus_cfg.CELL_M
+    # Gym 1 North, East, West (split around GYM1_DOOR), South (split around South courtyard entrance)
+    _add_1f_wall_blender("X", gy1 - gwt * 0.5, gx0, gx1, gwt)
+    _add_1f_wall_blender("Y", gx1 - gwt * 0.5, gy0, gy1, gwt)
+    _add_1f_wall_blender("Y", gx0 + gwt * 0.5, gy0, g1_wdy - 1.0, gwt)
+    _add_1f_wall_blender("Y", gx0 + gwt * 0.5, g1_wdy + 1.0, gy1, gwt)
+    _add_1f_wall_blender("X", gy0 + gwt * 0.5, gx0, gcx - 1.5, gwt)
+    _add_1f_wall_blender("X", gy0 + gwt * 0.5, gcx + 1.5, gx1, gwt)
 
-        thick = campus_cfg.EXT_WALL_THICK if kind.startswith("EXT") or kind == "GYM1_DOOR" else campus_cfg.INT_WALL_THICK
-        door_ops: list[dict] = []
-        room_id = 0
-        room_name = ""
-        openable = False
+    # Carve static west door leaf inside Standalone_第一体育馆 as well (MainBuilding_1F leaf already carved)
+    carve_boxes_by_floor[1].append((gx0 - 0.05, gx0 + gwt + 0.08, g1_wdy - 0.94, g1_wdy + 0.94, gz0 - 0.02, gz0 + 2.25))
 
-        if kind == "EXT_ENTRANCE":
-            ops = arch._exterior_window_openings(u0, u1, z1, is_corridor=True, is_entrance_zone=True)
-            door_ops = [o for o in ops if o["kind"].startswith("door")]
-            room_name = "教学楼入口大门"
-            openable = True
-        elif kind == "GYM1_DOOR":
-            if u1 - u0 >= 2.2:
-                mid = 0.5 * (u0 + u1)
-                door_ops = [{"u0": mid - 1.0, "u1": mid + 1.0, "z0": z1, "z1": z1 + 2.30, "kind": "door_double"}]
-                room_name = "第一体育馆通道门"
-                openable = False
-        elif kind == "ROOM_CORR":
-            rid = run["id_a"]
-            rm = st["room_map"][rid]
-            room_id = int(rid)
-            room_name = rm["name"]
-            openable = room_name in PHASE1_OPEN_1F_ROOMS
-            best = best_corr_span_by_room.get(rid)
-            place_door = best is not None and best[0] == orient and best[1] == idx
-            if place_door:
-                ops = arch._corridor_partition_openings(u0, u1, z1, rm["category"], place_door=True)
-                door_ops = [o for o in ops if o["kind"].startswith("door")]
-        elif kind == "ROOM_ROOM":
-            pair = (run["id_a"], run["id_b"])
-            if pair in fallback_room_pairs and pair not in used_fallback_pairs and (u1 - u0) >= 1.5:
-                used_fallback_pairs.add(pair)
-                mid = 0.5 * (u0 + u1)
-                rm_a = st["room_map"][pair[0]]
-                rm_b = st["room_map"][pair[1]]
-                room_id = int(pair[0])
-                room_name = f"{rm_a['name']}/{rm_b['name']}"
-                openable = (rm_a["name"] in PHASE1_OPEN_1F_ROOMS) and (rm_b["name"] in PHASE1_OPEN_1F_ROOMS)
-                door_ops = [{"u0": mid - 0.50, "u1": mid + 0.50, "z0": z1, "z1": z1 + campus_cfg.DOOR_HEIGHT, "kind": "door_single"}]
+    # Add openable South courtyard double door for Gym 1 + carve its static leaf in Standalone_第一体育馆
+    door_counter += 1
+    s_in_u0, s_in_u1 = (gcx - 1.5) + 0.07, (gcx + 1.5) - 0.07
+    s_coord = gy0 + gwt * 0.5
+    carve_boxes_by_floor[1].append((s_in_u0 - 0.01, s_in_u1 + 0.01, gy0 - 0.02, gy0 + gwt + 0.06, gz0 - 0.02, gz0 + 2.50))
+    doors_meta.append(
+        {
+            "id": f"door_1f_gym1_south_{door_counter}",
+            "floor": 1,
+            "axis": "X",
+            "p0": [round(s_in_u0, 3), round(gz0, 3), round(-s_coord, 3)],
+            "p1": [round(s_in_u1, 3), round(gz0, 3), round(-s_coord, 3)],
+            "center": [round(gcx, 3), round(gz0, 3), round(-s_coord, 3)],
+            "width": round(s_in_u1 - s_in_u0, 3),
+            "height": 2.48,
+            "kind": "door_double",
+            "isDouble": True,
+            "isGlass": False,
+            "roomId": 0,
+            "roomName": "第一体育馆正门",
+            "openable": True,
+        }
+    )
 
-        # Split solid wall around door openings so players can walk ONLY through real door gaps!
-        door_ops.sort(key=lambda o: o["u0"])
-        cursor = u0
-        for op in door_ops:
-            ou0 = max(u0, op["u0"])
-            ou1 = min(u1, op["u1"])
-            add_wall_seg_blender(axis, coord, cursor, ou0, thick)
-            cursor = ou1
+    # ---- Open Playground (操场) perimeter fence collision walls (leaving 2 wide West entrances open!) ----
+    pg_x0, pg_y0, pg_x1, pg_y1 = campus_cfg.bbox_to_world(*layout["site"]["standalone_specs"]["playground"]["bbox"])
+    pg_cy = 0.5 * (pg_y0 + pg_y1)
+    west_open_1 = (pg_cy - 28.0, pg_cy - 22.0)
+    west_open_2 = (pg_cy + 22.0, pg_cy + 28.0)
+    _add_1f_wall_blender("Y", pg_x1 - 0.26, pg_y0, pg_y1, 0.20)
+    _add_1f_wall_blender("X", pg_y0 + 0.26, pg_x0, pg_x1, 0.20)
+    _add_1f_wall_blender("X", pg_y1 - 0.26, pg_x0, pg_x1, 0.20)
+    _add_1f_wall_blender("Y", pg_x0 + 0.26, pg_y0, west_open_1[0], 0.20)
+    _add_1f_wall_blender("Y", pg_x0 + 0.26, west_open_1[1], west_open_2[0], 0.20)
+    _add_1f_wall_blender("Y", pg_x0 + 0.26, west_open_2[1], pg_y1, 0.20)
 
-            door_counter += 1
-            fw = 0.07
-            in_u0, in_u1 = ou0 + fw, ou1 - fw
-            in_z1 = op["z1"] - fw
-            width = max(0.4, in_u1 - in_u0)
-            height = max(1.8, in_z1 - op["z0"])
-
-            if axis == "X":
-                p0 = [round(in_u0, 3), round(z1, 3), round(-coord, 3)]
-                p1 = [round(in_u1, 3), round(z1, 3), round(-coord, 3)]
-                center = [round(0.5 * (in_u0 + in_u1), 3), round(z1, 3), round(-coord, 3)]
-                # Carve box in Blender coords (X, Y, Z)
-                if openable:
-                    door_carve_boxes_blender.append((in_u0 - 0.005, in_u1 + 0.005, coord - 0.09, coord + 0.09, z1 - 0.02, in_z1 + 0.005))
-            else:
-                p0 = [round(coord, 3), round(z1, 3), round(-in_u1, 3)]
-                p1 = [round(coord, 3), round(z1, 3), round(-in_u0, 3)]
-                center = [round(coord, 3), round(z1, 3), round(-0.5 * (in_u0 + in_u1), 3)]
-                if openable:
-                    door_carve_boxes_blender.append((coord - 0.09, coord + 0.09, in_u0 - 0.005, in_u1 + 0.005, z1 - 0.02, in_z1 + 0.005))
-
-            doors_meta.append(
-                {
-                    "id": f"door_1f_{door_counter}",
-                    "axis": "X" if axis == "X" else "Z",
-                    "p0": p0,
-                    "p1": p1,
-                    "center": center,
-                    "width": round(width, 3),
-                    "height": round(height, 3),
-                    "kind": op["kind"],
-                    "isDouble": op["kind"] in ("door_double", "door_glass"),
-                    "isGlass": op["kind"] == "door_glass",
-                    "roomId": room_id,
-                    "roomName": room_name,
-                    "openable": openable,
-                }
-            )
-
-        add_wall_seg_blender(axis, coord, cursor, u1, thick)
-
-    for idx, run in enumerate(h_runs):
-        process_run("H", idx, run)
-    for idx, run in enumerate(v_runs):
-        process_run("V", idx, run)
-
-    return walls_three, doors_meta, {"carve_boxes": door_carve_boxes_blender, "state_1f": st}
+    return walls_three, doors_meta, stairs_meta, {"carve_boxes_by_floor": carve_boxes_by_floor, "states": states}
 
 
 # =============================================================================
@@ -568,7 +735,7 @@ def convert_all_materials_to_gltf_native() -> int:
         "observatory_dome": ((0.22, 0.44, 0.37, 1), 0.42, 0.35, tex_copper, (1.5, 1.5), 1.0, None, 0.0),
         "metal_steel_light": ((0.18, 0.16, 0.13, 1), 0.38, 0.78, None, (1.0, 1.0), 1.0, None, 0.0),
         "glass_window": ((0.64, 0.80, 0.88, 1), 0.08, 0.05, None, (1.0, 1.0), 0.30, None, 0.0),
-        "lamp_milk_glass": ((1.0, 0.96, 0.86, 1), 0.20, 0.0, None, (1.0, 1.0), 1.0, (1.0, 0.88, 0.64, 1), 1.8),
+        "lamp_milk_glass": ((0.96, 0.94, 0.88, 1), 0.25, 0.0, None, (1.0, 1.0), 1.0, (1.0, 0.90, 0.68, 1), 0.0),
         "site_grass": ((0.16, 0.26, 0.10, 1), 0.90, 0.0, tex_grass, (12.0, 12.0), 1.0, None, 0.0),
         "pitch_turf_dark": ((0.12, 0.27, 0.09, 1), 0.88, 0.0, tex_turf_d, (6.0, 6.0), 1.0, None, 0.0),
         "pitch_turf_light": ((0.17, 0.33, 0.12, 1), 0.88, 0.0, tex_turf_l, (6.0, 6.0), 1.0, None, 0.0),
@@ -603,50 +770,50 @@ def convert_all_materials_to_gltf_native() -> int:
     return converted
 
 
-def carve_openable_1f_door_leaves(carve_boxes: list[tuple[float, float, float, float, float, float]]) -> int:
-    """Remove static door leaf faces inside openable 1F doorways so Three.js animated doors sit cleanly."""
-    if not carve_boxes:
-        return 0
+def carve_openable_door_leaves(
+    carve_boxes_by_floor: dict[int, list[tuple[float, float, float, float, float, float]]],
+) -> int:
+    """Remove static door leaf faces inside openable 1F/2F/3F doorways so Three.js animated doors sit cleanly."""
     removed_faces = 0
-    for obj in bpy.data.objects:
-        if obj.type != "MESH" or "1F" not in obj.name:
+    for fnum in (1, 2, 3):
+        carve_boxes = carve_boxes_by_floor.get(fnum, [])
+        if not carve_boxes:
             continue
-        mesh = obj.data
-        bm = bmesh.new()
-        bm.from_mesh(mesh)
-        bm.faces.ensure_lookup_table()
-        to_del = []
-        mw = obj.matrix_world
-        for face in bm.faces:
-            c = mw @ face.calc_center_median()
-            for x0, x1, y0, y1, z0, z1 in carve_boxes:
-                if x0 <= c.x <= x1 and y0 <= c.y <= y1 and z0 <= c.z <= z1:
-                    to_del.append(face)
-                    break
-        if to_del:
-            bmesh.ops.delete(bm, geom=to_del, context="FACES")
-            bm.to_mesh(mesh)
-            mesh.update()
-            removed_faces += len(to_del)
-        bm.free()
+        tag = f"{fnum}F"
+        for obj in bpy.data.objects:
+            if obj.type != "MESH":
+                continue
+            is_target = (tag in obj.name) or (fnum == 1 and obj.name == "Standalone_第一体育馆")
+            if not is_target:
+                continue
+            mesh = obj.data
+            bm = bmesh.new()
+            bm.from_mesh(mesh)
+            bm.faces.ensure_lookup_table()
+            to_del = []
+            mw = obj.matrix_world
+            for face in bm.faces:
+                c = mw @ face.calc_center_median()
+                for x0, x1, y0, y1, z0, z1 in carve_boxes:
+                    if x0 <= c.x <= x1 and y0 <= c.y <= y1 and z0 <= c.z <= z1:
+                        to_del.append(face)
+                        break
+            if to_del:
+                bmesh.ops.delete(bm, geom=to_del, context="FACES")
+                bm.to_mesh(mesh)
+                mesh.update()
+                removed_faces += len(to_del)
+            bm.free()
     return removed_faces
 
 
-def extract_1f_furniture_and_chairs(layout: dict) -> tuple[list[dict], list[dict]]:
-    """Extract exact 1F furniture collision AABBs & real chair seat transforms from school_campus.blend."""
-    f1 = layout["floors"][1]
-    rid_grid = f1["room_id_grid"]
-    grid = f1["grid"]
-    open_rids = {int(rm["id"]) for rm in f1["rooms"] if rm["name"] in PHASE1_OPEN_1F_ROOMS}
-    room_name_by_id = {int(rm["id"]): rm["name"] for rm in f1["rooms"]}
-    z1 = campus_cfg.floor_z(1)
-
-    f1_col = bpy.data.collections.get("Furniture_1F")
-    if f1_col is None:
-        return [], []
-
+def extract_all_floors_furniture_chairs_and_lamps(
+    layout: dict,
+) -> tuple[list[dict], list[dict], list[dict]]:
+    """Extract exact 1F/2F/3F furniture collision AABBs, interactive chair seats & ceiling lamp coordinates."""
     colliders: list[dict] = []
     chairs: list[dict] = []
+    lamps: list[dict] = []
     chair_idx = 0
 
     def local_box_to_three_aabb(obj: bpy.types.Object, lx0: float, ly0: float, lx1: float, ly1: float) -> dict:
@@ -666,114 +833,240 @@ def extract_1f_furniture_and_chairs(layout: dict) -> tuple[list[dict], list[dict
             "maxZ": round(max(zs), 3),
         }
 
-    def local_pt_to_three(obj: bpy.types.Object, lx: float, ly: float) -> list[float]:
+    def local_pt_to_three(obj: bpy.types.Object, lx: float, ly: float, z_floor: float) -> list[float]:
         p = obj.matrix_world @ mathutils.Vector((lx, ly, 0.0))
-        return [round(p.x, 3), round(z1, 3), round(-p.y, 3)]
+        return [round(p.x, 3), round(z_floor, 3), round(-p.y, 3)]
 
-    for obj in f1_col.objects:
-        if obj.type != "MESH" or "_Lamp_" in obj.name:
-            continue
+    for fnum in (1, 2, 3):
+        fd = layout["floors"][fnum]
+        rid_grid = fd["room_id_grid"]
+        grid = fd["grid"]
+        room_name_by_id = {int(rm["id"]): rm["name"] for rm in fd["rooms"]}
+        zf = campus_cfg.floor_z(fnum)
+        z_ceil = zf + campus_cfg.FLOOR_HEIGHT - campus_cfg.SLAB_THICKNESS
 
-        loc = obj.location
-        col = int(loc.x / campus_cfg.CELL_M)
-        row = int(campus_cfg.GRID_H - loc.y / campus_cfg.CELL_M)
-        if not (0 <= col < campus_cfg.GRID_W and 0 <= row < campus_cfg.GRID_H):
-            continue
+        f_col = bpy.data.collections.get(f"Furniture_{fnum}F")
+        if f_col is not None:
+            for obj in f_col.objects:
+                if obj.type != "MESH":
+                    continue
+                loc = obj.location
 
-        rid = int(rid_grid[row, col])
-        cid = int(grid[row, col])
-        # Only include furniture in Phase 1 open rooms or 1F corridor/lobby
-        if rid > 0 and rid not in open_rids:
-            continue
-        if rid == 0 and cid != campus_cfg.CID_CORRIDOR:
-            continue
+                if "_Lamp_" in obj.name:
+                    lamps.append(
+                        {
+                            "floor": fnum,
+                            "pos": [round(float(loc.x), 2), round(float(loc.z) - 0.72, 2), round(-float(loc.y), 2)],
+                            "kind": "room",
+                        }
+                    )
+                    continue
 
-        rname = room_name_by_id.get(rid, "1F大厅")
-        mesh_name = obj.data.name if obj.data else ""
-        # Facing +X in Blender -> rotY = +pi/2 in Three.js (+Z is 0, +X is +pi/2)
-        rot_y_three = round(math.pi * 0.5 + float(obj.rotation_euler.z), 3)
+                col = int(loc.x / campus_cfg.CELL_M)
+                row = int(campus_cfg.GRID_H - loc.y / campus_cfg.CELL_M)
+                if not (0 <= col < campus_cfg.GRID_W and 0 <= row < campus_cfg.GRID_H):
+                    continue
 
-        if "StudentDesk" in mesh_name:
-            # Desk body collider
-            box_d = local_box_to_three_aabb(obj, -0.23, -0.34, 0.23, 0.34)
-            colliders.append({**box_d, "name": f"{rname}课桌"})
-            # Chair collider (linked to chairId so sitting exempts it)
+                rid = int(rid_grid[row, col])
+                rname = room_name_by_id.get(rid, f"{fnum}F走廊")
+                mesh_name = obj.data.name if obj.data else ""
+                rot_y_three = round(math.pi * 0.5 + float(obj.rotation_euler.z), 3)
+
+                if "StudentDesk" in mesh_name:
+                    box_d = local_box_to_three_aabb(obj, -0.23, -0.34, 0.23, 0.34)
+                    colliders.append({**box_d, "floor": fnum, "name": f"{rname}课桌"})
+                    chair_idx += 1
+                    cid_str = f"chair_{fnum}f_{chair_idx}"
+                    box_c = local_box_to_three_aabb(obj, -0.66, -0.19, -0.31, 0.19)
+                    colliders.append({**box_c, "floor": fnum, "name": f"{rname}椅子", "chairId": cid_str})
+                    chairs.append(
+                        {
+                            "id": cid_str,
+                            "floor": fnum,
+                            "roomName": rname,
+                            "label": f"坐在「{rname}」课桌椅上",
+                            "pos": local_pt_to_three(obj, -0.49, 0.0, zf),
+                            "standPos": local_pt_to_three(obj, -0.50, 0.52, zf),
+                            "rotY": rot_y_three,
+                        }
+                    )
+                elif "TeacherPodium" in mesh_name:
+                    box_p = local_box_to_three_aabb(obj, -1.00, -0.74, 0.16, 0.74)
+                    colliders.append({**box_p, "floor": fnum, "name": f"{rname}讲台"})
+                elif "Piano" in mesh_name:
+                    box_pi = local_box_to_three_aabb(obj, -0.52, -0.78, 0.32, 0.78)
+                    colliders.append({**box_pi, "floor": fnum, "name": f"{rname}钢琴"})
+                    chair_idx += 1
+                    cid_str = f"chair_{fnum}f_{chair_idx}"
+                    box_b = local_box_to_three_aabb(obj, -0.94, -0.36, -0.62, 0.36)
+                    colliders.append({**box_b, "floor": fnum, "name": f"{rname}琴凳", "chairId": cid_str})
+                    chairs.append(
+                        {
+                            "id": cid_str,
+                            "floor": fnum,
+                            "roomName": rname,
+                            "label": f"坐在「{rname}」钢琴凳上",
+                            "pos": local_pt_to_three(obj, -0.78, 0.0, zf),
+                            "standPos": local_pt_to_three(obj, -1.25, 0.0, zf),
+                            "rotY": rot_y_three,
+                        }
+                    )
+                elif "OfficeDesk" in mesh_name or "ComputerDesk" in mesh_name:
+                    box_od = local_box_to_three_aabb(obj, -0.40, -0.72, 0.40, 0.72)
+                    colliders.append({**box_od, "floor": fnum, "name": f"{rname}书桌"})
+                    chair_idx += 1
+                    cid_str = f"chair_{fnum}f_{chair_idx}"
+                    box_oc = local_box_to_three_aabb(obj, -0.86, -0.24, -0.42, 0.24)
+                    colliders.append({**box_oc, "floor": fnum, "name": f"{rname}座椅", "chairId": cid_str})
+                    chairs.append(
+                        {
+                            "id": cid_str,
+                            "floor": fnum,
+                            "roomName": rname,
+                            "label": f"坐在「{rname}」座椅上",
+                            "pos": local_pt_to_three(obj, -0.64, 0.0, zf),
+                            "standPos": local_pt_to_three(obj, -0.64, 0.62, zf),
+                            "rotY": rot_y_three,
+                        }
+                    )
+                else:
+                    mw = obj.matrix_world
+                    corners = [mw @ mathutils.Vector(c) for c in obj.bound_box]
+                    xs = [p.x for p in corners]
+                    zs = [-p.y for p in corners]
+                    colliders.append(
+                        {
+                            "floor": fnum,
+                            "minX": round(min(xs), 3),
+                            "maxX": round(max(xs), 3),
+                            "minZ": round(min(zs), 3),
+                            "maxZ": round(max(zs), 3),
+                            "name": f"{rname}家具",
+                        }
+                    )
+
+        # Also add sampled corridor & skybridge ceiling lamp points so hallways are brightly lit at night
+        corr_mask = (grid == campus_cfg.CID_CORRIDOR) | (grid == campus_cfg.CID_SKYBRIDGE)
+        for r in range(2, campus_cfg.GRID_H - 2, 5):
+            for c in range(2, campus_cfg.GRID_W - 2, 6):
+                if corr_mask[r, c]:
+                    bx, by = campus_cfg.cell_to_world_xy(c + 0.5, r + 0.5)
+                    lamps.append(
+                        {
+                            "floor": fnum,
+                            "pos": [round(bx, 2), round(z_ceil - 0.55, 2), round(-by, 2)],
+                            "kind": "corridor",
+                        }
+                    )
+
+    # ---- Add First Gymnasium (第一体育馆) high-bay lamps, furniture colliders & sittable benches ----
+    gym1_spec = layout["site"]["standalone_specs"]["gym_1"]
+    gx0, gy0, gx1, gy1 = campus_cfg.bbox_to_world(*gym1_spec["bbox"])
+    gcx, gcy = 0.5 * (gx0 + gx1), 0.5 * (gy0 + gy1)
+    gz0 = campus_cfg.GROUND_PLINTH_H
+    geh = gym1_spec["eave_h"]
+    g1_c0, g1_r0, _, g1_r1 = gym1_spec["bbox"]
+    f1_grid = layout["floors"][1]["grid"]
+    g1_corr_rows = [r for r in range(g1_r0, g1_r1) if int(f1_grid[r, g1_c0 - 1]) == campus_cfg.CID_CORRIDOR]
+    g1_wdy = (
+        0.5 * ((campus_cfg.GRID_H - (max(g1_corr_rows) + 1)) * campus_cfg.CELL_M + (campus_cfg.GRID_H - min(g1_corr_rows)) * campus_cfg.CELL_M)
+        if g1_corr_rows
+        else 64.5
+    )
+
+    for lx in (gcx - 11.0, gcx, gcx + 11.0):
+        for ly in (gy0 + 8.0, gy0 + 17.0, gy0 + 26.0, gy0 + 35.0):
+            lamps.append(
+                {
+                    "floor": 1,
+                    "pos": [round(lx, 2), round(gz0 + geh - 1.5, 2), round(-ly, 2)],
+                    "kind": "gym",
+                }
+            )
+
+    # Gym 1 basketball hoop support posts, ball cage, stage side curtains & podium colliders
+    court_cy = gcy - 3.0
+    court_cl = min(26.0, (gy1 - gy0 - 0.72) - 10.0)
+    for post_y in (court_cy - court_cl * 0.5 + 0.1, court_cy + court_cl * 0.5 - 0.1):
+        colliders.append({"floor": 1, "minX": round(gcx - 0.25, 3), "maxX": round(gcx + 0.25, 3), "minZ": round(-(post_y + 0.25), 3), "maxZ": round(-(post_y - 0.25), 3), "name": "第一体育馆篮球架"})
+    colliders.append({"floor": 1, "minX": round(gx1 - 5.55, 3), "maxX": round(gx1 - 3.85, 3), "minZ": round(-(gy0 + 2.85), 3), "maxZ": round(-(gy0 + 1.75), 3), "name": "第一体育馆球车"})
+    st_x0, st_x1 = gx0 + 5.0, gx1 - 5.0
+    st_y0 = gy1 - 7.0
+    colliders.append({"floor": 1, "minX": round(st_x0, 3), "maxX": round(st_x0 + 2.6, 3), "minZ": round(-(st_y0 + 0.50), 3), "maxZ": round(-st_y0, 3), "name": "舞台幕布"})
+    colliders.append({"floor": 1, "minX": round(st_x1 - 2.6, 3), "maxX": round(st_x1, 3), "minZ": round(-(st_y0 + 0.50), 3), "maxZ": round(-st_y0, 3), "name": "舞台幕布"})
+    colliders.append({"floor": 1, "minX": round(gcx - 4.25, 3), "maxX": round(gcx - 3.25, 3), "minZ": round(-(st_y0 + 2.15), 3), "maxZ": round(-(st_y0 + 1.35), 3), "name": "体育馆演讲台"})
+
+    # Gym 1 sideline benches (colliders + sittable spots!)
+    for by in (gy0 + 8.0, gy0 + 14.0, gy0 + 20.0, gy0 + 26.0):
+        chair_idx += 1
+        cid_e = f"chair_1f_gym_e_{chair_idx}"
+        colliders.append({"floor": 1, "minX": round(gx1 - 2.62, 3), "maxX": round(gx1 - 1.78, 3), "minZ": round(-(by + 2.12), 3), "maxZ": round(-(by - 2.12), 3), "name": "第一体育馆长椅", "chairId": cid_e})
+        chairs.append({"id": cid_e, "floor": 1, "roomName": "第一体育馆", "label": "坐在「第一体育馆」观赛长椅上", "pos": [round(gx1 - 2.2, 3), round(gz0, 3), round(-by, 3)], "standPos": [round(gx1 - 3.2, 3), round(gz0, 3), round(-by, 3)], "rotY": round(-math.pi * 0.5, 3)})
+        if abs(by - g1_wdy) > 3.2:
             chair_idx += 1
-            cid_str = f"chair_1f_{chair_idx}"
-            box_c = local_box_to_three_aabb(obj, -0.66, -0.19, -0.31, 0.19)
-            colliders.append({**box_c, "name": f"{rname}椅子", "chairId": cid_str})
+            cid_w = f"chair_1f_gym_w_{chair_idx}"
+            colliders.append({"floor": 1, "minX": round(gx0 + 1.78, 3), "maxX": round(gx0 + 2.62, 3), "minZ": round(-(by + 2.12), 3), "maxZ": round(-(by - 2.12), 3), "name": "第一体育馆长椅", "chairId": cid_w})
+            chairs.append({"id": cid_w, "floor": 1, "roomName": "第一体育馆", "label": "坐在「第一体育馆」观赛长椅上", "pos": [round(gx0 + 2.2, 3), round(gz0, 3), round(-by, 3)], "standPos": [round(gx0 + 3.2, 3), round(gz0, 3), round(-by, 3)], "rotY": round(math.pi * 0.5, 3)})
+
+    # ---- Add Playground (操场) structure colliders, sittable bleachers & dugout seats, & 4 floodlight lamps ----
+    pg_x0, pg_y0, pg_x1, pg_y1 = campus_cfg.bbox_to_world(*layout["site"]["standalone_specs"]["playground"]["bbox"])
+    pg_cx, pg_cy = 0.5 * (pg_x0 + pg_x1), 0.5 * (pg_y0 + pg_y1)
+    colliders.append({"floor": 1, "minX": round(pg_x0 + 1.45, 3), "maxX": round(pg_x0 + 7.55, 3), "minZ": round(-(pg_y1 - 1.95), 3), "maxZ": round(-(pg_y1 - 8.25), 3), "name": "操场体育器具库"})
+    colliders.append({"floor": 1, "minX": round(pg_cx - 3.05, 3), "maxX": round(pg_cx + 3.05, 3), "minZ": round(-(pg_y1 - 2.25), 3), "maxZ": round(-(pg_y1 - 2.75), 3), "name": "操场记分牌"})
+
+    # Center spectator bleachers (x0+0.65 .. x0+2.45, cy-10.5 .. cy+10.5): solid collider + 3 tiers of sittable spots!
+    colliders.append({"floor": 1, "minX": round(pg_x0 + 0.62, 3), "maxX": round(pg_x0 + 2.48, 3), "minZ": round(-(pg_cy + 10.55), 3), "maxZ": round(-(pg_cy - 10.55), 3), "name": "操场看台"})
+    for tier, tier_label, seat_y in ((2, "前排", 0.05), (1, "中排", 0.46), (0, "后排", 0.88)):
+        seat_x = pg_x0 + 0.65 + tier * 0.60 + 0.32
+        for by_off in (-8.0, -4.0, 0.0, 4.0, 8.0):
+            by = pg_cy + by_off
+            chair_idx += 1
+            cid_b = f"chair_1f_pg_bleacher_{tier}_{chair_idx}"
             chairs.append(
                 {
-                    "id": cid_str,
-                    "roomName": rname,
-                    "label": f"坐在「{rname}」课桌椅上",
-                    "pos": local_pt_to_three(obj, -0.49, 0.0),
-                    "standPos": local_pt_to_three(obj, -0.50, 0.52),
-                    "rotY": rot_y_three,
-                }
-            )
-        elif "TeacherPodium" in mesh_name:
-            # Lectern & chalkboard base collider
-            box_p = local_box_to_three_aabb(obj, -1.00, -0.74, 0.16, 0.74)
-            colliders.append({**box_p, "name": f"{rname}讲台"})
-        elif "Piano" in mesh_name:
-            box_pi = local_box_to_three_aabb(obj, -0.52, -0.78, 0.32, 0.78)
-            colliders.append({**box_pi, "name": f"{rname}钢琴"})
-            chair_idx += 1
-            cid_str = f"chair_1f_{chair_idx}"
-            box_b = local_box_to_three_aabb(obj, -0.94, -0.36, -0.62, 0.36)
-            colliders.append({**box_b, "name": f"{rname}琴凳", "chairId": cid_str})
-            chairs.append(
-                {
-                    "id": cid_str,
-                    "roomName": rname,
-                    "label": f"坐在「{rname}」钢琴凳上",
-                    "pos": local_pt_to_three(obj, -0.78, 0.0),
-                    "standPos": local_pt_to_three(obj, -1.25, 0.0),
-                    "rotY": rot_y_three,
-                }
-            )
-        elif "OfficeDesk" in mesh_name:
-            box_od = local_box_to_three_aabb(obj, -0.40, -0.75, 0.40, 0.75)
-            colliders.append({**box_od, "name": f"{rname}办公桌"})
-            chair_idx += 1
-            cid_str = f"chair_1f_{chair_idx}"
-            box_oc = local_box_to_three_aabb(obj, -0.88, -0.25, -0.44, 0.25)
-            colliders.append({**box_oc, "name": f"{rname}座椅", "chairId": cid_str})
-            chairs.append(
-                {
-                    "id": cid_str,
-                    "roomName": rname,
-                    "label": f"坐在「{rname}」座椅上",
-                    "pos": local_pt_to_three(obj, -0.66, 0.0),
-                    "standPos": local_pt_to_three(obj, -0.66, 0.62),
-                    "rotY": rot_y_three,
-                }
-            )
-        else:
-            # Generic furniture world bounding box (bookshelves, shoe lockers, conference tables, etc.)
-            mw = obj.matrix_world
-            corners = [mw @ mathutils.Vector(c) for c in obj.bound_box]
-            xs = [p.x for p in corners]
-            zs = [-p.y for p in corners]
-            colliders.append(
-                {
-                    "minX": round(min(xs), 3),
-                    "maxX": round(max(xs), 3),
-                    "minZ": round(min(zs), 3),
-                    "maxZ": round(max(zs), 3),
-                    "name": f"{rname}家具",
+                    "id": cid_b,
+                    "floor": 1,
+                    "roomName": "操场看台",
+                    "label": f"坐在「操场看台·{tier_label}」上",
+                    "pos": [round(seat_x, 3), seat_y, round(-by, 3)],
+                    "standPos": [round(pg_x0 + 2.95, 3), 0.05, round(-by, 3)],
+                    "rotY": round(math.pi * 0.5, 3),
                 }
             )
 
-    print(f"[Export] Extracted {len(colliders)} 1F furniture colliders and {len(chairs)} interactive chairs.")
-    return colliders, chairs
+    # North & South team dugouts (x0+0.65 .. x0+2.25, clear of running track!): colliders + 3 sittable spots each!
+    for dy_off, dg_label in ((-19.5, "南侧替补席"), (13.0, "北侧替补席")):
+        dg_y0, dg_y1 = pg_cy + dy_off, pg_cy + dy_off + 6.5
+        colliders.append({"floor": 1, "minX": round(pg_x0 + 0.62, 3), "maxX": round(pg_x0 + 1.58, 3), "minZ": round(-dg_y1, 3), "maxZ": round(-dg_y0, 3), "name": f"操场{dg_label}"})
+        for s_off in (1.4, 3.25, 5.1):
+            sy = dg_y0 + s_off
+            chair_idx += 1
+            cid_d = f"chair_1f_pg_dugout_{chair_idx}"
+            chairs.append(
+                {
+                    "id": cid_d,
+                    "floor": 1,
+                    "roomName": "操场",
+                    "label": f"坐在「操场·{dg_label}」上",
+                    "pos": [round(pg_x0 + 1.25, 3), 0.05, round(-sy, 3)],
+                    "standPos": [round(pg_x0 + 2.80, 3), 0.05, round(-sy, 3)],
+                    "rotY": round(math.pi * 0.5, 3),
+                }
+            )
+    for lx in (pg_x0 + 2.2, pg_x1 - 2.2):
+        for ly in (pg_y0 + 2.2, pg_y1 - 2.2):
+            lamps.append({"floor": 1, "pos": [round(lx, 2), 11.2, round(-ly, 2)], "kind": "outdoor_flood"})
+
+    print(
+        f"[Export] Extracted {len(colliders)} furniture colliders, {len(chairs)} chairs, and {len(lamps)} ceiling lamps across 1F-3F."
+    )
+    return colliders, chairs, lamps
 
 
 def export_campus_glb(
-    carve_boxes: list[tuple[float, float, float, float, float, float]],
+    carve_boxes_by_floor: dict[int, list[tuple[float, float, float, float, float, float]]],
     layout: dict,
-) -> tuple[Path, list[dict], list[dict]]:
+) -> tuple[Path, list[dict], list[dict], list[dict]]:
     blend_path = campus_cfg.BLEND_OUTPUT_PATH
     if not blend_path.exists():
         raise FileNotFoundError(f"Campus blend file not found: {blend_path}")
@@ -784,10 +1077,10 @@ def export_campus_glb(
         if obj.type in ("CAMERA", "LIGHT"):
             bpy.data.objects.remove(obj, do_unlink=True)
 
-    furniture_colliders, chairs = extract_1f_furniture_and_chairs(layout)
+    furniture_colliders, chairs, lamps = extract_all_floors_furniture_chairs_and_lamps(layout)
     converted = convert_all_materials_to_gltf_native()
-    carved = carve_openable_1f_door_leaves(carve_boxes)
-    print(f"[Export] Converted {converted} materials to glTF PBR textures; carved {carved} static 1F door faces.")
+    carved = carve_openable_door_leaves(carve_boxes_by_floor)
+    print(f"[Export] Converted {converted} materials to glTF PBR textures; carved {carved} static 1F-3F door faces.")
 
     CLIENT_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     out_glb = CLIENT_ASSETS_DIR / "campus.glb"
@@ -806,7 +1099,7 @@ def export_campus_glb(
     )
     size_mb = out_glb.stat().st_size / (1024 * 1024)
     print(f"[Export] Exported {out_glb} ({size_mb:.2f} MB)")
-    return out_glb, furniture_colliders, chairs
+    return out_glb, furniture_colliders, chairs, lamps
 
 
 def find_corridor_anchor_near_room(grid: np.ndarray, room_bbox: list[int], z_floor: float) -> list[float]:
@@ -831,78 +1124,192 @@ def export_campus_meta(
     layout: dict,
     walls_three: list[dict],
     doors_meta: list[dict],
+    stairs_meta: list[dict],
     furniture_colliders: list[dict],
     chairs: list[dict],
+    lamps: list[dict],
 ) -> Path:
     f1 = layout["floors"][1]
-    grid: np.ndarray = f1["grid"].astype(np.uint8)
-    room_id_grid: np.ndarray = f1["room_id_grid"].astype(np.uint8)
+    grid1: np.ndarray = f1["grid"].astype(np.uint8)
+    room_id_grid1: np.ndarray = f1["room_id_grid"].astype(np.uint8)
     z1 = campus_cfg.floor_z(1)
 
+    floors_meta: dict[str, dict] = {}
     rooms_meta = []
     open_room_ids: list[int] = []
-    locked_room_ids: list[int] = []
 
-    for rm in f1["rooms"]:
-        is_open = rm["name"] in PHASE1_OPEN_1F_ROOMS
-        c0, r0, c1, r1 = rm["bbox"]
-        x0, y0, x1, y1 = campus_cfg.bbox_to_world(c0, r0, c1, r1)
-        anchor = find_corridor_anchor_near_room(grid, rm["bbox"], z1)
-        center = cell_center_three(0.5 * (c0 + c1) - 0.5, 0.5 * (r0 + r1) - 0.5, z1)
-        if is_open:
-            open_room_ids.append(int(rm["id"]))
-        else:
-            locked_room_ids.append(int(rm["id"]))
-        rooms_meta.append(
-            {
-                "id": int(rm["id"]),
-                "floor": 1,
-                "name": rm["name"],
-                "category": rm["category"],
-                "open": is_open,
-                "bbox_grid": [int(c0), int(r0), int(c1), int(r1)],
-                "bounds_three": {
-                    "minX": round(x0, 3),
-                    "maxX": round(x1, 3),
-                    "minZ": round(-y1, 3),
-                    "maxZ": round(-y0, 3),
-                },
-                "center": center,
-                "door_anchor": anchor,
-            }
-        )
+    for fnum in (1, 2, 3):
+        fd = layout["floors"][fnum]
+        g: np.ndarray = fd["grid"].astype(np.uint8)
+        rg: np.ndarray = fd["room_id_grid"].astype(np.uint8)
+        zf = campus_cfg.floor_z(fnum)
+        floors_meta[str(fnum)] = {
+            "floor": fnum,
+            "floor_y": round(zf, 3),
+            "grid_b64": base64.b64encode(g.tobytes()).decode("ascii"),
+            "room_id_grid_b64": base64.b64encode(rg.tobytes()).decode("ascii"),
+        }
+
+        for rm in fd["rooms"]:
+            c0, r0, c1, r1 = rm["bbox"]
+            x0, y0, x1, y1 = campus_cfg.bbox_to_world(c0, r0, c1, r1)
+            anchor = find_corridor_anchor_near_room(g, rm["bbox"], zf)
+            center = cell_center_three(0.5 * (c0 + c1) - 0.5, 0.5 * (r0 + r1) - 0.5, zf)
+            if fnum == 1:
+                open_room_ids.append(int(rm["id"]))
+            rooms_meta.append(
+                {
+                    "id": int(rm["id"]),
+                    "floor": fnum,
+                    "name": rm["name"],
+                    "category": rm["category"],
+                    "open": True,
+                    "bbox_grid": [int(c0), int(r0), int(c1), int(r1)],
+                    "bounds_three": {
+                        "minX": round(x0, 3),
+                        "maxX": round(x1, 3),
+                        "minZ": round(-y1, 3),
+                        "maxZ": round(-y0, 3),
+                    },
+                    "center": center,
+                    "door_anchor": anchor,
+                }
+            )
 
     room_by_name = {r["name"]: r for r in rooms_meta}
-    default_spawn = room_by_name["一年A班"]["door_anchor"]
 
-    landmarks = []
+    # Default spawn -> open flagstone spot in the center of the 1F Courtyard (中庭广场, clear of planters!)
+    planter_cells = [(46, 90, 50, 94), (58, 90, 62, 94), (70, 90, 74, 94), (98, 90, 102, 93)]
+    courtyard_cells = np.argwhere(grid1 == campus_cfg.CID_COURTYARD)
+    default_spawn = [96.0, 0.05, -49.5]
+    if len(courtyard_cells) > 0:
+        # Filter out cells inside or right next to planters
+        clean_cells = []
+        for r, c in courtyard_cells:
+            in_planter = any(
+                (c0 - 1) <= c <= c1 and (r0 - 1) <= r <= r1 for c0, r0, c1, r1 in planter_cells
+            )
+            if not in_planter:
+                clean_cells.append((int(r), int(c)))
+        if clean_cells:
+            med_r = float(np.median([pt[0] for pt in clean_cells]))
+            med_c = float(np.median([pt[1] for pt in clean_cells]))
+            clean_cells.sort(key=lambda pt: (pt[0] - med_r) ** 2 + (pt[1] - med_c) ** 2)
+            best_r, best_c = clean_cells[0]
+            default_spawn = cell_center_three(best_c, best_r, 0.05)
+
+    landmarks = [
+        {"id": "courtyard", "label": "室外 中庭广场", "floor": 1, "pos": default_spawn},
+    ]
+    pg_c0, pg_r0, pg_c1, pg_r1 = campus_cfg.STANDALONE_SPECS["playground"]["bbox"]
+    g1_c0, g1_r0, g1_c1, g1_r1 = campus_cfg.STANDALONE_SPECS["gym_1"]["bbox"]
+    landmarks.append(
+        {
+            "id": "playground",
+            "label": "室外 操场",
+            "floor": 1,
+            "pos": cell_center_three(0.5 * (pg_c0 + pg_c1), 0.5 * (pg_r0 + pg_r1), 0.05),
+        }
+    )
+    landmarks.append(
+        {
+            "id": "gym_1",
+            "label": "1F 第一体育馆",
+            "floor": 1,
+            "pos": cell_center_three(0.5 * (g1_c0 + g1_c1), 0.5 * (g1_r0 + g1_r1) + 2.0, campus_cfg.GROUND_PLINTH_H),
+        }
+    )
+
     for name, label in [
         ("一年A班", "1F 一年A班"),
         ("一年B班", "1F 一年B班"),
         ("影研社", "1F 影研社"),
         ("轻音部", "1F 轻音部"),
-        ("音乐教室", "1F 音乐教室"),
-        ("图书室_1F", "1F 图书室"),
+        ("阅览室", "1F 图书馆·阅览室"),
+        ("图书室_1F", "1F 图书馆·图书室"),
         ("保健室", "1F 保健室"),
+        ("讨论室", "2F 图书馆·讨论室"),
+        ("静音自习室", "2F 图书馆·静音自习室"),
+        ("放送室", "2F 放送室"),
+        ("和室", "2F 和室"),
+        ("学生会办公室", "2F 学生会"),
+        ("二年A班", "2F 二年A班"),
+        ("三年A班", "2F 三年A班"),
+        ("魔法研究社", "2F 魔法研究社"),
+        ("校长室", "3F 校长室"),
+        ("研讨空间_3F", "3F 研讨空间"),
     ]:
         if name in room_by_name:
-            landmarks.append({"id": name, "label": label, "pos": room_by_name[name]["door_anchor"]})
+            rm = room_by_name[name]
+            # Library zones are inside the independent 2-story Library building (never spawn outside LIB_SEP_WALL!)
+            if name == "阅览室":
+                pos = cell_center_three(109.5, 107.0, campus_cfg.floor_z(1))
+            elif name == "图书室_1F":
+                pos = cell_center_three(114.5, 106.5, campus_cfg.floor_z(1))
+            elif name == "讨论室":
+                pos = cell_center_three(111.5, 100.5, campus_cfg.floor_z(2))
+            elif name == "静音自习室":
+                pos = cell_center_three(111.5, 109.5, campus_cfg.floor_z(2))
+            else:
+                pos = rm["door_anchor"]
+            landmarks.append({"id": name, "label": label, "floor": rm["floor"], "pos": pos})
 
-    courtyard_cells = np.argwhere(grid == campus_cfg.CID_COURTYARD)
-    if len(courtyard_cells) > 0:
-        mr = int(np.median(courtyard_cells[:, 0]))
-        mc = int(np.median(courtyard_cells[:, 1]))
-        landmarks.append({"id": "courtyard", "label": "室外 中庭广场", "pos": cell_center_three(mc, mr, 0.05)})
-    pg_c0, pg_r0, pg_c1, pg_r1 = campus_cfg.STANDALONE_SPECS["playground"]["bbox"]
-    landmarks.append({"id": "playground", "label": "室外 操场", "pos": cell_center_three(0.5 * (pg_c0 + pg_c1), 0.5 * (pg_r0 + pg_r1), 0.05)})
+    # Add 3F Skybridge landmark
+    sb_cells = np.argwhere(layout["floors"][3]["grid"] == campus_cfg.CID_SKYBRIDGE)
+    if len(sb_cells) > 0:
+        sr = int(np.median(sb_cells[:, 0]))
+        sc = int(np.median(sb_cells[:, 1]))
+        landmarks.append(
+            {
+                "id": "skybridge_3f",
+                "label": "3F 空中连廊",
+                "floor": 3,
+                "pos": cell_center_three(sc, sr, campus_cfg.floor_z(3)),
+            }
+        )
+
+    pg_x0, pg_y0, pg_x1, pg_y1 = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["playground"]["bbox"])
+    g1_x0, g1_y0, g1_x1, g1_y1 = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["gym_1"]["bbox"])
+    g1_cx = 0.5 * (g1_x0 + g1_x1)
 
     meta = {
-        "version": "phase3-textured-doors-v1",
+        "version": "phase5-fine-tune-v1",
         "grid_w": campus_cfg.GRID_W,
         "grid_h": campus_cfg.GRID_H,
         "cell_m": campus_cfg.CELL_M,
+        "floor_height": campus_cfg.FLOOR_HEIGHT,
         "floor1_y": z1,
         "outdoor_y": 0.0,
+        "open_standalone_bounds": {
+            "playground": {
+                "minX": round(pg_x0, 3),
+                "maxX": round(pg_x1, 3),
+                "minZ": round(-pg_y1, 3),
+                "maxZ": round(-pg_y0, 3),
+                "groundY": 0.05,
+                "isIndoors": False,
+                "label": "室外 · 操场",
+            },
+            "gym_1": {
+                "minX": round(g1_x0, 3),
+                "maxX": round(g1_x1, 3),
+                "minZ": round(-g1_y1, 3),
+                "maxZ": round(-g1_y0, 3),
+                "groundY": round(campus_cfg.GROUND_PLINTH_H, 3),
+                "isIndoors": True,
+                "label": "1F · 第一体育馆",
+                "stage": {
+                    "minX": round(g1_x0 + 5.0, 3),
+                    "maxX": round(g1_x1 - 5.0, 3),
+                    "minZ": round(-(g1_y1 - 0.36), 3),
+                    "maxZ": round(-(g1_y1 - 7.0), 3),
+                    "stairMinX": round(g1_cx - 2.0, 3),
+                    "stairMaxX": round(g1_cx + 2.0, 3),
+                    "stairMaxZ": round(-(g1_y1 - 8.4), 3),
+                    "topY": round(campus_cfg.GROUND_PLINTH_H + 0.92, 3),
+                },
+            },
+        },
         "cell_types": {
             "empty": campus_cfg.CID_EMPTY,
             "orange_l": campus_cfg.CID_ORANGE_L,
@@ -912,62 +1319,40 @@ def export_campus_meta(
             "parking": campus_cfg.CID_PARKING,
             "road": campus_cfg.CID_ROAD,
             "courtyard": campus_cfg.CID_COURTYARD,
+            "atrium": campus_cfg.CID_ATRIUM,
+            "skybridge": campus_cfg.CID_SKYBRIDGE,
         },
         "default_spawn": default_spawn,
         "open_room_ids": open_room_ids,
-        "locked_room_ids": locked_room_ids,
+        "locked_room_ids": [],
+        "floors": floors_meta,
         "rooms": rooms_meta,
         "walls": walls_three,
         "doors": doors_meta,
+        "stairs": stairs_meta,
         "furniture_colliders": furniture_colliders,
         "chairs": chairs,
+        "lamps": lamps,
         "landmarks": landmarks,
-        "grid_b64": base64.b64encode(grid.tobytes()).decode("ascii"),
-        "room_id_grid_b64": base64.b64encode(room_id_grid.tobytes()).decode("ascii"),
+        "grid_b64": base64.b64encode(grid1.tobytes()).decode("ascii"),
+        "room_id_grid_b64": base64.b64encode(room_id_grid1.tobytes()).decode("ascii"),
     }
 
     out_meta = CLIENT_ASSETS_DIR / "campus_meta.json"
     out_meta.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
     openable_doors = sum(1 for d in doors_meta if d["openable"])
-    print(f"[Export] Wrote {out_meta} (walls={len(walls_three)}, doors={len(doors_meta)}, openable={openable_doors})")
+    print(
+        f"[Export] Wrote {out_meta} (floors=3, rooms={len(rooms_meta)}, walls={len(walls_three)}, doors={len(doors_meta)}, openable={openable_doors}, stairs={len(stairs_meta)}, lamps={len(lamps)}, spawn={default_spawn})"
+    )
     return out_meta
-
-
-def export_character_catalog() -> Path:
-    glb_dir = WORKSPACE / "ysm_characters" / "output" / "glb"
-    catalog = []
-    for spec in CHARACTER_SPECS:
-        glb_name = f"{spec.char_id}.glb"
-        if not (glb_dir / glb_name).exists():
-            continue
-        catalog.append(
-            {
-                "charId": spec.char_id,
-                "name": spec.name_cn,
-                "alias": spec.alias,
-                "group": spec.group,
-                "heightCm": spec.height_cm,
-                "defaultExpr": spec.default_expr,
-                "hasIllustration": spec.has_illustration,
-                "notes": spec.notes,
-                "glbUrl": f"/assets/ysm_characters/{glb_name}?v=ysm2",
-            }
-        )
-
-    SHARED_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = SHARED_DIR / "characters.json"
-    out_path.write_text(json.dumps(catalog, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"[Export] Wrote {out_path} ({len(catalog)} YSM characters)")
-    return out_path
 
 
 def main() -> None:
     layout = parse_all_floorplans(save_json=False)
-    walls_three, doors_meta, extra = extract_1f_walls_and_doors(layout)
-    _, furniture_colliders, chairs = export_campus_glb(extra["carve_boxes"], layout)
-    export_campus_meta(layout, walls_three, doors_meta, furniture_colliders, chairs)
-    export_character_catalog()
-    print("[Export] Campus shading + wall/door/furniture collision export complete!")
+    walls_three, doors_meta, stairs_meta, extra = extract_all_floors_walls_doors_stairs(layout)
+    _, furniture_colliders, chairs, lamps = export_campus_glb(extra["carve_boxes_by_floor"], layout)
+    export_campus_meta(layout, walls_three, doors_meta, stairs_meta, furniture_colliders, chairs, lamps)
+    print("[Export] Multi-floor 1F-3F campus + Tohoku surroundings export complete!")
 
 
 if __name__ == "__main__":

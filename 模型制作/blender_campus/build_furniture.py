@@ -277,13 +277,36 @@ def build_furniture(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> int
                         total_placed += 1
                         idx += 1
 
-            elif cat in ("meeting", "study"):
-                n_tables = max(1, int((w - 1.5) // 4.5))
-                step_x = (w - 1.5) / n_tables
-                for i in range(n_tables):
-                    tx = x0 + 0.75 + (i + 0.5) * step_x
-                    _place_instance(f"{rname}_Table_{i+1}", assets["conference_table"], fcol, (tx, cy, zf), 0.0)
-                    total_placed += 1
+            elif cat == "study":
+                # Reading / Quiet Study zones (阅览室, 静音自习室, 研讨空间): neat sittable wooden desks & chairs!
+                idx = 1
+                for gx in np.arange(x0 + 1.5, x1 - 1.2, 2.0):
+                    for gy in np.arange(y0 + 1.3, y1 - 1.2, 1.85):
+                        # Keep Library 1F entrance foyer & stair landing zone completely clear!
+                        if rname == "阅览室" and gx < 166.2 and gy < 39.2:
+                            continue
+                        _place_instance(f"{rname}_StudyDesk_{idx}", assets["student_desk"], fcol, (float(gx), float(gy), zf), 0.0)
+                        total_placed += 1
+                        idx += 1
+
+            elif cat == "meeting":
+                if rname == "讨论室":
+                    # Library 2F Discussion zone: reading/discussion tables + chairs, clear of stair top landing!
+                    idx = 1
+                    for gx in np.arange(x0 + 1.8, x1 - 1.4, 2.4):
+                        for gy in np.arange(y0 + 1.6, y1 - 1.6, 2.5):
+                            if gx < 166.2 and gy < 40.0:
+                                continue
+                            _place_instance(f"{rname}_DiscussDesk_{idx}", assets["office_desk"], fcol, (float(gx), float(gy), zf), 0.0)
+                            total_placed += 1
+                            idx += 1
+                else:
+                    n_tables = max(1, int((w - 1.5) // 4.5))
+                    step_x = (w - 1.5) / n_tables
+                    for i in range(n_tables):
+                        tx = x0 + 0.75 + (i + 0.5) * step_x
+                        _place_instance(f"{rname}_Table_{i+1}", assets["conference_table"], fcol, (tx, cy, zf), 0.0)
+                        total_placed += 1
 
             elif cat == "reception":
                 _place_instance(f"{rname}_Sofa_1", assets["sofa_set"], fcol, (cx - 0.8, cy, zf), 0.0)
@@ -304,8 +327,12 @@ def build_furniture(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> int
 
             elif cat == "wc":
                 idx = 1
+                # West WCs have their corridor door on the East wall (x1); place stalls on the opposite West wall (x0) facing East!
+                is_west_wc = "西" in rname
+                stall_x = (x0 + 0.9) if is_west_wc else (x1 - 0.9)
+                stall_rot = math.pi if is_west_wc else 0.0
                 for gy in np.arange(y0 + 1.1, y1 - 1.0, 1.35):
-                    _place_instance(f"{rname}_Stall_{idx}", assets["wc_stall"], fcol, (x1 - 0.9, float(gy), zf), 0.0)
+                    _place_instance(f"{rname}_Stall_{idx}", assets["wc_stall"], fcol, (stall_x, float(gy), zf), stall_rot)
                     total_placed += 1
                     idx += 1
 

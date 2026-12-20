@@ -65,6 +65,8 @@ def _build_floor_state_grids(layout: dict) -> dict[int, dict]:
             if st["kind"] == "interior_stair":
                 int_stair_mask[r0:r1, c0:c1] = True
                 int_stairs.append(st)
+            elif st["kind"] == "stair_landing_top":
+                int_stair_mask[r0:r1, c0:c1] = True
             elif st["kind"] in ("exterior_step", "balcony_step"):
                 ext_stairs.append(st)
 
@@ -215,6 +217,9 @@ def _build_single_floor(
             c0, r0, c1, r1 = bst["bbox"]
             if c1 - c0 > r1 - r0:
                 stair_cut_mask[r0:r1, c0 + 1 : c1 - 1] = True
+            elif c0 >= 108 and bst.get("direction") == "N":
+                # Library 1F->2F stair: keep top landing at r0 solid, cut r0+1..r1 for smooth ascent
+                stair_cut_mask[r0 + 1 : r1, c0:c1] = True
             else:
                 stair_cut_mask[r0 + 1 : r1 - 1, c0:c1] = True
 
@@ -256,10 +261,27 @@ def _build_single_floor(
             ext_step_mask[max(0, r0 - 1) : min(config.GRID_H, r1 + 1), max(0, c0 - 1) : min(config.GRID_W, c1 + 1)] = True
 
     h_edges, v_edges = [], []
+    lib_rids = {
+        rid for rid, rm in st["room_map"].items() if rm["name"] in room_registry.LIBRARY_ROOM_NAMES
+    }
+    seminar_rids = {
+        rid for rid, rm in st["room_map"].items() if "研讨空间" in rm["name"]
+    }
 
-    def classify_pair(t1, t2, r_adj, c_adj):
+    def is_lib_cell(r: int, c: int) -> bool:
+        return c >= 108 and 96 <= r < 114 and (st["room_id"][r, c] in lib_rids or st["int_stair_mask"][r, c])
+
+    def classify_pair(t1, t2, r1, c1, r2, c2):
         k1, id1 = t1
         k2, id2 = t2
+
+        # 1. Independent Library Building separator wall along col=108 (separating Teaching Building c<108 from Library c>=108)
+        if fnum in (1, 2) and c1 != c2 and min(c1, c2) == 107 and max(c1, c2) == 108 and 96 <= r1 < 114:
+            # On 1F ONLY, the end of the corridor outside 保健室 (r=106..108) is the Library main entrance!
+            if fnum == 1 and 106 <= r1 < 108:
+                return ("LIB_ENTRANCE", 0, 0)
+            return ("LIB_SEP_WALL", 0, 0)
+
         if t1 == t2:
             return None
         pair = {k1, k2}
@@ -278,30 +300,61 @@ def _build_single_floor(
             if inner_k == "ROOM":
                 return ("EXT_ROOM", inner_id, 0)
             if inner_k == "CORRIDOR":
-                if fnum == 1 and ext_step_mask[r_adj, c_adj]:
+                if fnum == 1 and ext_step_mask[r1 if k1 != "OUTSIDE" else r2, c1 if k1 != "OUTSIDE" else c2]:
                     return ("EXT_ENTRANCE", 0, 0)
                 return ("EXT_CORRIDOR", 0, 0)
             if inner_k == "STAIR":
                 return ("EXT_STAIR", 0, 0)
             return None
         if pair == {"ROOM", "CORRIDOR"}:
-            return ("ROOM_CORR", id1 if k1 == "ROOM" else id2, 0)
+            rid = id1 if k1 == "ROOM" else id2
+            if rid in seminar_rids:
+                return ("SEMINAR_LOW_WALL", rid, 0)
+            return ("ROOM_CORR", rid, 0)
         if k1 == "ROOM" and k2 == "ROOM" and id1 != id2:
+            # Open-plan Library: NO interior partition walls between Library functional zones!
+            if id1 in lib_rids and id2 in lib_rids:
+                return None
             a, b = (id1, id2) if id1 < id2 else (id2, id1)
             return ("ROOM_ROOM", a, b)
         if pair == {"ROOM", "STAIR"}:
-            return ("ROOM_STAIR", id1 if k1 == "ROOM" else id2, 0)
+            rid = id1 if k1 == "ROOM" else id2
+            # Open 2F/3F Seminar Space bordering 大厅西楼梯: use safety balustrade instead of full solid wall
+            if rid in seminar_rids:
+                return ("ATRIUM_RAIL", 0, 0)
+            # Inside Library (c >= 108): keep stair open on 1F; on 2F guard stairwell east & south edges with balustrade
+            if rid in lib_rids and (is_lib_cell(r1, c1) or is_lib_cell(r2, c2)):
+                if fnum == 1:
+                    return None
+                # On 2F, keep North landing (r=100) open so player walks off stair into 讨论室; rail East (c=110, r>=101) & South (r=106)
+                sr = r1 if k1 == "STAIR" else r2
+                rr = r1 if k1 == "ROOM" else r2
+                if rr < sr:
+                    return None
+                if sr == 100 and rr == 100:
+                    return None
+                return ("ATRIUM_RAIL", 0, 0)
+            return ("ROOM_STAIR", rid, 0)
+        if pair == {"STAIR", "CORRIDOR"} and fnum in (2, 3):
+            # Guard every open stairwell drop-off pit (stair_cut_mask) facing a corridor with a protective balustrade!
+            sr, sc = (r1, c1) if k1 == "STAIR" else (r2, c2)
+            if stair_cut_mask[sr, sc]:
+                return ("ATRIUM_RAIL", 0, 0)
         return None
 
     for r in range(config.GRID_H + 1):
         for c in range(config.GRID_W):
-            res = classify_pair(_cell_tag(st, r - 1, c), _cell_tag(st, r, c), min(max(r - 1, 0), config.GRID_H - 1), c)
+            r1 = min(max(r - 1, 0), config.GRID_H - 1)
+            r2 = min(max(r, 0), config.GRID_H - 1)
+            res = classify_pair(_cell_tag(st, r - 1, c), _cell_tag(st, r, c), r1, c, r2, c)
             if res:
                 h_edges.append((r, c, res[0], res[1], res[2]))
 
     for c in range(config.GRID_W + 1):
         for r in range(config.GRID_H):
-            res = classify_pair(_cell_tag(st, r, c - 1), _cell_tag(st, r, c), r, min(max(c - 1, 0), config.GRID_W - 1))
+            c1 = min(max(c - 1, 0), config.GRID_W - 1)
+            c2 = min(max(c, 0), config.GRID_W - 1)
+            res = classify_pair(_cell_tag(st, r, c - 1), _cell_tag(st, r, c), r, c1, r, c2)
             if res:
                 v_edges.append((c, r, res[0], res[1], res[2]))
 
@@ -356,6 +409,23 @@ def _build_single_floor(
             mesh_utils.add_balustrade(bm_openings, axis, coord, u0, u1, z_floor, config.RAILING_HEIGHT, M["frame_dark_alu"], M["ext_wall_accent"])
             return
 
+        if kind == "SEMINAR_LOW_WALL":
+            # Open 2F/3F Seminar Space: low 0.95m wood-capped dwarf wall delineating the boundary with wide open walk-through gap (no door!)
+            span = u1 - u0
+            gap = min(3.4, span * 0.40) if span >= 5.0 else min(2.2, span * 0.45)
+            mid = 0.5 * (u0 + u1)
+            lw_h = 0.95
+            lw_t = config.INT_WALL_THICK
+            for seg_a, seg_b in ((u0, mid - gap * 0.5), (mid + gap * 0.5, u1)):
+                if seg_b - seg_a < 0.25:
+                    continue
+                mesh_utils._wall_box(bm_openings, axis, coord, seg_a, seg_b, z_floor, z_floor + lw_h - 0.06, lw_t, M["wood_wainscot"])
+                mesh_utils._wall_box(bm_openings, axis, coord, seg_a - 0.02, seg_b + 0.02, z_floor + lw_h - 0.06, z_floor + lw_h, lw_t + 0.08, M["frame_dark_alu"])
+                # End-cap newel post at the open entrance side
+                post_u = seg_b if seg_a == u0 else seg_a
+                mesh_utils._wall_box(bm_openings, axis, coord, post_u - 0.09, post_u + 0.09, z_floor, z_floor + lw_h + 0.05, lw_t + 0.10, M["frame_dark_alu"])
+            return
+
         if kind == "SKYBRIDGE_SIDE":
             # Authentic Taisho covered wooden gallery bridge (渡り廊下)
             ops = []
@@ -386,14 +456,35 @@ def _build_single_floor(
             mesh_utils._wall_box(bm_struct, axis, coord, u0 - 0.04, u1 + 0.04, z_floor + config.FLOOR_HEIGHT - 0.20, z_floor + config.FLOOR_HEIGHT + 0.02, config.EXT_WALL_THICK + 0.10, M["ext_wall_accent"])
             return
 
+        if kind == "LIB_SEP_WALL":
+            mesh_utils.add_wall_with_openings(
+                bm_struct, axis, coord, u0, u1, z_floor, z_floor + config.FLOOR_HEIGHT, config.EXT_WALL_THICK, [],
+                M["int_wall_white"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
+                mat_wainscot=M["wood_wainscot"], wainscot_h=1.15,
+            )
+            return
+
+        if kind == "LIB_ENTRANCE":
+            mid = 0.5 * (u0 + u1)
+            dw = min(1.80, (u1 - u0) - 0.30)
+            ops = [{"u0": mid - dw * 0.5, "u1": mid + dw * 0.5, "z0": z_floor, "z1": z_floor + 2.30, "kind": "door_double"}]
+            door_count += 1
+            mesh_utils.add_wall_with_openings(
+                bm_openings, axis, coord, u0, u1, z_floor, z_ceil, config.EXT_WALL_THICK, ops,
+                M["int_wall_white"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
+                mat_wainscot=M["wood_wainscot"], wainscot_h=1.15,
+            )
+            return
+
         if kind == "GYM1_DOOR":
             mid = 0.5 * (u0 + u1)
             ops = []
-            if u1 - u0 >= 2.2:
+            # Only 1F connects directly into the double-height 1F Gymnasium floor
+            if fnum == 1 and u1 - u0 >= 2.2:
                 ops.append({"u0": mid - 1.0, "u1": mid + 1.0, "z0": z_floor, "z1": z_floor + 2.30, "kind": "door_double"})
                 door_count += 1
             mesh_utils.add_wall_with_openings(
-                bm_openings, axis, coord, u0, u1, z_floor, z_ceil, config.EXT_WALL_THICK, ops,
+                bm_openings if ops else bm_struct, axis, coord, u0, u1, z_floor, z_ceil, config.EXT_WALL_THICK, ops,
                 M["int_wall_white"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
                 mat_wainscot=M["wood_wainscot"], wainscot_h=1.15,
             )

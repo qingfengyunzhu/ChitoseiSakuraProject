@@ -1,4 +1,5 @@
 import type {
+  AdminUserRecord,
   CharacterCatalogItem,
   ClientResourcesInfo,
   ContactSummary,
@@ -118,6 +119,13 @@ export async function fetchMe(): Promise<{
   return apiRequest("/api/me");
 }
 
+export async function verifyCurrentPassword(password: string): Promise<void> {
+  await apiRequest("/api/auth/verify-password", {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+}
+
 export async function changePassword(oldPassword: string, newPassword: string): Promise<void> {
   await apiRequest("/api/auth/change-password", {
     method: "POST",
@@ -169,4 +177,67 @@ export async function sendDirectMessage(
 
 export async function fetchClientResources(): Promise<ClientResourcesInfo> {
   return apiRequest("/api/resources");
+}
+
+// ==================== Admin Console APIs (role === 'admin') ====================
+export async function fetchAdminUsers(): Promise<{
+  users: AdminUserRecord[];
+  characters: CharacterCatalogItem[];
+}> {
+  return apiRequest("/api/admin/users");
+}
+
+export async function createAdminUser(payload: {
+  qq: string;
+  nickname: string;
+  password: string;
+  role: "admin" | "member";
+  boundCharId?: string | null;
+}): Promise<{ ok: boolean; qq: string }> {
+  return apiRequest("/api/admin/users", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function updateAdminUser(
+  qq: string,
+  payload: {
+    nickname?: string;
+    role?: "admin" | "member";
+    boundCharId?: string | null;
+    characterOverride?: {
+      name?: string;
+      alias?: string;
+      className?: string;
+      club?: string;
+      heightCm?: number;
+      birthday?: string;
+      hairColor?: string;
+      eyeColor?: string;
+      traits?: string[];
+      bio?: string;
+    };
+  },
+): Promise<{ ok: boolean; qq: string }> {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(qq)}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function resetAdminUserPassword(
+  qq: string,
+  newPassword: string,
+): Promise<{ ok: boolean; qq: string }> {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(qq)}/password`, {
+    method: "POST",
+    body: JSON.stringify({ newPassword }),
+  });
+}
+
+export async function deleteAdminUser(qq: string): Promise<{ ok: boolean; qq: string }> {
+  return apiRequest(`/api/admin/users/${encodeURIComponent(qq)}`, {
+    method: "DELETE",
+  });
 }

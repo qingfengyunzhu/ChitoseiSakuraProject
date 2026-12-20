@@ -191,7 +191,7 @@
           "id": 8,
           "floor": 1,
           "name": "阅览室",
-          "category": "library",
+          "category": "study",
           "bbox": [
             108,
             96,
@@ -1253,7 +1253,7 @@
         {
           "floor": 2,
           "name": "图书室连廊楼梯",
-          "kind": "interior_stair",
+          "kind": "stair_landing_top",
           "bbox": [
             108,
             100,

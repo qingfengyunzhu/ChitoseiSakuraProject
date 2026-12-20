@@ -12,7 +12,10 @@ import {
   getUserByToken,
   hashPassword,
   loadCharacterCatalog,
+  loadCharacterOverrideMap,
+  mergeCharacterWithOverride,
   openDatabase,
+  saveCharacterOverride,
   seedWhitelistIfNeeded,
   verifyPassword,
 } from "./db.mjs";
@@ -367,6 +370,20 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    if (pathname === "/api/auth/verify-password" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const password = String(body.password || "");
+      const row = db
+        .prepare("SELECT password_hash FROM users WHERE qq = ?")
+        .get(user.qq);
+      if (!row || !verifyPassword(password, row.password_hash)) {
+        sendJson(res, 400, { error: "当前密码不正确" });
+        return;
+      }
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
     if (pathname === "/api/auth/change-password" && req.method === "POST") {
       const body = await readJsonBody(req);
       const oldPassword = String(body.oldPassword || "");
@@ -390,7 +407,8 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/me" && req.method === "GET") {
-      const character = user.boundCharId ? characterById.get(user.boundCharId) || null : null;
+      const baseChar = user.boundCharId ? characterById.get(user.boundCharId) || null : null;
+      const character = mergeCharacterWithOverride(db, baseChar);
       sendJson(res, 200, {
         user,
         character,
@@ -420,8 +438,10 @@ const server = http.createServer(async (req, res) => {
         LIMIT 1
       `);
 
+      const overrideMap = loadCharacterOverrideMap(db);
       const contacts = rows.map((r) => {
-        const ch = r.bound_char_id ? characterById.get(r.bound_char_id) || null : null;
+        const baseCh = r.bound_char_id ? characterById.get(r.bound_char_id) || null : null;
+        const ch = baseCh ? { ...baseCh, ...(overrideMap.get(baseCh.charId) || {}) } : null;
         const last = r.qq === user.qq ? null : lastMsgStmt.get(user.qq, r.qq, r.qq, user.qq);
         return {
           qq: r.qq,
@@ -462,9 +482,10 @@ const server = http.createServer(async (req, res) => {
         sendJson(res, 404, { error: "用户不存在" });
         return;
       }
-      const ch = targetRow.bound_char_id
+      const baseCh = targetRow.bound_char_id
         ? characterById.get(targetRow.bound_char_id) || null
         : null;
+      const ch = mergeCharacterWithOverride(db, baseCh);
       sendJson(res, 200, {
         profile: {
           qq: targetRow.qq,
@@ -631,8 +652,10 @@ const server = http.createServer(async (req, res) => {
         ]),
       );
 
+      const overrideMap = loadCharacterOverrideMap(db);
       const list = characterCatalog.map((c) => ({
         ...c,
+        ...(overrideMap.get(c.charId) || {}),
         claimedBy: claimMap.get(c.charId) || null,
       }));
       sendJson(res, 200, {
@@ -742,6 +765,246 @@ const server = http.createServer(async (req, res) => {
       return;
     }
 
+    // ==================== Admin Console APIs (role === 'admin' ONLY) ====================
+    if (pathname === "/api/admin/users" && req.method === "GET") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可访问控制台" });
+        return;
+      }
+      const overrideMap = loadCharacterOverrideMap(db);
+      const rows = db
+        .prepare(
+          "SELECT qq, nickname, role, bound_char_id, must_change_password, created_at, last_login_at FROM users ORDER BY role = 'admin' DESC, created_at ASC",
+        )
+        .all();
+      const users = rows.map((r) => {
+        const baseCh = r.bound_char_id ? characterById.get(r.bound_char_id) || null : null;
+        const ch = baseCh ? { ...baseCh, ...(overrideMap.get(baseCh.charId) || {}) } : null;
+        return {
+          qq: r.qq,
+          nickname: r.nickname,
+          role: r.role,
+          boundCharId: r.bound_char_id || null,
+          mustChangePassword: Boolean(r.must_change_password),
+          createdAt: r.created_at,
+          lastLoginAt: r.last_login_at || null,
+          online: onlineClients.has(r.qq),
+          isMe: r.qq === user.qq,
+          character: ch,
+        };
+      });
+      const characters = characterCatalog.map((c) => ({
+        ...c,
+        ...(overrideMap.get(c.charId) || {}),
+      }));
+      sendJson(res, 200, { users, characters });
+      return;
+    }
+
+    if (pathname === "/api/admin/users" && req.method === "POST") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可新增账户" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const qq = String(body.qq || "").trim();
+      const nickname = String(body.nickname || "").trim();
+      const password = String(body.password || "");
+      const role = body.role === "admin" ? "admin" : "member";
+      const boundCharId = body.boundCharId ? String(body.boundCharId).trim() : null;
+
+      if (!qq || qq.length > 32) {
+        sendJson(res, 400, { error: "请输入有效的账号 / QQ 号" });
+        return;
+      }
+      if (!nickname || nickname.length > 24) {
+        sendJson(res, 400, { error: "昵称长度需为 1–24 个字符" });
+        return;
+      }
+      if (password.length < 6 || password.length > 64) {
+        sendJson(res, 400, { error: "密码长度需在 6–64 位之间" });
+        return;
+      }
+      const exists = db.prepare("SELECT qq FROM users WHERE qq = ?").get(qq);
+      if (exists) {
+        sendJson(res, 409, { error: `账号 ${qq} 已存在` });
+        return;
+      }
+      if (boundCharId) {
+        if (!characterById.has(boundCharId)) {
+          sendJson(res, 400, { error: "无效的角色 ID" });
+          return;
+        }
+        const holder = db
+          .prepare("SELECT qq, nickname FROM users WHERE bound_char_id = ?")
+          .get(boundCharId);
+        if (holder) {
+          sendJson(res, 409, { error: `该角色已分配给 ${holder.nickname} (${holder.qq})` });
+          return;
+        }
+      }
+
+      db.prepare(
+        `
+        INSERT INTO users (qq, nickname, password_hash, role, bound_char_id, must_change_password, created_at)
+        VALUES (?, ?, ?, ?, ?, 0, ?)
+      `,
+      ).run(qq, nickname, hashPassword(password), role, boundCharId, Date.now());
+
+      sendJson(res, 201, { ok: true, qq });
+      return;
+    }
+
+    const adminUserPwMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)\/password$/);
+    if (adminUserPwMatch && req.method === "POST") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可修改他人密码" });
+        return;
+      }
+      const targetQq = decodeURIComponent(adminUserPwMatch[1]);
+      const target = db.prepare("SELECT qq FROM users WHERE qq = ?").get(targetQq);
+      if (!target) {
+        sendJson(res, 404, { error: "目标账号不存在" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const newPassword = String(body.newPassword || "");
+      if (newPassword.length < 6 || newPassword.length > 64) {
+        sendJson(res, 400, { error: "新密码长度需在 6–64 位之间" });
+        return;
+      }
+      db.prepare(
+        "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE qq = ?",
+      ).run(hashPassword(newPassword), targetQq);
+      sendJson(res, 200, { ok: true, qq: targetQq });
+      return;
+    }
+
+    const adminUserMatch = pathname.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (adminUserMatch && req.method === "PUT") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可修改用户档案" });
+        return;
+      }
+      const targetQq = decodeURIComponent(adminUserMatch[1]);
+      const existing = db
+        .prepare("SELECT qq, nickname, role, bound_char_id FROM users WHERE qq = ?")
+        .get(targetQq);
+      if (!existing) {
+        sendJson(res, 404, { error: "目标账号不存在" });
+        return;
+      }
+
+      const body = await readJsonBody(req, 128 * 1024);
+      const nextNickname =
+        body.nickname !== undefined ? String(body.nickname).trim() : existing.nickname;
+      if (!nextNickname || nextNickname.length > 24) {
+        sendJson(res, 400, { error: "昵称长度需为 1–24 个字符" });
+        return;
+      }
+      const nextRole =
+        body.role !== undefined
+          ? body.role === "admin"
+            ? "admin"
+            : "member"
+          : existing.role;
+      if (targetQq === user.qq && nextRole !== "admin") {
+        sendJson(res, 400, { error: "不能取消当前登录管理员自身的管理员权限" });
+        return;
+      }
+
+      let nextCharId = existing.bound_char_id || null;
+      if (body.boundCharId !== undefined) {
+        const rawCid = String(body.boundCharId || "").trim();
+        if (!rawCid) {
+          nextCharId = null;
+        } else {
+          if (!characterById.has(rawCid)) {
+            sendJson(res, 400, { error: "无效的角色 ID" });
+            return;
+          }
+          // Release character from previous holder if reassigning
+          db.prepare("UPDATE users SET bound_char_id = NULL WHERE bound_char_id = ? AND qq != ?").run(
+            rawCid,
+            targetQq,
+          );
+          nextCharId = rawCid;
+        }
+      }
+
+      db.prepare(
+        "UPDATE users SET nickname = ?, role = ?, bound_char_id = ? WHERE qq = ?",
+      ).run(nextNickname, nextRole, nextCharId, targetQq);
+
+      // Persist character dossier field overrides if provided
+      if (nextCharId && body.characterOverride && typeof body.characterOverride === "object") {
+        const ov = body.characterOverride;
+        const patch = {};
+        if (typeof ov.name === "string" && ov.name.trim()) patch.name = ov.name.trim().slice(0, 32);
+        if (typeof ov.alias === "string") patch.alias = ov.alias.trim().slice(0, 48);
+        if (typeof ov.className === "string") patch.className = ov.className.trim().slice(0, 32);
+        if (typeof ov.club === "string") patch.club = ov.club.trim().slice(0, 48);
+        if (ov.heightCm !== undefined && Number.isFinite(Number(ov.heightCm))) {
+          patch.heightCm = Math.max(100, Math.min(220, Math.round(Number(ov.heightCm))));
+        }
+        if (typeof ov.birthday === "string") patch.birthday = ov.birthday.trim().slice(0, 32);
+        if (typeof ov.hairColor === "string") patch.hairColor = ov.hairColor.trim().slice(0, 32);
+        if (typeof ov.eyeColor === "string") patch.eyeColor = ov.eyeColor.trim().slice(0, 32);
+        if (Array.isArray(ov.traits)) {
+          patch.traits = ov.traits
+            .map((t) => String(t || "").trim())
+            .filter(Boolean)
+            .slice(0, 12);
+        }
+        if (typeof ov.bio === "string") patch.bio = ov.bio.trim().slice(0, 2000);
+        if (Object.keys(patch).length > 0) {
+          saveCharacterOverride(db, nextCharId, patch);
+        }
+      }
+
+      const live = onlineClients.get(targetQq);
+      if (live) {
+        live.player.nickname = nextNickname;
+        broadcast({ type: "player_profile", qq: targetQq, nickname: nextNickname });
+      }
+
+      sendJson(res, 200, { ok: true, qq: targetQq });
+      return;
+    }
+
+    if (adminUserMatch && req.method === "DELETE") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可删除账户" });
+        return;
+      }
+      const targetQq = decodeURIComponent(adminUserMatch[1]);
+      if (targetQq === user.qq) {
+        sendJson(res, 400, { error: "不能删除当前正在登录的管理员账号" });
+        return;
+      }
+      const existing = db.prepare("SELECT qq FROM users WHERE qq = ?").get(targetQq);
+      if (!existing) {
+        sendJson(res, 404, { error: "目标账号不存在" });
+        return;
+      }
+
+      const live = onlineClients.get(targetQq);
+      if (live) {
+        try {
+          live.ws.send(JSON.stringify({ type: "kicked", reason: "账号已被管理员移除" }));
+          live.ws.close(4003, "Account deleted");
+        } catch {
+          // ignore
+        }
+        onlineClients.delete(targetQq);
+        broadcast({ type: "player_leave", qq: targetQq });
+      }
+
+      db.prepare("DELETE FROM users WHERE qq = ?").run(targetQq);
+      sendJson(res, 200, { ok: true, qq: targetQq });
+      return;
+    }
+
     // Phase 2: BBS & Private Image Host routes (all behind login wall)
     const handledBbs = await handleBbsAndUploadRoutes({
       req,
@@ -825,8 +1088,8 @@ wss.on("connection", (ws, user) => {
     charName: charSpec?.name || user.boundCharId,
     glbUrl:
       charSpec?.glbUrl || `/assets/ysm_characters/${user.boundCharId}.glb?v=ysm2`,
-    pos: [132.0, 0.3, -24.0],
-    rotY: 0,
+    pos: [114.75, 0.05, -51.75],
+    rotY: 3.1416,
     action: "Act_Idle",
     expr: charSpec?.defaultExpr || "Neutral",
     bubble: null,

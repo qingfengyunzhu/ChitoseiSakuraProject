@@ -16,6 +16,11 @@ import type {
 import { CharacterAvatar } from "./avatar";
 import { CampusNavigation } from "./collision";
 import { CampusInteractables, type CampusInteractSpot } from "./interactables";
+import {
+  TohokuAtmosphereController,
+  computeTohokuSunState,
+  fetchTohokuLiveWeather,
+} from "./skyAndLighting";
 
 export type PhotoModeType = "off" | "rear" | "selfie" | "tripod";
 
@@ -60,11 +65,15 @@ export class CampusWorld {
   private sunLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
   private ambientLight!: THREE.AmbientLight;
-  private nightLightsGroup = new THREE.Group();
+  private atmosphere!: TohokuAtmosphereController;
 
   private rainLines: THREE.LineSegments | null = null;
-  private rainEnabled = false;
+  private snowPoints: THREE.Points | null = null;
+  private currentWeather: WeatherType = "clear";
+  private cloudCover = 0.28;
   private readonly rainCount = 900;
+  private readonly snowCount = 750;
+  private weatherRefreshTimer: number | null = null;
 
   private nav: CampusNavigation | null = null;
   private interactables: CampusInteractables | null = null;
@@ -81,8 +90,10 @@ export class CampusWorld {
   private lastMouseX = 0;
   private lastMouseY = 0;
 
-  private localPos = new THREE.Vector3(132, 0.3, -24);
-  private localRotY = 0;
+  private localPos = new THREE.Vector3(114.75, 0.05, -51.75);
+  private localRotY = Math.PI;
+  private currentFloor = 1;
+  private isIndoors = false;
   private verticalVel = 0;
   private isGrounded = true;
   private currentAction: ActionName = "Act_Idle";
@@ -90,6 +101,7 @@ export class CampusWorld {
   private currentExpr: ExpressionName = "Neutral";
   private seatedChairId: string | null = null;
   private seatedStandPos: THREE.Vector3 | null = null;
+  private seatedY: number | null = null;
   private isPointerLocked = false;
 
   private lastZone = "";
@@ -159,7 +171,7 @@ export class CampusWorld {
       64,
       window.innerWidth / window.innerHeight,
       0.1,
-      500,
+      1400,
     );
 
     const draco = new DRACOLoader();
@@ -168,8 +180,10 @@ export class CampusWorld {
     this.gltfLoader.setDRACOLoader(draco);
 
     this.setupLights();
+    this.atmosphere = new TohokuAtmosphereController(this.scene);
     this.setupRainSystem();
-    this.setTimePreset("afternoon");
+    this.setupSnowSystem();
+    this.startLiveWeatherSync();
     this.bindInputEvents();
     this.animate();
   }
@@ -186,34 +200,58 @@ export class CampusWorld {
     this.sunLight.castShadow = true;
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 420;
-    const d = 140;
+    this.sunLight.shadow.camera.far = 480;
+    const d = 165;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
     this.sunLight.shadow.bias = -0.0005;
     this.scene.add(this.sunLight);
-
-    this.nightLightsGroup.visible = false;
-    this.scene.add(this.nightLightsGroup);
+    this.scene.add(this.sunLight.target);
   }
 
-  private populateNightLights(meta: CampusMeta): void {
-    this.nightLightsGroup.clear();
-    for (const rm of meta.rooms) {
-      if (!rm.open) continue;
-      const light = new THREE.PointLight(0xffd79e, 5.2, 16, 1.5);
-      light.position.set(rm.center[0], meta.floor1_y + 2.85, rm.center[2]);
-      this.nightLightsGroup.add(light);
+  private setupSnowSystem(): void {
+    const positions = new Float32Array(this.snowCount * 3);
+    for (let i = 0; i < this.snowCount; i++) {
+      positions[i * 3] = (Math.random() - 0.5) * 48;
+      positions[i * 3 + 1] = Math.random() * 20;
+      positions[i * 3 + 2] = (Math.random() - 0.5) * 48;
     }
-    const corridorLamp = new THREE.PointLight(0xffe7c2, 4.2, 24, 1.4);
-    corridorLamp.position.set(
-      meta.default_spawn[0],
-      meta.floor1_y + 2.9,
-      meta.default_spawn[2],
-    );
-    this.nightLightsGroup.add(corridorLamp);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.PointsMaterial({
+      color: 0xf4f8ff,
+      size: 0.14,
+      transparent: true,
+      opacity: 0.78,
+      depthWrite: false,
+    });
+    this.snowPoints = new THREE.Points(geo, mat);
+    this.snowPoints.visible = false;
+    this.snowPoints.frustumCulled = false;
+    this.scene.add(this.snowPoints);
+  }
+
+  private startLiveWeatherSync(): void {
+    const refresh = async () => {
+      const live = await fetchTohokuLiveWeather();
+      if (this.disposed) return;
+      this.currentWeather = live.weather;
+      this.cloudCover = live.cloudCover;
+      this.syncPrecipitationVisibility();
+    };
+    refresh();
+    this.weatherRefreshTimer = window.setInterval(refresh, 15 * 60 * 1000);
+  }
+
+  private syncPrecipitationVisibility(): void {
+    if (this.rainLines) {
+      this.rainLines.visible = this.currentWeather === "rain" && !this.isIndoors;
+    }
+    if (this.snowPoints) {
+      this.snowPoints.visible = this.currentWeather === "snow" && !this.isIndoors;
+    }
   }
 
   private setupRainSystem(): void {
@@ -244,61 +282,12 @@ export class CampusWorld {
   }
 
   setWeather(weather: WeatherType): void {
-    this.rainEnabled = weather === "rain";
-    if (this.rainLines) {
-      this.rainLines.visible = this.rainEnabled;
-    }
+    this.currentWeather = weather;
+    this.syncPrecipitationVisibility();
   }
 
-  setTimePreset(preset: TimePreset): void {
-    this.nightLightsGroup.visible = preset === "night";
-
-    if (preset === "morning") {
-      this.scene.background = new THREE.Color(0xdaf0ff);
-      this.scene.fog = new THREE.FogExp2(0xe4f3ff, 0.0011);
-      this.sunLight.color.setHex(0xffebd6);
-      this.sunLight.intensity = 1.85;
-      this.sunLight.position.set(240, 88, 40);
-      this.hemiLight.color.setHex(0xe8f5ff);
-      this.hemiLight.groundColor.setHex(0x9a8978);
-      this.hemiLight.intensity = 1.1;
-      this.ambientLight.intensity = 0.4;
-      this.baseExposure = 1.15;
-    } else if (preset === "afternoon") {
-      this.scene.background = new THREE.Color(0xbce0ff);
-      this.scene.fog = new THREE.FogExp2(0xd6ebff, 0.0009);
-      this.sunLight.color.setHex(0xfff5e4);
-      this.sunLight.intensity = 2.1;
-      this.sunLight.position.set(190, 150, -45);
-      this.hemiLight.color.setHex(0xe2f1ff);
-      this.hemiLight.groundColor.setHex(0x917c66);
-      this.hemiLight.intensity = 1.05;
-      this.ambientLight.intensity = 0.36;
-      this.baseExposure = 1.15;
-    } else if (preset === "sunset") {
-      this.scene.background = new THREE.Color(0xf29f7a);
-      this.scene.fog = new THREE.FogExp2(0xeea684, 0.0018);
-      this.sunLight.color.setHex(0xff9b59);
-      this.sunLight.intensity = 2.15;
-      this.sunLight.position.set(240, 52, -120);
-      this.hemiLight.color.setHex(0xffcaa6);
-      this.hemiLight.groundColor.setHex(0x63424e);
-      this.hemiLight.intensity = 0.9;
-      this.ambientLight.intensity = 0.32;
-      this.baseExposure = 1.1;
-    } else {
-      this.scene.background = new THREE.Color(0x131d33);
-      this.scene.fog = new THREE.FogExp2(0x17233d, 0.0022);
-      this.sunLight.color.setHex(0x88b0ff);
-      this.sunLight.intensity = 0.6;
-      this.sunLight.position.set(120, 130, -80);
-      this.hemiLight.color.setHex(0x5a74b8);
-      this.hemiLight.groundColor.setHex(0x282432);
-      this.hemiLight.intensity = 0.65;
-      this.ambientLight.intensity = 0.4;
-      this.baseExposure = 1.05;
-    }
-    this.renderer.toneMappingExposure = this.baseExposure * this.photoExposureScale;
+  setTimePreset(_preset: TimePreset): void {
+    // Real-time Tohoku (UTC+9) solar lighting governs the skybox & interior lamps continuously.
   }
 
   async loadCampus(): Promise<CampusMeta> {
@@ -310,8 +299,8 @@ export class CampusWorld {
     const meta = (await metaRes.json()) as CampusMeta;
     this.nav = new CampusNavigation(meta);
 
-    this.callbacks.onLoadProgress("正在加载高清着色「千岁樱学园」3D 校园...");
-    const gltf = await this.gltfLoader.loadAsync("/assets/campus.glb?v=pbr2");
+    this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园...");
+    const gltf = await this.gltfLoader.loadAsync("/assets/campus.glb?v=p7");
     if (this.disposed) return meta;
 
     gltf.scene.traverse((obj) => {
@@ -336,7 +325,7 @@ export class CampusWorld {
     });
     this.scene.add(gltf.scene);
 
-    this.populateNightLights(meta);
+    this.atmosphere.registerCampusLamps(meta.lamps || [], gltf.scene);
     this.interactables = new CampusInteractables(meta);
     this.scene.add(this.interactables.group);
 
@@ -345,9 +334,11 @@ export class CampusWorld {
       meta.default_spawn[1],
       meta.default_spawn[2],
     );
+    this.localRotY = Math.PI; // Face North toward the Taisho main building across the Courtyard
     const localAvatar = this.avatars.get(this.localQq);
     if (localAvatar) {
       localAvatar.root.position.copy(this.localPos);
+      localAvatar.root.rotation.y = this.localRotY;
     }
     this.emitCurrentZone();
     this.callbacks.onReady(meta);
@@ -391,6 +382,7 @@ export class CampusWorld {
     this.manualPose = act;
     this.seatedChairId = spot.chairId || null;
     this.seatedStandPos = spot.standPos ? spot.standPos.clone() : null;
+    this.seatedY = spot.pos.y;
     this.nav?.setSeatedChairId(this.seatedChairId);
     this.setLocalAction(act);
     this.forceEmitState();
@@ -403,6 +395,7 @@ export class CampusWorld {
     }
     this.seatedChairId = null;
     this.seatedStandPos = null;
+    this.seatedY = null;
     this.nav?.setSeatedChairId(null);
   }
 
@@ -442,7 +435,7 @@ export class CampusWorld {
     } else {
       this.localPos.set(self.pos[0], self.pos[1], self.pos[2]);
     }
-    this.localRotY = self.rotY || 0;
+    this.localRotY = Math.PI;
     this.currentExpr = self.expr || "Neutral";
 
     for (const av of this.avatars.values()) {
@@ -519,12 +512,13 @@ export class CampusWorld {
     if (sticker) av.showEmoteSticker(sticker, durationMs);
   }
 
-  getLocalPose(): { x: number; y: number; z: number; rotY: number } {
+  getLocalPose(): { x: number; y: number; z: number; rotY: number; floor: number } {
     return {
       x: this.localPos.x,
       y: this.localPos.y,
       z: this.localPos.z,
       rotY: this.localRotY,
+      floor: this.currentFloor,
     };
   }
 
@@ -830,10 +824,13 @@ export class CampusWorld {
 
   private emitCurrentZone(): void {
     if (!this.nav) return;
-    const { zoneLabel } = this.nav.getZoneAt(this.localPos.x, this.localPos.z);
-    if (zoneLabel !== this.lastZone) {
-      this.lastZone = zoneLabel;
-      this.callbacks.onZoneChange(zoneLabel);
+    const zInfo = this.nav.getZoneAt(this.localPos.x, this.localPos.z, this.localPos.y);
+    this.currentFloor = zInfo.floor;
+    this.isIndoors = zInfo.isIndoors;
+    this.syncPrecipitationVisibility();
+    if (zInfo.zoneLabel !== this.lastZone) {
+      this.lastZone = zInfo.zoneLabel;
+      this.callbacks.onZoneChange(zInfo.zoneLabel);
     }
   }
 
@@ -1035,7 +1032,13 @@ export class CampusWorld {
 
     const isMoving = moveForward !== 0 || moveRight !== 0;
     const isRunning = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
-    let groundY = this.nav ? this.nav.getZoneAt(this.localPos.x, this.localPos.z).groundY : 0.3;
+    const initZone = this.nav
+      ? this.nav.getZoneAt(this.localPos.x, this.localPos.z, this.localPos.y)
+      : { groundY: 0.05, floor: 1, isIndoors: false, zoneLabel: "" };
+    let groundY =
+      !isMoving && this.seatedY !== null ? this.seatedY : initZone.groundY;
+    this.currentFloor = initZone.floor;
+    this.isIndoors = initZone.isIndoors;
 
     if (isMoving) {
       this.manualPose = null;
@@ -1058,10 +1061,19 @@ export class CampusWorld {
       const nextZ = this.localPos.z + dirZ * baseSpeed * dt;
 
       if (this.nav) {
-        const res = this.nav.resolveMove(this.localPos.x, this.localPos.z, nextX, nextZ);
+        const res = this.nav.resolveMove(
+          this.localPos.x,
+          this.localPos.z,
+          nextX,
+          nextZ,
+          this.localPos.y,
+        );
         this.localPos.x = res.x;
         this.localPos.z = res.z;
         groundY = res.y;
+        this.currentFloor = res.floor;
+        this.isIndoors = res.isIndoors;
+        this.syncPrecipitationVisibility();
         if (res.zoneLabel !== this.lastZone) {
           this.lastZone = res.zoneLabel;
           this.callbacks.onZoneChange(res.zoneLabel);
@@ -1206,23 +1218,40 @@ export class CampusWorld {
     }
   }
 
-  private updateRain(dt: number): void {
-    if (!this.rainLines || !this.rainEnabled) return;
-    const attr = this.rainLines.geometry.getAttribute("position") as THREE.BufferAttribute;
-    const arr = attr.array as Float32Array;
-    const fall = 18 * dt;
-    for (let i = 0; i < this.rainCount; i++) {
-      const idx = i * 6;
-      arr[idx + 1] -= fall;
-      arr[idx + 4] -= fall;
-      if (arr[idx + 1] < 0) {
-        const ny = 18 + Math.random() * 4;
-        arr[idx + 1] = ny;
-        arr[idx + 4] = ny - 0.55;
+  private updatePrecipitation(dt: number): void {
+    if (this.rainLines && this.rainLines.visible) {
+      const attr = this.rainLines.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const arr = attr.array as Float32Array;
+      const fall = 18 * dt;
+      for (let i = 0; i < this.rainCount; i++) {
+        const idx = i * 6;
+        arr[idx + 1] -= fall;
+        arr[idx + 4] -= fall;
+        if (arr[idx + 1] < 0) {
+          const ny = 18 + Math.random() * 4;
+          arr[idx + 1] = ny;
+          arr[idx + 4] = ny - 0.55;
+        }
       }
+      attr.needsUpdate = true;
+      this.rainLines.position.set(this.localPos.x, this.localPos.y, this.localPos.z);
     }
-    attr.needsUpdate = true;
-    this.rainLines.position.set(this.localPos.x, 0, this.localPos.z);
+
+    if (this.snowPoints && this.snowPoints.visible) {
+      const attr = this.snowPoints.geometry.getAttribute("position") as THREE.BufferAttribute;
+      const arr = attr.array as Float32Array;
+      const fall = 1.8 * dt;
+      for (let i = 0; i < this.snowCount; i++) {
+        const idx = i * 3;
+        arr[idx] += Math.sin(this.elapsedSec * 0.9 + i) * 0.35 * dt;
+        arr[idx + 1] -= fall;
+        if (arr[idx + 1] < 0) {
+          arr[idx + 1] = 18 + Math.random() * 3;
+        }
+      }
+      attr.needsUpdate = true;
+      this.snowPoints.position.set(this.localPos.x, this.localPos.y, this.localPos.z);
+    }
   }
 
   private animate = () => {
@@ -1232,7 +1261,26 @@ export class CampusWorld {
     this.elapsedSec += dt;
 
     this.updateLocalMovement(dt);
-    this.updateRain(dt);
+
+    // Real-time Tohoku (UTC+9) atmospheric skybox, sun/moon trajectory & smart day/night interior lamps
+    const sunState = computeTohokuSunState(new Date());
+    this.baseExposure = this.atmosphere.update({
+      elapsedSec: this.elapsedSec,
+      sunState,
+      weather: this.currentWeather,
+      cloudCover: this.cloudCover,
+      playerPos: this.localPos,
+      playerFloor: this.currentFloor,
+      isIndoors: this.isIndoors,
+      cameraPos: this.camera.position,
+      sunLight: this.sunLight,
+      hemiLight: this.hemiLight,
+      ambientLight: this.ambientLight,
+      scene: this.scene,
+    });
+    this.renderer.toneMappingExposure = this.baseExposure * this.photoExposureScale;
+
+    this.updatePrecipitation(dt);
     this.interactables?.update(dt, this.elapsedSec);
 
     const w = window.innerWidth;
@@ -1247,6 +1295,8 @@ export class CampusWorld {
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
+    if (this.weatherRefreshTimer !== null) clearInterval(this.weatherRefreshTimer);
+    this.atmosphere.dispose();
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("resize", this.onResize);

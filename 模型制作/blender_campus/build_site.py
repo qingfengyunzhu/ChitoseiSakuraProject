@@ -26,11 +26,57 @@ SMAT_KEYS = [
     "glass_window",        # 11
     "concrete_plinth",     # 12 Coastal stone masonry
     "door_wood",           # 13 Aged wood benches
-    "roof_tile_terracotta",# 14 Smoked kawara bicycle shed roofs
+    "roof_tile_terracotta",# 14 Smoked kawara roofs
     "ocean_pacific",       # 15 Onagawa Bay Pacific Ocean
     "mountain_forest",     # 16 Tohoku coastal ria mountain ridges
+    "ext_wall_cream",      # 17 Tohoku plaster facades
+    "ext_brick_warm",      # 18 Taisho red brick gate & accent walls
+    "ext_wall_accent",     # 19 Stone coping & gate caps
+    "lamp_milk_glass",     # 20 Warm town/gate lamps (lit at night)
 ]
 SM = {k: i for i, k in enumerate(SMAT_KEYS)}
+
+
+def _eval_coastal_z(wx: float, wy: float) -> float:
+    """Deterministic Onagawa coastal elevation: strictly Z=0 on campus plateau, hills N/W, bay S/E."""
+    world_w = config.GRID_W * config.CELL_M  # 315.0m
+    world_h = config.GRID_H * config.CELL_M  # 187.5m
+    if -12.0 <= wx <= world_w + 8.0 and -10.0 <= wy <= world_h + 14.0:
+        return 0.0
+
+    dx_w = max(0.0, -12.0 - wx)
+    dx_e = max(0.0, wx - (world_w + 8.0))
+    dy_s = max(0.0, -10.0 - wy)
+    dy_n = max(0.0, wy - (world_h + 14.0))
+
+    cove_wave = 14.0 * math.sin(wx * 0.018 + wy * 0.012) + 8.0 * math.cos(wy * 0.031 - wx * 0.015)
+    sea_dist = max(0.0, math.hypot(dx_e, dy_s) + cove_wave * 0.45)
+    hill_dist = max(0.0, math.hypot(dx_w * 0.95, dy_n * 1.05) - cove_wave * 0.35)
+
+    if (dx_e > 0.0 or dy_s > 0.0) and hill_dist < 45.0:
+        t_sea = min(1.0, sea_dist / 58.0)
+        smooth_t = t_sea * t_sea * (3.0 - 2.0 * t_sea)
+        wz = -11.5 * smooth_t
+        if wx > 480.0 and wy > 160.0:
+            p_dist = math.hypot((wx - 660.0) * 0.72, (wy - 390.0) * 0.85)
+            pen = max(0.0, 1.0 - p_dist / 250.0)
+            if pen > 0.0:
+                wz = max(wz, -10.0 + pen * 58.0)
+        return wz
+
+    t_hill = min(1.0, hill_dist / 210.0)
+    smooth_h = t_hill * t_hill * (3.0 - 2.0 * t_hill)
+    ridge = (
+        0.50 * math.sin(wx * 0.011 + 0.6) * math.cos(wy * 0.010 - 0.3)
+        + 0.30 * math.sin(wx * 0.024 - wy * 0.018)
+        + 0.20 * math.cos(wx * 0.043 + wy * 0.031)
+    )
+    coastal_fade = 1.0
+    if wx > 360.0:
+        coastal_fade *= max(0.0, 1.0 - (wx - 360.0) / 180.0)
+    if wy < -20.0:
+        coastal_fade *= max(0.0, 1.0 - (-20.0 - wy) / 110.0)
+    return smooth_h * coastal_fade * (52.0 + 30.0 * (0.5 + 0.5 * ridge)) - (1.0 - coastal_fade) * 10.5
 
 
 def _build_ground_and_roads(layout: dict, mats: list, col: bpy.types.Collection) -> None:
@@ -99,53 +145,7 @@ def _build_onagawa_coastline(mats: list, col: bpy.types.Collection) -> None:
     for wy in ys:
         vrow = []
         for wx in xs:
-            # Flat safe plateau bounds covering all campus buildings, roads & parking
-            in_x = -12.0 <= wx <= world_w + 8.0
-            in_y = -10.0 <= wy <= world_h + 14.0
-            if in_x and in_y:
-                wz = 0.0
-            else:
-                # Signed distance outside safe campus plateau
-                dx_w = max(0.0, -12.0 - wx)
-                dx_e = max(0.0, wx - (world_w + 8.0))
-                dy_s = max(0.0, -10.0 - wy)
-                dy_n = max(0.0, wy - (world_h + 14.0))
-
-                # Organic coastline waviness (ria coastline indentation)
-                cove_wave = 14.0 * math.sin(wx * 0.018 + wy * 0.012) + 8.0 * math.cos(wy * 0.031 - wx * 0.015)
-
-                # Sloping down toward Onagawa Bay on South & East
-                sea_dist = max(0.0, math.hypot(dx_e, dy_s) + cove_wave * 0.45)
-                # Rising into Tohoku forested hills on North & West
-                hill_dist = max(0.0, math.hypot(dx_w * 0.95, dy_n * 1.05) - cove_wave * 0.35)
-
-                if (dx_e > 0.0 or dy_s > 0.0) and hill_dist < 45.0:
-                    # Smooth coastal slope down from Z=0 to Z=-11m underwater
-                    t_sea = min(1.0, sea_dist / 58.0)
-                    smooth_t = t_sea * t_sea * (3.0 - 2.0 * t_sea)
-                    wz = -11.5 * smooth_t
-                    # Distant wooded peninsula across Onagawa Bay in far NE
-                    if wx > 480.0 and wy > 160.0:
-                        p_dist = math.hypot((wx - 660.0) * 0.72, (wy - 390.0) * 0.85)
-                        pen = max(0.0, 1.0 - p_dist / 250.0)
-                        if pen > 0.0:
-                            wz = max(wz, -10.0 + pen * 58.0)
-                else:
-                    t_hill = min(1.0, hill_dist / 210.0)
-                    smooth_h = t_hill * t_hill * (3.0 - 2.0 * t_hill)
-                    ridge = (
-                        0.50 * math.sin(wx * 0.011 + 0.6) * math.cos(wy * 0.010 - 0.3)
-                        + 0.30 * math.sin(wx * 0.024 - wy * 0.018)
-                        + 0.20 * math.cos(wx * 0.043 + wy * 0.031)
-                    )
-                    # Taper hill down to sea if far East or far South
-                    coastal_fade = 1.0
-                    if wx > 360.0:
-                        coastal_fade *= max(0.0, 1.0 - (wx - 360.0) / 180.0)
-                    if wy < -20.0:
-                        coastal_fade *= max(0.0, 1.0 - (-20.0 - wy) / 110.0)
-                    wz = smooth_h * coastal_fade * (52.0 + 30.0 * (0.5 + 0.5 * ridge)) - (1.0 - coastal_fade) * 10.5
-
+            wz = _eval_coastal_z(wx, wy)
             vrow.append(bm_terr.verts.new((wx, wy, wz)))
         verts_grid.append(vrow)
 
@@ -276,13 +276,91 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
         mesh_utils.add_box(bm, cx - gw, gy_back - 0.05, 0.04, cx - gw + 0.08, gy_back + 0.05, 2.46, SM["marking_white"])
         mesh_utils.add_box(bm, cx + gw - 0.08, gy_back - 0.05, 0.04, cx + gw, gy_back + 0.05, 2.46, SM["marking_white"])
 
-    # Perimeter wrought-iron sports fence posts & stone bleacher steps
-    for fy in np.arange(y0 + 3.0, y1 - 2.0, 6.0):
-        mesh_utils.add_box(bm, x0 + 0.2, float(fy) - 0.06, 0.02, x0 + 0.32, float(fy) + 0.06, 2.8, SM["metal_steel_light"])
-        mesh_utils.add_box(bm, x1 - 0.32, float(fy) - 0.06, 0.02, x1 - 0.2, float(fy) + 0.06, 2.8, SM["metal_steel_light"])
+    # Goal nets & corner flags for soccer pitch
+    for end_y, sgn in ((py0, 1.0), (py1, -1.0)):
+        gw = 3.65
+        gy_back = end_y - sgn * 1.8
+        by0, by1 = min(end_y, gy_back), max(end_y, gy_back)
+        # Net back & side panels (subtle crisp white mesh grid)
+        for nx in np.arange(cx - gw + 0.45, cx + gw, 0.55):
+            mesh_utils.add_box(bm, float(nx) - 0.015, gy_back - 0.015, 0.05, float(nx) + 0.015, gy_back + 0.015, 2.42, SM["marking_white"])
+        for nz in (0.55, 1.15, 1.75, 2.25):
+            mesh_utils.add_box(bm, cx - gw, gy_back - 0.015, nz, cx + gw, gy_back + 0.015, nz + 0.03, SM["marking_white"])
+            mesh_utils.add_box(bm, cx - gw, by0, nz, cx - gw + 0.03, by1, nz + 0.03, SM["marking_white"])
+            mesh_utils.add_box(bm, cx + gw - 0.03, by0, nz, cx + gw, by1, nz + 0.03, SM["marking_white"])
+
+    for fx in (px0, px1):
+        for fy in (py0, py1):
+            mesh_utils.add_cylinder_z(bm, fx, fy, 0.04, 1.55, 0.025, 6, SM["marking_white"])
+            mesh_utils.add_box(bm, fx, fy, 1.25, fx + 0.36, fy + 0.04, 1.52, SM["ext_brick_warm"])
+
+    # Perimeter sports fence (with 2 wide open pedestrian entrances on West road side, clear of bleachers!)
+    west_open_1 = (cy - 28.0, cy - 22.0)
+    west_open_2 = (cy + 22.0, cy + 28.0)
+    for fy in np.arange(y0 + 2.5, y1 - 1.5, 4.5):
+        in_gap = (west_open_1[0] <= fy <= west_open_1[1]) or (west_open_2[0] <= fy <= west_open_2[1])
+        if not in_gap:
+            mesh_utils.add_box(bm, x0 + 0.2, float(fy) - 0.06, 0.02, x0 + 0.32, float(fy) + 0.06, 3.0, SM["metal_steel_light"])
+        mesh_utils.add_box(bm, x1 - 0.32, float(fy) - 0.06, 0.02, x1 - 0.2, float(fy) + 0.06, 3.0, SM["metal_steel_light"])
+    # Fence top & mid rails along East, North, South and non-gap West stretches
+    for rz in (1.5, 2.92):
+        mesh_utils.add_box(bm, x1 - 0.30, y0 + 0.5, rz, x1 - 0.22, y1 - 0.5, rz + 0.06, SM["metal_steel_light"])
+        mesh_utils.add_box(bm, x0 + 0.3, y0 + 0.22, rz, x1 - 0.3, y0 + 0.30, rz + 0.06, SM["metal_steel_light"])
+        mesh_utils.add_box(bm, x0 + 0.3, y1 - 0.30, rz, x1 - 0.3, y1 - 0.22, rz + 0.06, SM["metal_steel_light"])
+        for wy0, wy1 in ((y0 + 0.5, west_open_1[0]), (west_open_1[1], west_open_2[0]), (west_open_2[1], y1 - 0.5)):
+            mesh_utils.add_box(bm, x0 + 0.22, wy0, rz, x0 + 0.30, wy1, rz + 0.06, SM["metal_steel_light"])
+
+    # Stone spectator bleachers (center) + covered wooden team dugouts (north/south flanking)
+    # Kept strictly inside x0+0.65 .. x0+2.45 (192.65..194.45), leaving >=1.05m clear buffer before running track (195.5)!
     for tier in range(3):
-        tx0 = x0 + 0.5 + tier * 0.65
-        mesh_utils.add_box(bm, tx0, cy - 22.0, 0.02, tx0 + 0.65, cy + 22.0, 0.45 * (3 - tier), SM["concrete_plinth"])
+        tx0 = x0 + 0.65 + tier * 0.60
+        th = 0.42 * (3 - tier)
+        mesh_utils.add_box(bm, tx0, cy - 10.5, 0.02, tx0 + 0.60, cy + 10.5, th - 0.04, SM["concrete_plinth"])
+        mesh_utils.add_box(bm, tx0 + 0.06, cy - 10.4, th - 0.04, tx0 + 0.56, cy + 10.4, th + 0.01, SM["door_wood"])
+    for dy_off in (-19.5, 13.0):
+        dg_y0, dg_y1 = cy + dy_off, cy + dy_off + 6.5
+        dg_x0, dg_x1 = x0 + 0.65, x0 + 2.25
+        mesh_utils.add_box(bm, dg_x0, dg_y0, 0.04, dg_x0 + 0.10, dg_y0 + 0.10, 2.35, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, dg_x0, dg_y1 - 0.10, 0.04, dg_x0 + 0.10, dg_y1, 2.35, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, dg_x1 - 0.10, dg_y0, 0.04, dg_x1, dg_y0 + 0.10, 2.55, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, dg_x1 - 0.10, dg_y1 - 0.10, 0.04, dg_x1, dg_y1, 2.55, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, dg_x0 - 0.12, dg_y0 - 0.2, 2.40, dg_x1 + 0.12, dg_y1 + 0.2, 2.52, SM["roof_tile_terracotta"])
+        mesh_utils.add_box(bm, dg_x0 + 0.25, dg_y0 + 0.5, 0.42, dg_x0 + 0.85, dg_y1 - 0.5, 0.48, SM["door_wood"])
+        for leg_y in (dg_y0 + 0.8, dg_y0 + 3.2, dg_y1 - 0.8):
+            mesh_utils.add_box(bm, dg_x0 + 0.32, leg_y - 0.05, 0.04, dg_x0 + 0.78, leg_y + 0.05, 0.42, SM["frame_dark_alu"])
+
+    # North-West Sports Equipment Shed (体育器具库)
+    sh_x0, sh_x1 = x0 + 1.5, x0 + 7.5
+    sh_y0, sh_y1 = y1 - 8.2, y1 - 2.0
+    mesh_utils.add_box(bm, sh_x0, sh_y0, 0.02, sh_x1, sh_y1, 0.20, SM["concrete_plinth"])
+    mesh_utils.add_box(bm, sh_x0, sh_y0, 0.20, sh_x1, sh_y1, 2.95, SM["ext_wall_cream"])
+    mesh_utils.add_box(bm, sh_x0 + 1.6, sh_y0 - 0.05, 0.20, sh_x1 - 1.6, sh_y0 + 0.06, 2.35, SM["door_wood"])
+    mesh_utils.add_gable_roof_along(bm, sh_x0, sh_y0, sh_x1, sh_y1, 2.95, 4.10, "X", SM["roof_tile_terracotta"], SM["ext_wall_cream"], SM["frame_dark_alu"], overhang=0.45)
+
+    # North Scoreboard & Sports Clock
+    mesh_utils.add_box(bm, cx - 2.8, y1 - 2.6, 0.04, cx - 2.55, y1 - 2.35, 3.8, SM["metal_steel_light"])
+    mesh_utils.add_box(bm, cx + 2.55, y1 - 2.6, 0.04, cx + 2.8, y1 - 2.35, 3.8, SM["metal_steel_light"])
+    mesh_utils.add_box(bm, cx - 3.0, y1 - 2.65, 2.0, cx + 3.0, y1 - 2.30, 3.75, SM["frame_dark_alu"])
+    mesh_utils.add_box(bm, cx - 2.75, y1 - 2.68, 2.2, cx + 2.75, y1 - 2.63, 3.55, SM["road_asphalt"])
+
+    # East Side Horizontal Exercise Bars (单杠/铁棒) & Sand Long-Jump Pit (沙坑)
+    for bi, bh in enumerate((1.55, 1.85, 2.15)):
+        bx0 = x1 - 4.2
+        by_a = cy - 16.0 + bi * 2.4
+        by_b = by_a + 2.2
+        mesh_utils.add_cylinder_z(bm, bx0, by_a, 0.02, bh, 0.045, 8, SM["metal_steel_light"])
+        mesh_utils.add_cylinder_z(bm, bx0, by_b, 0.02, bh, 0.045, 8, SM["metal_steel_light"])
+        mesh_utils.add_box(bm, bx0 - 0.03, by_a, bh - 0.04, bx0 + 0.03, by_b, bh + 0.02, SM["metal_steel_light"])
+    # Sand pit frame + sand bed
+    mesh_utils.add_box(bm, x1 - 5.8, cy + 4.0, 0.02, x1 - 2.0, cy + 14.5, 0.12, SM["ext_wall_accent"])
+    mesh_utils.add_box(bm, x1 - 5.5, cy + 4.3, 0.04, x1 - 2.3, cy + 14.2, 0.10, SM["courtyard_paver"])
+
+    # 4 Corner Stadium Floodlight Towers (glow at night!)
+    for lx in (x0 + 2.2, x1 - 2.2):
+        for ly in (y0 + 2.2, y1 - 2.2):
+            mesh_utils.add_cylinder_z(bm, lx, ly, 0.02, 11.5, 0.18, 8, SM["metal_steel_light"])
+            mesh_utils.add_box(bm, lx - 0.9, ly - 0.3, 11.2, lx + 0.9, ly + 0.3, 12.1, SM["frame_dark_alu"])
+            mesh_utils.add_box(bm, lx - 0.75, ly - 0.34, 11.35, lx + 0.75, ly + 0.34, 11.95, SM["lamp_milk_glass"])
 
     mesh_utils.finalize_bmesh_object("Site_Playground_SportsField", bm, col, mats)
 
@@ -418,17 +496,262 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
     pine_mesh_b = _create_realistic_tree_mesh("Asset_CoastalPine_B", mat_lib["tree_foliage"], mat_lib["tree_bark"], seed=202, is_pine=True)
     autumn_mesh = _create_realistic_tree_mesh("Asset_TohokuZelkova", mat_lib["tree_foliage_autumn"], mat_lib["tree_bark"], seed=303, is_pine=False)
 
+    # Scatter instanced coastal pines & zelkova along surrounding hills & town edges
+    rng_hill = random.Random(7788)
+    world_w = config.GRID_W * config.CELL_M
+    world_h = config.GRID_H * config.CELL_M
+    for _ in range(110):
+        side = rng_hill.choice(["W", "NW", "N", "NE"])
+        if side == "W":
+            tx = rng_hill.uniform(-140.0, -16.0)
+            ty = rng_hill.uniform(-5.0, world_h + 30.0)
+        elif side == "NW":
+            tx = rng_hill.uniform(-150.0, 20.0)
+            ty = rng_hill.uniform(world_h + 18.0, world_h + 145.0)
+        elif side == "N":
+            tx = rng_hill.uniform(20.0, world_w + 15.0)
+            ty = rng_hill.uniform(world_h + 22.0, world_h + 140.0)
+        else:
+            tx = rng_hill.uniform(world_w + 15.0, world_w + 75.0)
+            ty = rng_hill.uniform(90.0, world_h + 85.0)
+        tz = _eval_coastal_z(tx, ty)
+        if tz > -1.0:
+            tkind = "autumn" if rng_hill.random() < 0.22 else "pine"
+            tree_positions.append((tx, ty, tz - 0.15, tkind))
+
     for idx, (tx, ty, tz, tkind) in enumerate(tree_positions, 1):
         if tkind == "autumn":
             m = autumn_mesh
         else:
             m = pine_mesh_a if idx % 2 == 0 else pine_mesh_b
         obj = bpy.data.objects.new(f"Tree_{idx:03d}", m)
-        sc = 0.90 + 0.38 * ((idx * 43) % 10) / 10.0
+        sc = 0.90 + 0.45 * ((idx * 43) % 10) / 10.0
         obj.location = (tx, ty, tz)
-        obj.scale = (sc, sc, sc * (0.95 + 0.15 * (idx % 3) / 2.0))
+        obj.scale = (sc, sc, sc * (0.95 + 0.18 * (idx % 3) / 2.0))
         obj.rotation_euler = (0.0, 0.0, (idx * 1.37) % (2.0 * math.pi))
         tree_col.objects.link(obj)
+
+
+def _build_campus_perimeter_and_gate(layout: dict, mats: list, col: bpy.types.Collection) -> None:
+    """Build solid campus perimeter wall around the entire boundary, with iron gates ONLY at the 3 purple road entrances."""
+    bm = bmesh.new()
+    world_w = config.GRID_W * config.CELL_M  # 315.0m
+    world_h = config.GRID_H * config.CELL_M  # 187.5m
+
+    x_min, x_max = 0.7, world_w - 0.7
+    y_min, y_max = 0.7, world_h - 0.7
+
+    # Exact 3 entrances from 地图_1F.png purple road endpoints:
+    # 1) West Upper Entrance (rows 96..100 -> y in [37.5, 43.5])
+    # 2) West Lower Entrance (rows 120..124 -> y in [1.5, 7.5])
+    # 3) South-East Entrance (cols 147..151 -> x in [220.5, 226.5])
+    west_gate_1 = (37.5, 43.5)
+    west_gate_2 = (1.5, 7.5)
+    south_gate_3 = (220.5, 226.5)
+
+    def add_solid_wall_x(xa: float, xb: float, y: float):
+        if xb - xa < 0.3:
+            return
+        # Solid Japanese school perimeter wall: granite base + plastered/brick wall + coping cap + pilasters
+        mesh_utils.add_box(bm, xa, y - 0.18, 0.0, xb, y + 0.18, 0.48, SM["concrete_plinth"])
+        mesh_utils.add_box(bm, xa, y - 0.15, 0.48, xb, y + 0.15, 2.02, SM["ext_wall_cream"])
+        mesh_utils.add_box(bm, xa, y - 0.21, 2.02, xb, y + 0.21, 2.16, SM["ext_wall_accent"])
+        for px in np.arange(xa + 0.3, xb - 0.2, 6.0):
+            mesh_utils.add_box(bm, float(px) - 0.20, y - 0.22, 0.0, float(px) + 0.20, y + 0.22, 2.22, SM["ext_brick_warm"])
+            mesh_utils.add_box(bm, float(px) - 0.24, y - 0.26, 2.22, float(px) + 0.24, y + 0.26, 2.32, SM["ext_wall_accent"])
+
+    def add_solid_wall_y(ya: float, yb: float, x: float):
+        if yb - ya < 0.3:
+            return
+        mesh_utils.add_box(bm, x - 0.18, ya, 0.0, x + 0.18, yb, 0.48, SM["concrete_plinth"])
+        mesh_utils.add_box(bm, x - 0.15, ya, 0.48, x + 0.15, yb, 2.02, SM["ext_wall_cream"])
+        mesh_utils.add_box(bm, x - 0.21, ya, 2.02, x + 0.21, yb, 2.16, SM["ext_wall_accent"])
+        for py in np.arange(ya + 0.3, yb - 0.2, 6.0):
+            mesh_utils.add_box(bm, x - 0.22, float(py) - 0.20, 0.0, x + 0.22, float(py) + 0.20, 2.22, SM["ext_brick_warm"])
+            mesh_utils.add_box(bm, x - 0.26, float(py) - 0.24, 2.22, x + 0.26, float(py) + 0.24, 2.32, SM["ext_wall_accent"])
+
+    def add_iron_gate_x(xa: float, xb: float, y: float):
+        # Twin brick gate piers + double wrought-iron lattice gate across [xa, xb]
+        for gx in (xa, xb):
+            mesh_utils.add_box(bm, gx - 0.44, y - 0.44, 0.0, gx + 0.44, y + 0.44, 0.45, SM["concrete_plinth"])
+            mesh_utils.add_box(bm, gx - 0.38, y - 0.38, 0.45, gx + 0.38, y + 0.38, 2.85, SM["ext_brick_warm"])
+            mesh_utils.add_box(bm, gx - 0.46, y - 0.46, 2.85, gx + 0.46, y + 0.46, 3.04, SM["ext_wall_accent"])
+            mesh_utils.add_cylinder_z(bm, gx, y, 3.04, 3.42, 0.18, 10, SM["lamp_milk_glass"])
+        ia, ib = xa + 0.42, xb - 0.42
+        mid = 0.5 * (ia + ib)
+        # Iron gate frames & rails
+        for gz in (0.20, 1.15, 2.22):
+            mesh_utils.add_box(bm, ia, y - 0.04, gz, mid - 0.04, y + 0.04, gz + 0.07, SM["metal_steel_light"])
+            mesh_utils.add_box(bm, mid + 0.04, y - 0.04, gz, ib, y + 0.04, gz + 0.07, SM["metal_steel_light"])
+        # Vertical iron pickets
+        for px in np.arange(ia + 0.12, ib - 0.08, 0.24):
+            if abs(float(px) - mid) < 0.08:
+                continue
+            mesh_utils.add_box(bm, float(px) - 0.02, y - 0.025, 0.14, float(px) + 0.02, y + 0.025, 2.38, SM["metal_steel_light"])
+        # Center meeting stiles
+        mesh_utils.add_box(bm, mid - 0.08, y - 0.045, 0.14, mid - 0.02, y + 0.045, 2.42, SM["metal_steel_light"])
+        mesh_utils.add_box(bm, mid + 0.02, y - 0.045, 0.14, mid + 0.08, y + 0.045, 2.42, SM["metal_steel_light"])
+
+    def add_iron_gate_y(ya: float, yb: float, x: float):
+        for gy in (ya, yb):
+            mesh_utils.add_box(bm, x - 0.44, gy - 0.44, 0.0, x + 0.44, gy + 0.44, 0.45, SM["concrete_plinth"])
+            mesh_utils.add_box(bm, x - 0.38, gy - 0.38, 0.45, x + 0.38, gy + 0.38, 2.85, SM["ext_brick_warm"])
+            mesh_utils.add_box(bm, x - 0.46, gy - 0.46, 2.85, x + 0.46, gy + 0.46, 3.04, SM["ext_wall_accent"])
+            mesh_utils.add_cylinder_z(bm, x, gy, 3.04, 3.42, 0.18, 10, SM["lamp_milk_glass"])
+        ia, ib = ya + 0.42, yb - 0.42
+        mid = 0.5 * (ia + ib)
+        for gz in (0.20, 1.15, 2.22):
+            mesh_utils.add_box(bm, x - 0.04, ia, gz, x + 0.04, mid - 0.04, gz + 0.07, SM["metal_steel_light"])
+            mesh_utils.add_box(bm, x - 0.04, mid + 0.04, gz, x + 0.04, ib, gz + 0.07, SM["metal_steel_light"])
+        for py in np.arange(ia + 0.12, ib - 0.08, 0.24):
+            if abs(float(py) - mid) < 0.08:
+                continue
+            mesh_utils.add_box(bm, x - 0.025, float(py) - 0.02, 0.14, x + 0.025, float(py) + 0.02, 2.38, SM["metal_steel_light"])
+        mesh_utils.add_box(bm, x - 0.045, mid - 0.08, 0.14, x + 0.045, mid - 0.02, 2.42, SM["metal_steel_light"])
+        mesh_utils.add_box(bm, x - 0.045, mid + 0.02, 0.14, x + 0.045, mid + 0.08, 2.42, SM["metal_steel_light"])
+
+    # South wall split ONLY at South-East road entrance (gate 3)
+    add_solid_wall_x(x_min, south_gate_3[0], y_min)
+    add_iron_gate_x(south_gate_3[0], south_gate_3[1], y_min)
+    add_solid_wall_x(south_gate_3[1], x_max, y_min)
+
+    # West wall split ONLY at West Lower (gate 2) & West Upper (gate 1) road entrances
+    add_solid_wall_y(y_min, west_gate_2[0], x_min)
+    add_iron_gate_y(west_gate_2[0], west_gate_2[1], x_min)
+    add_solid_wall_y(west_gate_2[1], west_gate_1[0], x_min)
+    add_iron_gate_y(west_gate_1[0], west_gate_1[1], x_min)
+    add_solid_wall_y(west_gate_1[1], y_max, x_min)
+
+    # North & East walls completely solid
+    add_solid_wall_x(x_min, x_max, y_max)
+    add_solid_wall_y(y_min, y_max, x_max)
+
+    mesh_utils.finalize_bmesh_object("Site_Campus_Perimeter", bm, col, mats)
+
+
+def _add_tohoku_house(
+    bm: bmesh.types.BMesh,
+    cx: float,
+    cy: float,
+    w: float,
+    d: float,
+    stories: int,
+    wall_mat: int,
+    roof_axis: str,
+    rng: random.Random,
+) -> None:
+    """Build a realistic low-poly Tohoku coastal town house grounded firmly on sloped terrain."""
+    z_ground = _eval_coastal_z(cx, cy)
+    if z_ground < -2.2:
+        return
+    z_base = z_ground - 2.6  # Deep foundation skirt so houses never float on hillside slopes
+    z0 = z_ground + 0.35
+    h = stories * 3.05
+    z1 = z0 + h
+    x0, x1 = cx - w * 0.5, cx + w * 0.5
+    y0, y1 = cy - d * 0.5, cy + d * 0.5
+
+    # Concrete retaining plinth + house walls
+    mesh_utils.add_box(bm, x0 - 0.15, y0 - 0.15, z_base, x1 + 0.15, y1 + 0.15, z0, SM["concrete_plinth"])
+    mesh_utils.add_box(bm, x0, y0, z0, x1, y1, z1, wall_mat)
+
+    # Pitched Japanese roof (gable or hip)
+    rise = 1.9 + rng.uniform(0.2, 0.9)
+    if rng.random() < 0.55:
+        mesh_utils.add_gable_roof_along(bm, x0, y0, x1, y1, z1, z1 + rise, roof_axis, SM["roof_tile_terracotta"], wall_mat, SM["frame_dark_alu"], overhang=0.55)
+    else:
+        mesh_utils.add_pitched_hip_roof(bm, x0, y0, x1, y1, z1, z1 + rise, SM["roof_tile_terracotta"], SM["frame_dark_alu"], SM["frame_dark_alu"], overhang=0.55)
+
+    # Recessed window bands on South & East faces (facing school/coast)
+    for st in range(stories):
+        wz0 = z0 + st * 3.05 + 1.05
+        wz1 = wz0 + 1.25
+        win_mat = SM["lamp_milk_glass"] if rng.random() < 0.38 else SM["glass_window"]
+        n_w = max(2, int(w // 3.4))
+        for i in range(n_w):
+            wx = x0 + (i + 0.5) * (w / n_w)
+            mesh_utils.add_box(bm, wx - 0.65, y0 - 0.05, wz0, wx + 0.65, y0 + 0.05, wz1, win_mat)
+            mesh_utils.add_box(bm, wx - 0.65, y1 - 0.05, wz0, wx + 0.65, y1 + 0.05, wz1, SM["glass_window"])
+        n_d = max(1, int(d // 3.6))
+        for j in range(n_d):
+            wy = y0 + (j + 0.5) * (d / n_d)
+            mesh_utils.add_box(bm, x1 - 0.05, wy - 0.65, wz0, x1 + 0.05, wy + 0.65, wz1, win_mat)
+            mesh_utils.add_box(bm, x0 - 0.05, wy - 0.65, wz0, x0 + 0.05, wy + 0.65, wz1, SM["glass_window"])
+
+
+def _build_surrounding_tohoku_town(mats: list, col: bpy.types.Collection) -> None:
+    """Build surrounding Tohoku coastal neighborhood, roads, harbor seawall & boats outside the campus."""
+    bm = bmesh.new()
+    rng = random.Random(202612)
+    world_w = config.GRID_W * config.CELL_M  # 315.0m
+    world_h = config.GRID_H * config.CELL_M  # 187.5m
+
+    # 1) Outer perimeter coastal road running along South & West edges of campus
+    mesh_utils.add_box(bm, -120.0, -9.2, -0.05, world_w + 6.0, -2.2, 0.03, SM["road_asphalt"])
+    mesh_utils.add_box(bm, -11.5, -9.2, -0.05, -3.5, world_h + 12.0, 0.03, SM["road_asphalt"])
+    for sx in np.arange(-108.0, world_w, 7.5):
+        mesh_utils.add_box(bm, float(sx), -5.8, 0.03, float(sx) + 3.0, -5.6, 0.045, SM["marking_white"])
+
+    # Utility poles along outer south & west avenue
+    for px in np.arange(-95.0, world_w, 28.0):
+        mesh_utils.add_cylinder_z(bm, float(px), -1.8, 0.0, 7.6, 0.11, 8, SM["concrete_plinth"])
+        mesh_utils.add_box(bm, float(px) - 0.85, -1.9, 6.9, float(px) + 0.85, -1.7, 7.05, SM["metal_steel_light"])
+    for py in np.arange(8.0, world_h, 28.0):
+        mesh_utils.add_cylinder_z(bm, -2.5, float(py), 0.0, 7.6, 0.11, 8, SM["concrete_plinth"])
+        mesh_utils.add_box(bm, -2.6, float(py) - 0.85, 6.9, -2.4, float(py) + 0.85, 7.05, SM["metal_steel_light"])
+
+    # 2) West Tohoku coastal town neighborhood (visible looking West from campus)
+    wall_palette = [SM["ext_wall_cream"], SM["ext_wall_accent"], SM["door_wood"], SM["ext_brick_warm"]]
+    for row_x in (-24.0, -44.0, -68.0, -96.0):
+        for py in np.arange(8.0, world_h + 10.0, 17.5):
+            if rng.random() < 0.22:
+                continue
+            cx = row_x + rng.uniform(-3.0, 3.0)
+            cy = float(py) + rng.uniform(-2.5, 2.5)
+            w = rng.uniform(8.5, 13.5)
+            d = rng.uniform(7.5, 11.5)
+            stories = 2 if rng.random() < 0.72 else 1
+            wmat = rng.choice(wall_palette)
+            _add_tohoku_house(bm, cx, cy, w, d, stories, wmat, "Y" if rng.random() < 0.5 else "X", rng)
+
+    # 3) North hillside residential & civic buildings (visible looking North above teaching building/theatre)
+    for row_y in (208.0, 232.0, 260.0):
+        for px in np.arange(-45.0, world_w + 10.0, 22.0):
+            if rng.random() < 0.28:
+                continue
+            cx = float(px) + rng.uniform(-4.0, 4.0)
+            cy = row_y + rng.uniform(-3.5, 3.5)
+            w = rng.uniform(10.0, 16.5)
+            d = rng.uniform(8.0, 12.5)
+            stories = 2 if rng.random() < 0.65 else 3
+            wmat = rng.choice(wall_palette)
+            _add_tohoku_house(bm, cx, cy, w, d, stories, wmat, "X", rng)
+
+    # 4) South-West coastal town waterfront shops & station-street buildings
+    for px in np.arange(-105.0, 15.0, 19.0):
+        _add_tohoku_house(bm, float(px), -22.0 + rng.uniform(-2.0, 2.0), rng.uniform(10.0, 14.0), rng.uniform(8.5, 11.0), 2, rng.choice(wall_palette), "X", rng)
+
+    # 5) Onagawa Bay waterfront seawall, harbor pier & breakwater (South & East horizon)
+    # Stone seawall retaining edge along South-East shore
+    mesh_utils.add_box(bm, -20.0, -13.0, -4.5, world_w + 10.0, -9.2, 0.35, SM["concrete_plinth"])
+    mesh_utils.add_box(bm, world_w + 6.5, -13.0, -4.5, world_w + 10.5, 140.0, 0.35, SM["concrete_plinth"])
+
+    # Harbor concrete breakwater pier extending into Onagawa Bay (visible from playground & 2F/3F windows!)
+    mesh_utils.add_box(bm, 180.0, -105.0, -10.0, 355.0, -96.0, -6.2, SM["concrete_plinth"])
+    mesh_utils.add_box(bm, 355.0, -105.0, -10.0, 364.0, -35.0, -6.2, SM["concrete_plinth"])
+    # Small white coastal harbor lighthouse at breakwater head
+    mesh_utils.add_cylinder_z(bm, 184.0, -100.5, -6.2, 2.8, 1.35, 12, SM["marking_white"])
+    mesh_utils.add_cylinder_z(bm, 184.0, -100.5, 2.8, 4.3, 0.95, 12, SM["lamp_milk_glass"])
+    mesh_utils.add_cylinder_z(bm, 184.0, -100.5, 4.3, 5.1, 1.15, 12, SM["ext_brick_warm"])
+
+    # Small coastal fishing boats docked in Onagawa Bay (z = -8.5 ocean surface)
+    for bx, by, bl in ((230.0, -78.0, 11.0), (268.0, -82.0, 13.0), (382.0, 15.0, 12.0), (395.0, 62.0, 10.5)):
+        mesh_utils.add_box(bm, bx - bl * 0.5, by - 2.0, -8.7, bx + bl * 0.5, by + 2.0, -7.2, SM["marking_white"])
+        mesh_utils.add_box(bm, bx - bl * 0.52, by - 2.05, -8.3, bx + bl * 0.52, by + 2.05, -7.85, SM["road_asphalt"])
+        mesh_utils.add_box(bm, bx - 1.8, by - 1.3, -7.2, bx + 2.2, by + 1.3, -5.2, SM["marking_white"])
+        mesh_utils.add_box(bm, bx - 1.5, by - 1.35, -6.4, bx + 1.9, by + 1.35, -5.6, SM["glass_window"])
+
+    mesh_utils.finalize_bmesh_object("Site_Surrounding_Town_Harbor", bm, col, mats)
 
 
 def build_site(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> None:
@@ -440,3 +763,5 @@ def build_site(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> None:
     _build_parking_lots(layout, mats, col)
     _build_playground(layout, mats, col)
     _build_courtyard_and_trees(layout, mats, mat_lib, col)
+    _build_campus_perimeter_and_gate(layout, mats, col)
+    _build_surrounding_tohoku_town(mats, col)

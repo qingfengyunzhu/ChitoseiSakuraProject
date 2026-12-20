@@ -1,6 +1,5 @@
-import { changePassword, setSavedCredentials } from "../api";
-import type { ActionName, ExpressionName, UserDossierProfile } from "../types";
-import { CharacterModelPreview } from "./modelPreview";
+import { changePassword, setSavedCredentials, verifyCurrentPassword } from "../api";
+import type { UserDossierProfile } from "../types";
 
 function escapeHtml(s: string): string {
   return s
@@ -19,13 +18,17 @@ export interface ProfileViewOptions {
   onToast?: (msg: string) => void;
 }
 
+type PasswordViewMode = "profile" | "verify_old" | "set_new" | "success";
+
 /**
- * Structured Character Dossier Table + Interactive 3D YSM Model Preview + Password Change (self only).
+ * Structured Character Dossier Table + Front-View Upper-Body Portrait + 2-Step Password Change (self only).
  * Used in Web Portal "个人档案", Contacts peer dossier view, and In-Game Phone Contacts peer dossier.
  */
 export class ProfileDossierView {
   private readonly opts: ProfileViewOptions;
-  private preview: CharacterModelPreview | null = null;
+  private pwMode: PasswordViewMode = "profile";
+  private verifiedOldPassword = "";
+  private redirectTimer: number | null = null;
 
   constructor(opts: ProfileViewOptions) {
     this.opts = opts;
@@ -33,14 +36,25 @@ export class ProfileDossierView {
   }
 
   dispose(): void {
-    this.preview?.dispose();
-    this.preview = null;
+    if (this.redirectTimer !== null) {
+      window.clearTimeout(this.redirectTimer);
+      this.redirectTimer = null;
+    }
   }
 
   private render(): void {
     this.dispose();
+    if (this.pwMode !== "profile") {
+      this.renderPasswordFlow();
+      return;
+    }
+
     const { profile, compact } = this.opts;
     const ch = profile.character;
+    const portraitSrc =
+      ch && ch.portraitUrl !== ""
+        ? ch.portraitUrl || `/assets/portraits/${ch.charId}.webp`
+        : "";
 
     const traitsHtml =
       ch && ch.traits && ch.traits.length > 0
@@ -141,51 +155,28 @@ export class ProfileDossierView {
             ${
               profile.isMe
                 ? `
-              <div class="dossier-card">
-                <div class="dossier-sec-head">修改登录密码</div>
-                <div id="prof-pw-msg" class="dossier-msg"></div>
-                <form id="prof-pw-form" class="dossier-pw-form">
-                  <div class="dossier-pw-row">
-                    <input id="prof-old-pw" class="input" type="password" placeholder="当前密码" required />
-                    <input id="prof-new-pw" class="input" type="password" minlength="6" placeholder="新密码（至少 6 位）" required />
-                    <input id="prof-new-pw2" class="input" type="password" minlength="6" placeholder="确认新密码" required />
-                    <button id="prof-pw-btn" type="submit" class="btn btn-primary" style="width:auto; white-space:nowrap;">更新密码</button>
-                  </div>
-                </form>
+              <div class="dossier-pw-trigger-bar">
+                <button id="prof-open-pw" type="button" class="btn btn-ghost">修改登录密码</button>
               </div>
             `
                 : ""
             }
           </div>
 
-          <!-- Right: Interactive 3D Character Model Preview -->
+          <!-- Right: Front-View Upper-Body Portrait Photo -->
           <div class="dossier-side">
-            <div class="dossier-card model-card">
-              <div class="dossier-sec-head">角色模型预览</div>
-              <div id="model-canvas-host" class="model-canvas-host">
-                ${ch ? "" : `<div class="muted-text" style="padding:40px 12px; text-align:center;">未分配模型</div>`}
+            <div class="dossier-card portrait-card">
+              <div class="dossier-sec-head">档案照片</div>
+              <div class="dossier-portrait-wrap">
+                ${
+                  portraitSrc
+                    ? `<img id="dossier-portrait-img" class="dossier-portrait-img" src="${escapeHtml(portraitSrc)}" alt="${escapeHtml(ch?.name || profile.nickname)}" />`
+                    : `<div class="dossier-portrait-fallback">
+                        <div class="dossier-portrait-initial">${escapeHtml((ch?.name || profile.nickname).slice(0, 1))}</div>
+                        <div class="muted-text" style="font-size:12px;">暂无正面照片</div>
+                      </div>`
+                }
               </div>
-              ${
-                ch
-                  ? `
-                <div class="model-controls">
-                  <div class="model-btn-row">
-                    <button class="pill active" data-m-act="Act_Idle">待机</button>
-                    <button class="pill" data-m-act="Act_Wave">挥手</button>
-                    <button class="pill" data-m-act="Act_Think">思考</button>
-                    <button class="pill" data-m-act="Act_Walk">行走</button>
-                  </div>
-                  <div class="model-btn-row">
-                    <button class="pill active" data-m-exp="Neutral">平静</button>
-                    <button class="pill" data-m-exp="Smile">微笑</button>
-                    <button class="pill" data-m-exp="Surprised">惊讶</button>
-                    <button class="pill" data-m-exp="Angry">生气</button>
-                    <button class="pill" data-m-exp="Cry">委屈</button>
-                  </div>
-                </div>
-              `
-                  : ""
-              }
             </div>
           </div>
         </div>
@@ -199,63 +190,165 @@ export class ProfileDossierView {
       .querySelector("#dossier-dm")
       ?.addEventListener("click", () => this.opts.onStartChat?.(profile.qq));
 
-    if (ch) {
-      const host = this.opts.container.querySelector<HTMLElement>("#model-canvas-host")!;
-      this.preview = new CharacterModelPreview(host, ch.charId, ch.defaultExpr || "Neutral");
-
-      this.opts.container.querySelectorAll<HTMLButtonElement>("[data-m-act]").forEach((btn) => {
-        btn.onclick = () => {
-          this.opts.container
-            .querySelectorAll("[data-m-act]")
-            .forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          this.preview?.setAction(btn.dataset.mAct as ActionName);
-        };
-      });
-
-      this.opts.container.querySelectorAll<HTMLButtonElement>("[data-m-exp]").forEach((btn) => {
-        btn.onclick = () => {
-          this.opts.container
-            .querySelectorAll("[data-m-exp]")
-            .forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
-          this.preview?.setExpression(btn.dataset.mExp as ExpressionName);
-        };
-      });
+    const portraitImg = this.opts.container.querySelector<HTMLImageElement>("#dossier-portrait-img");
+    if (portraitImg) {
+      portraitImg.onerror = () => {
+        const wrap = portraitImg.parentElement;
+        if (wrap) {
+          wrap.innerHTML = `<div class="dossier-portrait-fallback">
+            <div class="dossier-portrait-initial">${escapeHtml((ch?.name || profile.nickname).slice(0, 1))}</div>
+            <div class="muted-text" style="font-size:12px;">暂无正面照片</div>
+          </div>`;
+        }
+      };
     }
 
-    const pwForm = this.opts.container.querySelector<HTMLFormElement>("#prof-pw-form");
-    if (pwForm) {
-      const msgEl = this.opts.container.querySelector<HTMLElement>("#prof-pw-msg")!;
-      const oldEl = this.opts.container.querySelector<HTMLInputElement>("#prof-old-pw")!;
-      const newEl = this.opts.container.querySelector<HTMLInputElement>("#prof-new-pw")!;
-      const new2El = this.opts.container.querySelector<HTMLInputElement>("#prof-new-pw2")!;
-      const btn = this.opts.container.querySelector<HTMLButtonElement>("#prof-pw-btn")!;
+    this.opts.container.querySelector("#prof-open-pw")?.addEventListener("click", () => {
+      this.verifiedOldPassword = "";
+      this.pwMode = "verify_old";
+      this.render();
+    });
+  }
 
-      pwForm.onsubmit = async (e) => {
+  private renderPasswordFlow(): void {
+    const { profile, compact } = this.opts;
+
+    if (this.pwMode === "verify_old") {
+      this.opts.container.innerHTML = `
+        <div class="dossier-shell ${compact ? "compact" : ""}">
+          <div class="pw-flow-wrap">
+            <div class="dossier-card">
+              <div class="dossier-sec-head" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>修改登录密码</span>
+                <button id="pw-cancel" type="button" class="btn btn-ghost btn-sm">返回档案</button>
+              </div>
+              <form id="pw-verify-form" class="pw-flow-body">
+                <div id="pw-flow-msg" class="dossier-msg"></div>
+                <label class="pw-field-label" for="pw-old-input">请输入当前密码</label>
+                <input id="pw-old-input" class="input" type="password" placeholder="当前登录密码" required autocomplete="current-password" />
+                <div class="pw-flow-actions">
+                  <button id="pw-verify-btn" type="submit" class="btn btn-primary" style="width:auto;">下一步</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const form = this.opts.container.querySelector<HTMLFormElement>("#pw-verify-form")!;
+      const oldInput = this.opts.container.querySelector<HTMLInputElement>("#pw-old-input")!;
+      const msgEl = this.opts.container.querySelector<HTMLElement>("#pw-flow-msg")!;
+      const btn = this.opts.container.querySelector<HTMLButtonElement>("#pw-verify-btn")!;
+
+      oldInput.focus();
+      this.opts.container.querySelector("#pw-cancel")!.addEventListener("click", () => {
+        this.pwMode = "profile";
+        this.render();
+      });
+
+      form.onsubmit = async (e) => {
         e.preventDefault();
         msgEl.className = "dossier-msg";
         msgEl.textContent = "";
-        if (newEl.value !== new2El.value) {
+        btn.disabled = true;
+        try {
+          await verifyCurrentPassword(oldInput.value);
+          this.verifiedOldPassword = oldInput.value;
+          this.pwMode = "set_new";
+          this.render();
+        } catch (err: any) {
+          msgEl.className = "dossier-msg error";
+          msgEl.textContent = err.message || "当前密码不正确";
+          btn.disabled = false;
+        }
+      };
+      return;
+    }
+
+    if (this.pwMode === "set_new") {
+      this.opts.container.innerHTML = `
+        <div class="dossier-shell ${compact ? "compact" : ""}">
+          <div class="pw-flow-wrap">
+            <div class="dossier-card">
+              <div class="dossier-sec-head" style="display:flex; justify-content:space-between; align-items:center;">
+                <span>修改登录密码</span>
+                <button id="pw-cancel" type="button" class="btn btn-ghost btn-sm">返回档案</button>
+              </div>
+              <form id="pw-update-form" class="pw-flow-body">
+                <div id="pw-flow-msg" class="dossier-msg"></div>
+                <label class="pw-field-label" for="pw-new-input">新密码</label>
+                <input id="pw-new-input" class="input" type="password" minlength="6" maxlength="64" placeholder="请输入新密码（至少 6 位）" required autocomplete="new-password" />
+                <label class="pw-field-label" for="pw-new2-input">确认新密码</label>
+                <input id="pw-new2-input" class="input" type="password" minlength="6" maxlength="64" placeholder="请再次输入新密码" required autocomplete="new-password" />
+                <div class="pw-flow-actions">
+                  <button id="pw-update-btn" type="submit" class="btn btn-primary" style="width:auto;">更新密码</button>
+                </div>
+              </form>
+            </div>
+          </div>
+        </div>
+      `;
+
+      const form = this.opts.container.querySelector<HTMLFormElement>("#pw-update-form")!;
+      const newInput = this.opts.container.querySelector<HTMLInputElement>("#pw-new-input")!;
+      const new2Input = this.opts.container.querySelector<HTMLInputElement>("#pw-new2-input")!;
+      const msgEl = this.opts.container.querySelector<HTMLElement>("#pw-flow-msg")!;
+      const btn = this.opts.container.querySelector<HTMLButtonElement>("#pw-update-btn")!;
+
+      newInput.focus();
+      this.opts.container.querySelector("#pw-cancel")!.addEventListener("click", () => {
+        this.verifiedOldPassword = "";
+        this.pwMode = "profile";
+        this.render();
+      });
+
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        msgEl.className = "dossier-msg";
+        msgEl.textContent = "";
+        if (newInput.value !== new2Input.value) {
           msgEl.className = "dossier-msg error";
           msgEl.textContent = "两次输入的新密码不一致";
           return;
         }
         btn.disabled = true;
         try {
-          await changePassword(oldEl.value, newEl.value);
-          setSavedCredentials(profile.qq, newEl.value);
-          pwForm.reset();
-          msgEl.className = "dossier-msg ok";
-          msgEl.textContent = "密码已更新";
-          this.opts.onToast?.("密码已更新");
+          await changePassword(this.verifiedOldPassword, newInput.value);
+          setSavedCredentials(profile.qq, newInput.value);
+          this.verifiedOldPassword = "";
+          this.pwMode = "success";
+          this.opts.onToast?.("更新密码成功");
+          this.render();
         } catch (err: any) {
           msgEl.className = "dossier-msg error";
-          msgEl.textContent = err.message || "修改失败";
-        } finally {
+          msgEl.textContent = err.message || "更新失败";
           btn.disabled = false;
         }
       };
+      return;
     }
+
+    // Success state: display "更新密码成功" and return cleanly to 个人档案
+    this.opts.container.innerHTML = `
+      <div class="dossier-shell ${compact ? "compact" : ""}">
+        <div class="pw-flow-wrap">
+          <div class="dossier-card">
+            <div class="pw-flow-body" style="align-items:center; text-align:center; padding:32px 24px;">
+              <div style="font-size:17px; font-weight:700; color:var(--primary);">更新密码成功</div>
+              <div class="muted-text" style="font-size:12px;">正在返回个人档案页面...</div>
+              <button id="pw-back-now" type="button" class="btn btn-primary btn-sm" style="width:auto; margin-top:6px;">立即返回个人档案</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+    this.opts.container.querySelector("#pw-back-now")!.addEventListener("click", () => {
+      this.pwMode = "profile";
+      this.render();
+    });
+    this.redirectTimer = window.setTimeout(() => {
+      this.pwMode = "profile";
+      this.render();
+    }, 1400);
   }
 }

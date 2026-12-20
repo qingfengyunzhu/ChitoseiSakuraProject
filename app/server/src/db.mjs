@@ -174,9 +174,69 @@ export function openDatabase(dbPath = DB_PATH) {
 
     CREATE INDEX IF NOT EXISTS idx_dm_to_unread
       ON direct_messages(to_qq, read_at);
+
+    -- Admin-editable personal character dossier overrides
+    CREATE TABLE IF NOT EXISTS character_overrides (
+      char_id TEXT PRIMARY KEY,
+      override_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
   `);
 
   return db;
+}
+
+export function loadCharacterOverrideMap(db) {
+  const rows = db.prepare("SELECT char_id, override_json FROM character_overrides").all();
+  const map = new Map();
+  for (const r of rows) {
+    try {
+      const parsed = JSON.parse(r.override_json || "{}");
+      if (parsed && typeof parsed === "object") {
+        map.set(r.char_id, parsed);
+      }
+    } catch {
+      // ignore malformed override
+    }
+  }
+  return map;
+}
+
+export function mergeCharacterWithOverride(db, baseChar) {
+  if (!baseChar) return null;
+  const row = db
+    .prepare("SELECT override_json FROM character_overrides WHERE char_id = ?")
+    .get(baseChar.charId);
+  if (!row) return baseChar;
+  try {
+    const ov = JSON.parse(row.override_json || "{}");
+    return { ...baseChar, ...ov, charId: baseChar.charId };
+  } catch {
+    return baseChar;
+  }
+}
+
+export function saveCharacterOverride(db, charId, patch) {
+  const existingRow = db
+    .prepare("SELECT override_json FROM character_overrides WHERE char_id = ?")
+    .get(charId);
+  let prev = {};
+  if (existingRow) {
+    try {
+      prev = JSON.parse(existingRow.override_json || "{}");
+    } catch {
+      prev = {};
+    }
+  }
+  const merged = { ...prev, ...patch };
+  db.prepare(
+    `
+    INSERT INTO character_overrides (char_id, override_json, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(char_id) DO UPDATE SET override_json = excluded.override_json, updated_at = excluded.updated_at
+  `,
+  ).run(charId, JSON.stringify(merged), Date.now());
+  return merged;
 }
 
 export function seedWhitelistIfNeeded(db) {

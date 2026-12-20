@@ -17,6 +17,8 @@ app/server/whitelist.json
 模型制作/blender_characters/vroid_cache/
 模型制作/blender_characters/output/
 模型制作/参考模型/
+素材/
+细调修改/
 
 # Python & Blender Caches / Backups
 __pycache__/

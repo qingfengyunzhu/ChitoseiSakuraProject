@@ -1,25 +1,25 @@
 {
-  "mesh_objects": 2196,
-  "unique_mesh_datablocks": 36,
-  "total_polygons_instanced": 490942,
-  "furniture_instances": 2142,
+  "mesh_objects": 2414,
+  "unique_mesh_datablocks": 38,
+  "total_polygons_instanced": 730595,
+  "furniture_instances": 2272,
   "main_building_floors": [
     {
       "floor": 1,
       "rooms": 33,
-      "doors_placed": 44,
+      "doors_placed": 42,
       "interior_stairs": 8
     },
     {
       "floor": 2,
       "rooms": 34,
-      "doors_placed": 42,
-      "interior_stairs": 8
+      "doors_placed": 37,
+      "interior_stairs": 7
     },
     {
       "floor": 3,
       "rooms": 30,
-      "doors_placed": 50,
+      "doors_placed": 48,
       "interior_stairs": 7
     }
   ],
@@ -36,13 +36,5 @@
     "校史馆",
     "天文台"
   ],
-  "rendered_files": [
-    "D:\\ComputerScience\\WorkSpace\\261214_school_model\\blender_campus\\output\\renders\\cam_ortho_top.png",
-    "D:\\ComputerScience\\WorkSpace\\261214_school_model\\blender_campus\\output\\renders\\cam_aerial_sw.png",
-    "D:\\ComputerScience\\WorkSpace\\261214_school_model\\blender_campus\\output\\renders\\cam_aerial_ne.png",
-    "D:\\ComputerScience\\WorkSpace\\261214_school_model\\blender_campus\\output\\renders\\cam_courtyard.png",
-    "D:\\ComputerScience\\WorkSpace\\261214_school_model\\blender_campus\\output\\renders\\cam_cutaway_2f.png",
-    "D:\\ComputerScience\\WorkSpace\\261214_school_model\\blender_campus\\output\\renders\\cam_interior_classroom.png"
-  ],
-  "elapsed_seconds": 31.56
+  "elapsed_seconds": 6.4
 }

@@ -151,10 +151,19 @@ export function openBlackboardModal(opts: {
     redraw();
   };
 
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cleanup();
+    }
+  };
   const cleanup = () => {
+    window.removeEventListener("keydown", onKeyDown, true);
     rootEl.innerHTML = "";
     onClose();
   };
+  window.addEventListener("keydown", onKeyDown, true);
   document.getElementById("bb-close")!.onclick = cleanup;
   document.getElementById("bb-modal-bg")!.onclick = (e) => {
     if ((e.target as HTMLElement).id === "bb-modal-bg") cleanup();
@@ -176,6 +185,23 @@ export function openPhotoWallModal(opts: {
   onClose: () => void;
 }): void {
   const { rootEl, onRefresh, onOpenBbs, onClose } = opts;
+
+  let closed = false;
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cleanup();
+    }
+  };
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener("keydown", onKeyDown, true);
+    rootEl.innerHTML = "";
+    onClose();
+  };
+  window.addEventListener("keydown", onKeyDown, true);
 
   const renderGallery = (entries: PhotoWallEntry[]) => {
     rootEl.innerHTML = `
@@ -218,10 +244,6 @@ export function openPhotoWallModal(opts: {
       </div>
     `;
 
-    const cleanup = () => {
-      rootEl.innerHTML = "";
-      onClose();
-    };
     document.getElementById("pw-wall-close")!.onclick = cleanup;
     document.getElementById("pw-wall-bg")!.onclick = (e) => {
       if ((e.target as HTMLElement).id === "pw-wall-bg") cleanup();
@@ -250,7 +272,7 @@ export function openPhotoWallModal(opts: {
 }
 
 /**
- * 3. Campus Broadcast Radio Console Modal (2F 放送室 · Zero-Bandwidth Sync)
+ * 3. Campus Broadcast Radio Console Modal (2F 放送室 · Minimalist & ESC-closable)
  */
 export function openRadioModal(opts: {
   rootEl: HTMLElement;
@@ -259,46 +281,59 @@ export function openRadioModal(opts: {
   onClose: () => void;
 }): void {
   const { rootEl, radioEngine, onControl, onClose } = opts;
+  let closed = false;
+  let volValue = 28;
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cleanup();
+    }
+  };
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener("keydown", onKeyDown, true);
+    rootEl.innerHTML = "";
+    onClose();
+  };
+
+  window.addEventListener("keydown", onKeyDown, true);
 
   const renderRadio = (state: RadioState) => {
     const activeTrack = radioEngine.getTrackInfo(state.trackId);
     rootEl.innerHTML = `
       <div class="modal-backdrop" id="radio-bg">
-        <div class="jb-card" style="width:min(540px, 92vw); display:flex; flex-direction:column; gap:14px;">
+        <div class="jb-card" style="width:min(440px, 90vw); display:flex; flex-direction:column; gap:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div>
-              <div class="jb-kicker">2F 放送室 · 零带宽全服点歌</div>
-              <div class="jb-card-title" style="font-size:19px; margin-top:4px;">千岁樱校园广播站</div>
-            </div>
-            <button id="radio-close" class="btn btn-ghost btn-sm">✕ 关闭</button>
+            <div class="jb-card-title" style="font-size:17px;">校园广播站</div>
+            <button id="radio-close" class="btn btn-ghost btn-sm" title="关闭 [ESC]">✕</button>
           </div>
 
           <div class="radio-now-card">
-            <div style="font-size:11px; color:var(--primary); font-weight:700;">
-              ${state.playing ? "● ON AIR · 全服同步播放中" : "○ STANDBY · 广播暂停中"} · DJ：${escapeHtml(state.djNickname)}
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+              <div style="font-size:15px; font-weight:700; color:var(--card-foreground);">${escapeHtml(activeTrack.title)}</div>
+              <span style="font-size:11px; color:var(--primary); font-weight:600;">${state.playing ? "播放中" : "已暂停"}</span>
             </div>
-            <div style="font-size:16px; font-weight:700; margin:4px 0; color:var(--card-foreground);">${escapeHtml(activeTrack.title)}</div>
-            <div style="font-size:12px; color:var(--muted-foreground);">${escapeHtml(activeTrack.artist)} · ${escapeHtml(activeTrack.mood)}</div>
-            <div style="display:flex; gap:10px; align-items:center; margin-top:10px;">
+            <div style="display:flex; gap:8px; align-items:center; margin-top:10px;">
               <button id="radio-toggle-play" class="btn btn-primary btn-sm" style="width:auto;">
-                ${state.playing ? "⏸ 全服暂停" : "▶ 全服播放"}
+                ${state.playing ? "⏸ 暂停" : "▶ 播放"}
               </button>
               <button id="radio-mute" class="btn btn-ghost btn-sm">
-                ${radioEngine.isMuted() ? "🔇 已静音" : "🔊 静音"}
+                ${radioEngine.isMuted() ? "🔇" : "🔊"}
               </button>
-              <input id="radio-vol" type="range" min="0" max="100" value="28" style="flex:1; accent-color:var(--primary);" />
+              <input id="radio-vol" type="range" min="0" max="100" value="${volValue}" style="flex:1; accent-color:var(--primary);" />
             </div>
           </div>
 
-          <div style="display:flex; flex-direction:column; gap:7px;">
+          <div style="display:flex; flex-direction:column; gap:6px;">
             ${CAMPUS_RADIO_TRACKS.map(
               (t) => `
               <button class="radio-track-item ${t.id === state.trackId ? "active" : ""}" data-track="${t.id}">
-                <div>
-                  <div style="font-weight:700; font-size:13px;">${escapeHtml(t.title)}</div>
-                  <div style="font-size:11px; color:var(--muted-foreground);">${escapeHtml(t.mood)}</div>
-                </div>
-                <span style="font-size:11px; color:var(--primary); font-weight:700;">${t.id === state.trackId && state.playing ? "播放中" : "点播 ▸"}</span>
+                <span style="font-weight:600; font-size:13px;">${escapeHtml(t.title)}</span>
+                <span style="font-size:11px; color:var(--primary); font-weight:600;">${t.id === state.trackId && state.playing ? "●" : "▸"}</span>
               </button>
             `,
             ).join("")}
@@ -307,10 +342,6 @@ export function openRadioModal(opts: {
       </div>
     `;
 
-    const cleanup = () => {
-      rootEl.innerHTML = "";
-      onClose();
-    };
     document.getElementById("radio-close")!.onclick = cleanup;
     document.getElementById("radio-bg")!.onclick = (e) => {
       if ((e.target as HTMLElement).id === "radio-bg") cleanup();
@@ -325,7 +356,10 @@ export function openRadioModal(opts: {
       renderRadio(radioEngine.getState());
     };
     const volEl = document.getElementById("radio-vol") as HTMLInputElement;
-    volEl.oninput = () => radioEngine.setVolume(Number(volEl.value) / 100);
+    volEl.oninput = () => {
+      volValue = Number(volEl.value);
+      radioEngine.setVolume(volValue / 100);
+    };
 
     rootEl.querySelectorAll<HTMLButtonElement>("[data-track]").forEach((btn) => {
       btn.onclick = () => {

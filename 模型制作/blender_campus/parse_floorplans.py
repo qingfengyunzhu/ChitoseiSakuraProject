@@ -219,20 +219,23 @@ def _classify_stairs(floor_num: int, grid: np.ndarray, rgb_f1: np.ndarray) -> li
     used_cells = np.zeros_like(grid, dtype=bool)
 
     # 1) First register canonical interior staircases (exact alignment across floors)
+    # Note: Library stair (108,100)-(110,106) connects Library 1F -> 2F ONLY (no 3F above library!)
     canon_list = list(room_registry.INTERIOR_STAIRS)
     if floor_num in (1, 2):
         canon_list.extend(room_registry.INTERIOR_STAIRS_1F_2F_ONLY)
 
+    lib_only_boxes = {(c0, r0, c1, r1) for (c0, r0, c1, r1, _, _) in room_registry.INTERIOR_STAIRS_1F_2F_ONLY}
     for c0, r0, c1, r1, default_dir, name in canon_list:
         sub = grid[r0:r1, c0:c1] == config.CID_STAIR
         if np.any(sub):
             used_cells[r0:r1, c0:c1] |= sub
             arrow = _detect_arrow_direction(rgb_f1, c0, r0, c1, r1) or default_dir
+            is_lib_2f_top = floor_num == 2 and (c0, r0, c1, r1) in lib_only_boxes
             stairs.append(
                 {
                     "floor": floor_num,
                     "name": name,
-                    "kind": "interior_stair",
+                    "kind": "stair_landing_top" if is_lib_2f_top else "interior_stair",
                     "bbox": [c0, r0, c1, r1],
                     "direction": arrow,
                 }

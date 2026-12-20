@@ -19,7 +19,7 @@ export type ExpressionName =
 
 export type TimePreset = "morning" | "afternoon" | "sunset" | "night";
 
-export type WeatherType = "clear" | "rain";
+export type WeatherType = "clear" | "cloudy" | "rain" | "snow";
 
 export type CameraViewMode = "third_back" | "first_person" | "third_front";
 
@@ -86,6 +86,7 @@ export interface CharacterCatalogItem {
   hasIllustration: boolean;
   notes: string;
   glbUrl: string;
+  portraitUrl?: string;
   hairColor?: string;
   eyeColor?: string;
   birthday?: string;
@@ -124,6 +125,19 @@ export interface UserDossierProfile {
   boundCharId: string | null;
   isMe: boolean;
   online: boolean;
+  character: CharacterCatalogItem | null;
+}
+
+export interface AdminUserRecord {
+  qq: string;
+  nickname: string;
+  role: "admin" | "member";
+  boundCharId: string | null;
+  mustChangePassword: boolean;
+  createdAt: number;
+  lastLoginAt: number | null;
+  online: boolean;
+  isMe: boolean;
   character: CharacterCatalogItem | null;
 }
 
@@ -172,10 +186,12 @@ export interface RoomMeta {
 export interface LandmarkMeta {
   id: string;
   label: string;
+  floor?: number;
   pos: [number, number, number];
 }
 
 export interface WallSegmentMeta {
+  floor?: number;
   x0: number;
   z0: number;
   x1: number;
@@ -185,6 +201,7 @@ export interface WallSegmentMeta {
 
 export interface DoorMeta {
   id: string;
+  floor?: number;
   axis: "X" | "Z";
   p0: [number, number, number];
   p1: [number, number, number];
@@ -199,7 +216,56 @@ export interface DoorMeta {
   openable: boolean;
 }
 
+export interface StairFlightMeta {
+  id: string;
+  name: string;
+  fromFloor: number;
+  toFloor: number;
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  y0: number;
+  y1: number;
+  direction: "N" | "S" | "E" | "W";
+  landing: number;
+}
+
+export interface LampSpotMeta {
+  floor: number;
+  pos: [number, number, number];
+  kind: "room" | "corridor" | "gym" | "outdoor_flood";
+}
+
+export interface OpenStandaloneZoneMeta {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  groundY: number;
+  isIndoors: boolean;
+  label: string;
+  stage?: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+    stairMinX: number;
+    stairMaxX: number;
+    stairMaxZ: number;
+    topY: number;
+  };
+}
+
+export interface FloorGridMeta {
+  floor: number;
+  floor_y: number;
+  grid_b64: string;
+  room_id_grid_b64: string;
+}
+
 export interface FurnitureColliderMeta {
+  floor?: number;
   minX: number;
   maxX: number;
   minZ: number;
@@ -210,6 +276,7 @@ export interface FurnitureColliderMeta {
 
 export interface ChairSpotMeta {
   id: string;
+  floor?: number;
   roomName: string;
   label: string;
   pos: [number, number, number];
@@ -222,8 +289,13 @@ export interface CampusMeta {
   grid_w: number;
   grid_h: number;
   cell_m: number;
+  floor_height?: number;
   floor1_y: number;
   outdoor_y: number;
+  open_standalone_bounds?: {
+    playground?: OpenStandaloneZoneMeta;
+    gym_1?: OpenStandaloneZoneMeta;
+  };
   cell_types: {
     empty: number;
     orange_l: number;
@@ -233,15 +305,20 @@ export interface CampusMeta {
     parking: number;
     road: number;
     courtyard: number;
+    atrium?: number;
+    skybridge?: number;
   };
   default_spawn: [number, number, number];
   open_room_ids: number[];
   locked_room_ids: number[];
+  floors?: Record<string, FloorGridMeta>;
   rooms: RoomMeta[];
   walls?: WallSegmentMeta[];
   doors?: DoorMeta[];
+  stairs?: StairFlightMeta[];
   furniture_colliders?: FurnitureColliderMeta[];
   chairs?: ChairSpotMeta[];
+  lamps?: LampSpotMeta[];
   landmarks: LandmarkMeta[];
   grid_b64: string;
   room_id_grid_b64: string;

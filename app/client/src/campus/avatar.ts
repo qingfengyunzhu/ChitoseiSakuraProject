@@ -203,8 +203,8 @@ export class CharacterAvatar {
       if (this.disposed) return;
 
       const cloned = SkeletonUtils.clone(gltf.scene);
-      // YSM Bedrock models face -Z; rotate 180° so local forward matches +Z movement
-      cloned.rotation.y = Math.PI;
+      // Exported YSM GLB models already face +Z (matching movement forward & selfie front camera)
+      cloned.rotation.y = 0;
 
       cloned.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {

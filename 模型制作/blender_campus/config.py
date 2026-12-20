@@ -10,10 +10,15 @@ RENDERS_DIR = OUTPUT_DIR / "renders"
 LAYOUT_JSON_PATH = OUTPUT_DIR / "campus_layout.json"
 BLEND_OUTPUT_PATH = OUTPUT_DIR / "school_campus.blend"
 
+def _resolve_floorplan(filename: str) -> Path:
+    in_assets = WORKSPACE_DIR / "素材" / filename
+    return in_assets if in_assets.exists() else WORKSPACE_DIR / filename
+
+
 FLOORPLAN_FILES = {
-    1: WORKSPACE_DIR / "地图_1F.png",
-    2: WORKSPACE_DIR / "地图_2F.png",
-    3: WORKSPACE_DIR / "地图_3F.png",
+    1: _resolve_floorplan("地图_1F.png"),
+    2: _resolve_floorplan("地图_2F.png"),
+    3: _resolve_floorplan("地图_3F.png"),
 }
 
 # Exact pixel-to-world scale verified from 12m*9m = 128px*96px scale bar
