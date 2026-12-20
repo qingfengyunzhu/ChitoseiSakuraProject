@@ -177,7 +177,7 @@ export class CharacterAvatar {
       this.showBubble(snapshot.bubble.text, snapshot.bubble.expiresAt - Date.now());
     }
 
-    const resolvedUrl = `/assets/ysm_characters/${encodeURIComponent(snapshot.charId)}.glb?v=ysm2`;
+    const resolvedUrl = `/assets/ysm_characters/${encodeURIComponent(snapshot.charId)}.glb?v=ysm3`;
     this.loadModel(loader, resolvedUrl);
   }
 

@@ -19,6 +19,7 @@ CHARACTERS_JSON = WORKSPACE / "app" / "shared" / "characters.json"
 OUT_DIR = WORKSPACE / "app" / "client" / "public" / "assets" / "portraits"
 
 SOURCE_DIRS = [
+    WORKSPACE / "素材" / "立绘" / "drive-download-20261220T074738Z-1-001",
     WORKSPACE / "素材" / "立绘" / "outputs_1216",
     WORKSPACE / "素材" / "立绘" / "drive-download-20261215T133651Z-1-001",
     WORKSPACE / "素材" / "立绘" / "旧立绘",

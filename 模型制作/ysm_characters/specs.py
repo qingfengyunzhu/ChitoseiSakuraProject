@@ -208,6 +208,14 @@ CHARACTER_SPECS: list[YSMCharSpec] = [
         accessories=["bow_red_braid_l"],
         notes="暖梅紫及肩发+左侧麻花辫与红蝴蝶结, 紫粉瞳",
     ),
+    YSMCharSpec(
+        char_id="45_uehara_haruka", name_cn="上原 遥", alias="Luminous", group="1A",
+        height_cm=163.0, bust="B",
+        hair_color=(202, 164, 134), hair_style="low_bun", bangs="side_sweep",
+        eye_left=(118, 134, 174), eye_right=(118, 134, 174),
+        default_expr="Neutral",
+        notes="奶茶棕过肩直发颈后松散低发髻+三七偏分斜刘海+下颌鬓角碎发, 雾灰蓝瞳, 学生会/爵士乐部",
+    ),
 
     # =========================================================================
     # 高一B班 (Class 1-B) — 16 students
@@ -224,12 +232,12 @@ CHARACTER_SPECS: list[YSMCharSpec] = [
     YSMCharSpec(
         char_id="03_amemiya_nauta", name_cn="雨宮 泣歌", alias="娜歌", group="1B",
         height_cm=165.0, bust="D",
-        hair_color=(42, 84, 206), hair_tip_color=(46, 224, 232),
+        hair_color=(42, 50, 106), hair_tip_color=None,
         hair_style="waist_long", bangs="straight",
-        eye_left=(148, 64, 214), eye_right=(148, 64, 214),
+        eye_left=(156, 62, 186), eye_right=(156, 62, 186),
         mole="lip_left",
         accessories=["glasses_red_deco"],
-        notes="宝蓝长直发+青蓝渐变发尾, 紫瞳, 红框眼镜, 唇左下痣, D罩杯",
+        notes="深藏青蓝及腰长直发(更新三视图，无青色渐变), 紫瞳, 红框眼镜, 唇左下痣, D罩杯",
     ),
     YSMCharSpec(
         char_id="09_hayashi_yuya", name_cn="林 游野", alias="长7溯时", group="1B",

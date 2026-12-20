@@ -273,6 +273,8 @@ def _build_hair_bones(spec: YSMCharSpec) -> list[dict[str, Any]]:
         lock_h = 7.5
     elif style in ("high_ponytail", "mid_ponytail", "twintails_long"):
         lock_h = 6.6
+    elif style == "low_bun":
+        lock_h = 7.8
     else:
         lock_h = 5.6
 
@@ -280,8 +282,8 @@ def _build_hair_bones(spec: YSMCharSpec) -> list[dict[str, Any]]:
     r_tile = "hair_streak" if (spec.hair_streak_color and spec.hair_streak_side == "right") else ("hair_tip" if has_split else ("hair_tip" if (has_tip and style == "wavy_long") else "hair_outer"))
     l_tile = "hair_streak" if (spec.hair_streak_color and spec.hair_streak_side == "left") else ("hair_split" if has_split else ("hair_tip" if (has_tip and style == "wavy_long") else "hair_outer"))
 
-    tilt_z = 9.0 if style == "inward_bob" else (-14.0 if spec.hair_tip_flip else 3.0)
-    lock_w = 1.48 if style == "hime_cut" else (1.36 if style == "fluffy_wavy_bob" else 1.22)
+    tilt_z = 9.0 if style == "inward_bob" else (-14.0 if spec.hair_tip_flip else (1.5 if style == "low_bun" else 3.0))
+    lock_w = 1.48 if style == "hime_cut" else (1.36 if style == "fluffy_wavy_bob" else (0.96 if style == "low_bun" else 1.22))
 
     corner: list[dict[str, Any]] = [
         # Front cheek-framing locks (upper + tapered lower tip segment like End-夜影!)
@@ -308,7 +310,10 @@ def _build_hair_bones(spec: YSMCharSpec) -> list[dict[str, Any]]:
     ]
 
     # Mid-side volumetric ear curtains (layered in 2 stepped strands per side!)
-    curt_h = lock_h + (0.9 if style in ("shoulder_long", "inward_bob", "shoulder_bob", "wavy_long", "fluffy_wavy_bob") else 0.0)
+    if style == "low_bun":
+        curt_h = 4.0
+    else:
+        curt_h = lock_h + (0.9 if style in ("shoulder_long", "inward_bob", "shoulder_bob", "wavy_long", "fluffy_wavy_bob") else 0.0)
     curt_y0 = 37.8 - curt_h
     curt_tilt = 12.0 if style == "inward_bob" else (-15.0 if spec.hair_tip_flip else -3.0)
     for z_seg, d_seg, extra_h in [(-2.05, 1.95, 0.0), (-0.15, 2.05, 0.45)]:
@@ -420,6 +425,24 @@ def _build_hair_bones(spec: YSMCharSpec) -> list[dict[str, Any]]:
             make_cube((-1.95, py - 13.0, 5.25), (3.90, 7.0, 2.10), tail_tile, pivot=(0, py - 6.4, 5.6), rotation=(8, 0, 0)),
         ]
         bones.append(make_bone("PonyTail", "Hair", (0, py, 4.1), pt_cubes))
+
+    elif style == "low_bun":
+        # Loose sculpted low chignon bun at the nape of the neck (上原遥)
+        bun_cubes = [
+            # Gathered base knot at nape
+            make_cube((-1.65, 33.90, 3.35), (3.30, 2.30, 1.40), "hair_outer"),
+            # Main rounded bun core
+            make_cube((-2.15, 33.45, 3.85), (4.30, 2.95, 1.85), "hair_outer", pivot=(0, 34.9, 4.6), rotation=(6, 0, 0)),
+            # Stepped rounded outer dome layer
+            make_cube((-1.55, 33.95, 5.20), (3.10, 2.05, 0.85), "hair_outer", pivot=(0, 34.9, 5.4), rotation=(6, 0, 0)),
+            # Soft twisted top/bottom volume wraps
+            make_cube((-1.70, 36.15, 4.10), (3.40, 0.65, 1.20), "hair_outer"),
+            make_cube((-1.60, 33.05, 4.05), (3.20, 0.55, 1.25), "hair_outer"),
+            # Subtle loose wispy nape tufts under the bun
+            make_cube((-1.35, 32.15, 3.55), (0.65, 1.25, 0.65), "hair_outer", pivot=(-1.0, 33.3, 3.8), rotation=(12, 0, -14)),
+            make_cube((0.75, 32.25, 3.60), (0.65, 1.15, 0.65), "hair_outer", pivot=(1.0, 33.3, 3.8), rotation=(14, 0, 16)),
+        ]
+        bones.append(make_bone("LowBun", "Hair", (0, 34.8, 4.1), bun_cubes))
 
     elif style == "side_tail_left":
         bones.append(make_bone("SideTail", "Hair", (4.1, 37.4, -0.1), [

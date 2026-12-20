@@ -29,20 +29,22 @@ import bpy
 import bmesh
 from mathutils import Matrix, Vector, Euler
 
-WORKSPACE = r"D:\ComputerScience\WorkSpace\261214_school_model"
-if WORKSPACE not in sys.path:
-    sys.path.insert(0, WORKSPACE)
+PKG_DIR = os.path.dirname(os.path.abspath(__file__))
+MODEL_ROOT = os.path.dirname(PKG_DIR)
+WORKSPACE = os.path.dirname(MODEL_ROOT)
+if MODEL_ROOT not in sys.path:
+    sys.path.insert(0, MODEL_ROOT)
 
 from ysm_characters.specs import CHARACTER_SPECS, SPEC_BY_ID, YSMCharSpec
 from ysm_characters.animations import ACTION_CLIPS, EXPRESSION_POSES, STATIC_ACTION_POSES
 
 NOMINAL_HEIGHT_UNITS = 40.5
 
-PACKS_ROOT = os.path.join(WORKSPACE, "ysm_characters", "packs")
-OUTPUT_ROOT = os.path.join(WORKSPACE, "ysm_characters", "output")
+PACKS_ROOT = os.path.join(PKG_DIR, "packs")
+OUTPUT_ROOT = os.path.join(PKG_DIR, "output")
 RENDERS_ROOT = os.path.join(OUTPUT_ROOT, "renders")
 GLB_ROOT = os.path.join(OUTPUT_ROOT, "glb")
-CAMPUS_BLEND = os.path.join(WORKSPACE, "blender_campus", "output", "school_campus.blend")
+CAMPUS_BLEND = os.path.join(MODEL_ROOT, "blender_campus", "output", "school_campus.blend")
 
 SCALE = 1.0 / 16.0  # 16 Bedrock units = 1 Blender unit before world_scale
 
@@ -816,16 +818,66 @@ def build_master_blend_and_glbs(export_glbs: bool = True) -> dict[str, Any]:
     return audit
 
 
+def export_selected_glbs(char_ids: list[str], render_out: str = "") -> list[dict[str, Any]]:
+    """Fast incremental build: export specific character GLBs (with full NLA animations) & optional turnaround render."""
+    os.makedirs(GLB_ROOT, exist_ok=True)
+    results = []
+    for cid in char_ids:
+        spec = SPEC_BY_ID[cid]
+        clear_scene()
+        rig, mesh = import_ysm_character(spec, location=(0.0, 0.0, 0.0), rotation_z_deg=0.0)
+        actions = bake_all_actions_to_armature(rig)
+        glb_path = os.path.join(GLB_ROOT, f"{spec.char_id}.glb")
+        bpy.ops.object.select_all(action="DESELECT")
+        rig.select_set(True)
+        mesh.select_set(True)
+        bpy.context.view_layer.objects.active = rig
+        bpy.ops.export_scene.gltf(
+            filepath=glb_path,
+            export_format="GLB",
+            use_selection=True,
+            export_animations=True,
+            export_animation_mode="NLA_TRACKS",
+            export_nla_strips=True,
+            export_skins=True,
+            export_materials="EXPORT",
+            export_texcoords=True,
+            export_normals=True,
+        )
+        results.append({
+            "char_id": spec.char_id,
+            "name_cn": spec.name_cn,
+            "verts": len(mesh.data.vertices),
+            "faces": len(mesh.data.polygons),
+            "actions_baked": len(actions),
+            "glb_path": glb_path,
+            "glb_bytes": os.path.getsize(glb_path),
+        })
+
+    if render_out:
+        os.makedirs(os.path.dirname(render_out), exist_ok=True)
+        render_hero_turnarounds(char_ids, render_out)
+    return results
+
+
 def main():
     argv = sys.argv
     extra = argv[argv.index("--") + 1:] if "--" in argv else []
     parser = argparse.ArgumentParser()
-    parser.add_argument("--mode", choices=["prototype", "full"], default="prototype")
+    parser.add_argument("--mode", choices=["prototype", "full", "only"], default="prototype")
+    parser.add_argument("--only", type=str, default="", help="Comma-separated char_ids for --mode only")
+    parser.add_argument("--render-out", type=str, default="", help="Optional turnaround PNG path for --mode only")
     parser.add_argument("--no-glb", action="store_true")
     args = parser.parse_args(extra)
 
     t0 = time.time()
     os.makedirs(RENDERS_ROOT, exist_ok=True)
+
+    if args.mode == "only":
+        ids = [x.strip() for x in args.only.split(",") if x.strip()]
+        res = export_selected_glbs(ids, render_out=args.render_out)
+        print(f"Exported {len(res)} GLBs in {time.time() - t0:.1f}s: {json.dumps(res, ensure_ascii=False)}")
+        return
 
     if args.mode == "prototype":
         print("[1/4] Rendering 10-hero turnaround sheet (front + back)...")

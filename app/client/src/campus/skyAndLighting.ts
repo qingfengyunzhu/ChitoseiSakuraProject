@@ -323,17 +323,17 @@ export class TohokuAtmosphereController {
     this.skyMesh.renderOrder = -10;
     scene.add(this.skyMesh);
 
-    // 14 proximity-pooled warm interior PointLights (bright & zero WebGL shader-limit risk!)
+    // 14 proximity-pooled warm interior PointLights (calibrated decay for dense 600-lamp campus)
     const poolSize = 14;
     for (let i = 0; i < poolSize; i++) {
-      const pl = new THREE.PointLight(0xffe5b8, 0, 22, 1.35);
+      const pl = new THREE.PointLight(0xffe5b8, 0, 16, 1.75);
       pl.visible = false;
       this.interiorLightsGroup.add(pl);
       this.lampPool.push(pl);
     }
 
-    // Soft indoor ambient fill that follows player ONLY indoors at night for crisp shadow-free readability
-    this.indoorFillLight = new THREE.PointLight(0xffe9c7, 0, 18, 1.15);
+    // Subtle soft indoor fill that follows player ONLY indoors at night
+    this.indoorFillLight = new THREE.PointLight(0xffe9c7, 0, 14, 1.5);
     this.indoorFillLight.visible = false;
     this.interiorLightsGroup.add(this.indoorFillLight);
 
@@ -469,9 +469,9 @@ export class TohokuAtmosphereController {
     hemiLight.intensity = 0.42 + 0.68 * dayFactor * (1 - weatherOvercast * 0.18);
     ambientLight.intensity = 0.24 + 0.16 * dayFactor;
 
-    // ==================== Interior Lighting (OFF in Daytime, ON & Bright at Night!) ====================
+    // ==================== Interior Lighting (OFF in Daytime, Warm & Glare-Free at Night) ====================
     const lampOn = nightFactor > 0.04;
-    const lampGlow = lampOn ? 2.6 * nightFactor : 0;
+    const lampGlow = lampOn ? 1.65 * nightFactor : 0;
     for (const mat of this.lampMaterials) {
       mat.emissiveIntensity = lampGlow;
     }
@@ -490,15 +490,15 @@ export class TohokuAtmosphereController {
         const dx = lamp.pos[0] - playerPos.x;
         const dy = lamp.pos[1] - (playerPos.y + 2.4);
         const dz = lamp.pos[2] - playerPos.z;
-        const maxDist = lamp.kind === "outdoor_flood" ? 64 : lamp.kind === "gym" ? 50 : 46;
+        const maxDist = lamp.kind === "outdoor_flood" ? 64 : lamp.kind === "gym" ? 50 : 42;
         const distSq = dx * dx + dz * dz + dy * dy * (lamp.kind === "room" || lamp.kind === "corridor" ? 1.8 : 0.45);
         if (distSq > maxDist * maxDist) continue;
-        const floorPenalty = lamp.floor === playerFloor ? 1.0 : 2.6;
+        const floorPenalty = lamp.floor === playerFloor ? 1.0 : 2.8;
         scored.push({ lamp, score: distSq * floorPenalty });
       }
       scored.sort((a, b) => a.score - b.score);
 
-      const baseLampIntensity = 18.0 * nightFactor;
+      const baseLampIntensity = 6.8 * nightFactor;
       for (let i = 0; i < this.lampPool.length; i++) {
         const pl = this.lampPool[i];
         const pick = scored[i];
@@ -506,14 +506,14 @@ export class TohokuAtmosphereController {
           pl.visible = true;
           pl.position.set(pick.lamp.pos[0], pick.lamp.pos[1], pick.lamp.pos[2]);
           if (pick.lamp.kind === "gym") {
-            pl.distance = 34;
-            pl.intensity = baseLampIntensity * 2.2;
+            pl.distance = 28;
+            pl.intensity = baseLampIntensity * 2.4;
           } else if (pick.lamp.kind === "outdoor_flood") {
-            pl.distance = 52;
-            pl.intensity = baseLampIntensity * 3.0;
+            pl.distance = 48;
+            pl.intensity = baseLampIntensity * 3.5;
           } else {
-            pl.distance = 22;
-            pl.intensity = pick.lamp.kind === "room" ? baseLampIntensity : baseLampIntensity * 0.85;
+            pl.distance = 16;
+            pl.intensity = pick.lamp.kind === "room" ? baseLampIntensity : baseLampIntensity * 0.78;
           }
         } else {
           pl.visible = false;
@@ -521,18 +521,18 @@ export class TohokuAtmosphereController {
         }
       }
 
-      // Smooth warm interior fill right above player when indoors at night
+      // Gentle warm indoor fill right above player when indoors at night
       if (isIndoors) {
         this.indoorFillLight.visible = true;
         this.indoorFillLight.position.set(playerPos.x, playerPos.y + 2.45, playerPos.z);
-        this.indoorFillLight.intensity = 5.5 * nightFactor;
+        this.indoorFillLight.intensity = 1.8 * nightFactor;
       } else {
         this.indoorFillLight.visible = false;
         this.indoorFillLight.intensity = 0;
       }
     }
 
-    return 1.08 + 0.08 * dayFactor;
+    return 0.96 + 0.16 * dayFactor;
   }
 
   dispose(): void {

@@ -6,6 +6,7 @@ import bpy
 import numpy as np
 
 from . import config
+from . import lamp_plan
 from . import mesh_utils
 
 
@@ -204,12 +205,41 @@ def build_furniture(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> int
     assets = _build_asset_library(mat_lib)
     total_placed = 0
 
+    use_annotated_lamps = lamp_plan.has_annotated_lamp_maps()
+    custom_lamps_by_floor = lamp_plan.compute_lamp_plan(layout) if use_annotated_lamps else {}
+
     for fnum in (1, 2, 3):
         fcol = mesh_utils.ensure_collection(f"Furniture_{fnum}F", parent=root_col)
         fd = layout["floors"][fnum]
         rid_grid = fd["room_id_grid"]
         zf = config.floor_z(fnum)
         z_ceil = zf + config.FLOOR_HEIGHT - config.SLAB_THICKNESS
+
+        # Place real 3D Taisho pendant lamp fixtures for ALL annotated room & corridor lamps on this floor
+        if use_annotated_lamps:
+            r_idx, c_idx = 1, 1
+            for lspec in custom_lamps_by_floor.get(fnum, []):
+                lkind = lspec["kind"]
+                if lkind == "room":
+                    _place_instance(
+                        f"{lspec['label']}_RoomLamp_{r_idx}",
+                        assets["pendant_lamp"],
+                        fcol,
+                        (lspec["x"], lspec["y"], z_ceil),
+                        0.0,
+                    )
+                    total_placed += 1
+                    r_idx += 1
+                elif lkind == "corridor":
+                    _place_instance(
+                        f"{lspec['label']}_CorrLamp_{c_idx}",
+                        assets["pendant_lamp"],
+                        fcol,
+                        (lspec["x"], lspec["y"], z_ceil),
+                        0.0,
+                    )
+                    total_placed += 1
+                    c_idx += 1
 
         for rm in fd["rooms"]:
             c0, r0, c1, r1 = _largest_inscribed_rect(rid_grid, rm["id"])
@@ -222,8 +252,8 @@ def build_furniture(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> int
             if w < 2.8 or h < 2.8:
                 continue
 
-            # Hang Taisho milk-glass globe pendant lamps from room ceilings
-            if w >= 4.5 and h >= 4.5 and cat not in ("storage", "machine"):
+            # Fallback heuristic lamps ONLY if no annotated lamp maps exist
+            if not use_annotated_lamps and w >= 4.5 and h >= 4.5 and cat not in ("storage", "machine"):
                 lx_pts = [x0 + w * 0.30, x0 + w * 0.70] if w >= 7.5 else [cx]
                 ly_pts = [y0 + h * 0.32, y0 + h * 0.68] if h >= 7.0 else [cy]
                 lidx = 1

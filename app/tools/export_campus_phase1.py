@@ -852,12 +852,14 @@ def extract_all_floors_furniture_chairs_and_lamps(
                     continue
                 loc = obj.location
 
-                if "_Lamp_" in obj.name:
+                if "_Lamp_" in obj.name or "_RoomLamp_" in obj.name or "_CorrLamp_" in obj.name:
+                    # Place light source at the EXACT geometric center of Asset_TaishoPendantLamp's milk-glass globe (z - 0.76)
+                    lkind = "corridor" if "_CorrLamp_" in obj.name else "room"
                     lamps.append(
                         {
                             "floor": fnum,
-                            "pos": [round(float(loc.x), 2), round(float(loc.z) - 0.72, 2), round(-float(loc.y), 2)],
-                            "kind": "room",
+                            "pos": [round(float(loc.x), 2), round(float(loc.z) - 0.76, 2), round(-float(loc.y), 2)],
+                            "kind": lkind,
                         }
                     )
                     continue
@@ -945,21 +947,23 @@ def extract_all_floors_furniture_chairs_and_lamps(
                         }
                     )
 
-        # Also add sampled corridor & skybridge ceiling lamp points so hallways are brightly lit at night
-        corr_mask = (grid == campus_cfg.CID_CORRIDOR) | (grid == campus_cfg.CID_SKYBRIDGE)
-        for r in range(2, campus_cfg.GRID_H - 2, 5):
-            for c in range(2, campus_cfg.GRID_W - 2, 6):
-                if corr_mask[r, c]:
-                    bx, by = campus_cfg.cell_to_world_xy(c + 0.5, r + 0.5)
-                    lamps.append(
-                        {
-                            "floor": fnum,
-                            "pos": [round(bx, 2), round(z_ceil - 0.55, 2), round(-by, 2)],
-                            "kind": "corridor",
-                        }
-                    )
+        # Fallback corridor lamp sampling ONLY if no corridor 3D lamp models were placed from annotated maps
+        has_corr_models = any(l["floor"] == fnum and l["kind"] == "corridor" for l in lamps)
+        if not has_corr_models:
+            corr_mask = (grid == campus_cfg.CID_CORRIDOR) | (grid == campus_cfg.CID_SKYBRIDGE)
+            for r in range(2, campus_cfg.GRID_H - 2, 5):
+                for c in range(2, campus_cfg.GRID_W - 2, 6):
+                    if corr_mask[r, c]:
+                        bx, by = campus_cfg.cell_to_world_xy(c + 0.5, r + 0.5)
+                        lamps.append(
+                            {
+                                "floor": fnum,
+                                "pos": [round(bx, 2), round(z_ceil - 0.76, 2), round(-by, 2)],
+                                "kind": "corridor",
+                            }
+                        )
 
-    # ---- Add First Gymnasium (第一体育馆) high-bay lamps, furniture colliders & sittable benches ----
+    # ---- Add First Gymnasium (第一体育馆) high-bay lamps (exact globe center z0 + eh - 1.25), furniture colliders & sittable benches ----
     gym1_spec = layout["site"]["standalone_specs"]["gym_1"]
     gx0, gy0, gx1, gy1 = campus_cfg.bbox_to_world(*gym1_spec["bbox"])
     gcx, gcy = 0.5 * (gx0 + gx1), 0.5 * (gy0 + gy1)
@@ -979,7 +983,7 @@ def extract_all_floors_furniture_chairs_and_lamps(
             lamps.append(
                 {
                     "floor": 1,
-                    "pos": [round(lx, 2), round(gz0 + geh - 1.5, 2), round(-ly, 2)],
+                    "pos": [round(lx, 2), round(gz0 + geh - 1.25, 2), round(-ly, 2)],
                     "kind": "gym",
                 }
             )
@@ -1055,7 +1059,7 @@ def extract_all_floors_furniture_chairs_and_lamps(
             )
     for lx in (pg_x0 + 2.2, pg_x1 - 2.2):
         for ly in (pg_y0 + 2.2, pg_y1 - 2.2):
-            lamps.append({"floor": 1, "pos": [round(lx, 2), 11.2, round(-ly, 2)], "kind": "outdoor_flood"})
+            lamps.append({"floor": 1, "pos": [round(lx, 2), 11.65, round(-ly, 2)], "kind": "outdoor_flood"})
 
     print(
         f"[Export] Extracted {len(colliders)} furniture colliders, {len(chairs)} chairs, and {len(lamps)} ceiling lamps across 1F-3F."

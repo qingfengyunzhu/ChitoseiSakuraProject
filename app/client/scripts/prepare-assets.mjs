@@ -72,8 +72,8 @@ if (fs.existsSync(legacyCharDest)) {
   fs.rmSync(legacyCharDest, { recursive: true, force: true });
 }
 
-// 4. Always sync all 44 YSM character GLBs (~470KB each, ~20MB total) into public/assets/ysm_characters/
-const ysmSrc = path.join(WORKSPACE_ROOT, "ysm_characters", "output", "glb");
+// 4. Always sync all YSM character GLBs (~470KB each) into public/assets/ysm_characters/
+const ysmSrc = path.join(WORKSPACE_ROOT, "模型制作", "ysm_characters", "output", "glb");
 const ysmDest = path.join(CLIENT_ROOT, "public", "assets", "ysm_characters");
 if (fs.existsSync(ysmSrc)) {
   fs.mkdirSync(ysmDest, { recursive: true });

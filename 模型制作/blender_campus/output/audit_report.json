@@ -1,8 +1,8 @@
 {
-  "mesh_objects": 2414,
+  "mesh_objects": 2684,
   "unique_mesh_datablocks": 38,
-  "total_polygons_instanced": 730595,
-  "furniture_instances": 2272,
+  "total_polygons_instanced": 827255,
+  "furniture_instances": 2542,
   "main_building_floors": [
     {
       "floor": 1,
@@ -36,5 +36,5 @@
     "校史馆",
     "天文台"
   ],
-  "elapsed_seconds": 6.4
+  "elapsed_seconds": 7.76
 }

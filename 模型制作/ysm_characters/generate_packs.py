@@ -14,7 +14,7 @@ from .specs import CHARACTER_SPECS, SPEC_BY_ID
 from .ysm_builder import write_ysm_pack
 from .animations import build_ysm_animations_json
 
-PACKS_ROOT = r"D:\ComputerScience\WorkSpace\261214_school_model\ysm_characters\packs"
+PACKS_ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "packs")
 
 
 def main():

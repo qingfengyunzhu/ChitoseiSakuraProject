@@ -300,13 +300,14 @@ export class CampusWorld {
     this.nav = new CampusNavigation(meta);
 
     this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园...");
-    const gltf = await this.gltfLoader.loadAsync("/assets/campus.glb?v=p7");
+    const gltf = await this.gltfLoader.loadAsync("/assets/campus.glb?v=p10");
     if (this.disposed) return meta;
 
     gltf.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        mesh.receiveShadow = true;
+        const isLampMesh = mesh.name.includes("Lamp");
+        mesh.receiveShadow = !isLampMesh;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const m of mats) {
           const std = m as THREE.MeshStandardMaterial;
@@ -314,9 +315,9 @@ export class CampusWorld {
           if (std.map) {
             std.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
           }
-          if (!std.transparent) {
+          if (!std.transparent && !isLampMesh) {
             mesh.castShadow = true;
-          } else {
+          } else if (std.transparent) {
             // Keep vintage glass windows crisp and non-occluding
             std.depthWrite = false;
           }
