@@ -1,0 +1,40 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "神谷 遠終 (Ends)",
+    "authors": [
+      {
+        "name": "Chitosezakura Campus Project",
+        "role": "YSM Pipeline"
+      }
+    ],
+    "license": {
+      "type": "All Rights Reserved"
+    },
+    "extra_info": {
+      "group": "1B",
+      "height_cm": 167.0,
+      "world_scale": 0.6598,
+      "notes": "浅淡紫白及腰长直发, 画面左宝蓝右深红异色瞳"
+    }
+  },
+  "properties": {
+    "height_scale": 1.012,
+    "width_scale": 1.0,
+    "default_texture": "textures/default.png"
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "animation": {
+        "main": "animations/main.animation.json"
+      },
+      "texture": [
+        "textures/default.png"
+      ]
+    }
+  }
+}

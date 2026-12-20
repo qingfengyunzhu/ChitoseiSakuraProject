@@ -1,0 +1,40 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "雨宮 泣歌 (娜歌)",
+    "authors": [
+      {
+        "name": "Chitosezakura Campus Project",
+        "role": "YSM Pipeline"
+      }
+    ],
+    "license": {
+      "type": "All Rights Reserved"
+    },
+    "extra_info": {
+      "group": "1B",
+      "height_cm": 165.0,
+      "world_scale": 0.6519,
+      "notes": "宝蓝长直发+青蓝渐变发尾, 紫瞳, 红框眼镜, 唇左下痣, D罩杯"
+    }
+  },
+  "properties": {
+    "height_scale": 1.0,
+    "width_scale": 1.0,
+    "default_texture": "textures/default.png"
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "animation": {
+        "main": "animations/main.animation.json"
+      },
+      "texture": [
+        "textures/default.png"
+      ]
+    }
+  }
+}

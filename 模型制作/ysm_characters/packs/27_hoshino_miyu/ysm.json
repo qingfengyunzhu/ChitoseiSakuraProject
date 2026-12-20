@@ -1,0 +1,40 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "星野 美由 (章鱼)",
+    "authors": [
+      {
+        "name": "Chitosezakura Campus Project",
+        "role": "YSM Pipeline"
+      }
+    ],
+    "license": {
+      "type": "All Rights Reserved"
+    },
+    "extra_info": {
+      "group": "1B",
+      "height_cm": 163.0,
+      "world_scale": 0.644,
+      "notes": "黑色过肩双马尾+浅粉地雷系挑染发缕, 深黑瞳, 嘴角小痣"
+    }
+  },
+  "properties": {
+    "height_scale": 0.988,
+    "width_scale": 1.0,
+    "default_texture": "textures/default.png"
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "animation": {
+        "main": "animations/main.animation.json"
+      },
+      "texture": [
+        "textures/default.png"
+      ]
+    }
+  }
+}

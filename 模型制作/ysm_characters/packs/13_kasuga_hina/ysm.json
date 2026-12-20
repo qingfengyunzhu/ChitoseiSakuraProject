@@ -1,0 +1,40 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "春日 阳菜 (Alt)",
+    "authors": [
+      {
+        "name": "Chitosezakura Campus Project",
+        "role": "YSM Pipeline"
+      }
+    ],
+    "license": {
+      "type": "All Rights Reserved"
+    },
+    "extra_info": {
+      "group": "1A",
+      "height_cm": 159.0,
+      "world_scale": 0.6281,
+      "notes": "草绿(#86C166)短发+左侧(画面右)细长侧马尾+白色小鸟发卡, 灰紫蓝瞳"
+    }
+  },
+  "properties": {
+    "height_scale": 0.964,
+    "width_scale": 1.0,
+    "default_texture": "textures/default.png"
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "animation": {
+        "main": "animations/main.animation.json"
+      },
+      "texture": [
+        "textures/default.png"
+      ]
+    }
+  }
+}

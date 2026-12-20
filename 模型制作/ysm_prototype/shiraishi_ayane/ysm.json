@@ -1,0 +1,36 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "白石绫音 (Shiraishi Ayane)",
+    "tips": "千岁樱女高 高一A班 — 幻想校园世界观 YSM 风格原型模型",
+    "license": {
+      "type": "All Rights Reserved"
+    },
+    "authors": [
+      {
+        "name": "School Model Prototype",
+        "role": "Model & Texture"
+      }
+    ]
+  },
+  "properties": {
+    "height_scale": 0.7,
+    "width_scale": 0.7,
+    "extra_animation_names": [],
+    "default_texture": "textures/default.png"
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "texture": [
+        "textures/default.png"
+      ],
+      "animation": {
+        "main": "animations/main.animation.json"
+      }
+    }
+  }
+}

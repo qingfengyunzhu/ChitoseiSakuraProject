@@ -1,0 +1,40 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "小岛 白白 (白々)",
+    "authors": [
+      {
+        "name": "Chitosezakura Campus Project",
+        "role": "YSM Pipeline"
+      }
+    ],
+    "license": {
+      "type": "All Rights Reserved"
+    },
+    "extra_info": {
+      "group": "1A",
+      "height_cm": 162.0,
+      "world_scale": 0.64,
+      "notes": "柔和紫发马尾, 紫瞳, 右耳(正面左)银色长方形金属耳坠"
+    }
+  },
+  "properties": {
+    "height_scale": 0.982,
+    "width_scale": 1.0,
+    "default_texture": "textures/default.png"
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "animation": {
+        "main": "animations/main.animation.json"
+      },
+      "texture": [
+        "textures/default.png"
+      ]
+    }
+  }
+}

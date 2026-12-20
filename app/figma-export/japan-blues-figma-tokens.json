@@ -1,0 +1,176 @@
+{
+  "$metadata": {
+    "tokenSetOrder": [
+      "light",
+      "dark",
+      "global"
+    ],
+    "sourceTheme": "https://tweakcn.com/themes/cmmhql9yf000404jshrdebgfj (Japan Blues)"
+  },
+  "global": {
+    "radius": {
+      "sm": {
+        "value": "6px",
+        "type": "borderRadius"
+      },
+      "md": {
+        "value": "8px",
+        "type": "borderRadius"
+      },
+      "lg": {
+        "value": "12px",
+        "type": "borderRadius"
+      },
+      "pill": {
+        "value": "999px",
+        "type": "borderRadius"
+      }
+    },
+    "fontFamilies": {
+      "sans": {
+        "value": "Segoe UI, PingFang SC, Microsoft YaHei",
+        "type": "fontFamilies"
+      },
+      "serif": {
+        "value": "Georgia, Songti SC, serif",
+        "type": "fontFamilies"
+      },
+      "mono": {
+        "value": "Consolas, monospace",
+        "type": "fontFamilies"
+      }
+    }
+  },
+  "light": {
+    "background": {
+      "value": "#FAF9F5",
+      "type": "color"
+    },
+    "foreground": {
+      "value": "#1E1E1E",
+      "type": "color"
+    },
+    "card": {
+      "value": "#FAF9F5",
+      "type": "color"
+    },
+    "popover": {
+      "value": "#FFFFFF",
+      "type": "color"
+    },
+    "sidebar": {
+      "value": "#F5F4EE",
+      "type": "color"
+    },
+    "primary": {
+      "value": "#64768E",
+      "type": "color",
+      "description": "oklch(0.554 0.046 257.417)"
+    },
+    "primarySoft": {
+      "value": "#94A3B8",
+      "type": "color",
+      "description": "oklch(0.704 0.04 256.788)"
+    },
+    "primaryForeground": {
+      "value": "#FFFFFF",
+      "type": "color"
+    },
+    "secondary": {
+      "value": "#CFD7E2",
+      "type": "color",
+      "description": "oklch(0.869 0.022 252.894)"
+    },
+    "secondaryForeground": {
+      "value": "#334155",
+      "type": "color"
+    },
+    "muted": {
+      "value": "#E7E5E4",
+      "type": "color"
+    },
+    "mutedForeground": {
+      "value": "#78716C",
+      "type": "color"
+    },
+    "accent": {
+      "value": "#E9E6DC",
+      "type": "color"
+    },
+    "accentForeground": {
+      "value": "#1B1D27",
+      "type": "color"
+    },
+    "border": {
+      "value": "#D6D3D1",
+      "type": "color"
+    },
+    "destructive": {
+      "value": "#C43B49",
+      "type": "color"
+    }
+  },
+  "dark": {
+    "background": {
+      "value": "#262624",
+      "type": "color"
+    },
+    "foreground": {
+      "value": "#C3C0B6",
+      "type": "color"
+    },
+    "card": {
+      "value": "#262624",
+      "type": "color"
+    },
+    "cardForeground": {
+      "value": "#FAF9F5",
+      "type": "color"
+    },
+    "popover": {
+      "value": "#30302E",
+      "type": "color"
+    },
+    "sidebar": {
+      "value": "#1F1E1D",
+      "type": "color"
+    },
+    "primary": {
+      "value": "#BAE6FD",
+      "type": "color",
+      "description": "oklch(0.901 0.058 230.902)"
+    },
+    "primaryForeground": {
+      "value": "#1E1E1E",
+      "type": "color"
+    },
+    "secondary": {
+      "value": "#373733",
+      "type": "color"
+    },
+    "secondaryForeground": {
+      "value": "#FAF9F5",
+      "type": "color"
+    },
+    "muted": {
+      "value": "#1B1B19",
+      "type": "color"
+    },
+    "mutedForeground": {
+      "value": "#B7B5A9",
+      "type": "color"
+    },
+    "accent": {
+      "value": "#32312C",
+      "type": "color"
+    },
+    "border": {
+      "value": "#3E3E38",
+      "type": "color"
+    },
+    "destructive": {
+      "value": "#EF4444",
+      "type": "color"
+    }
+  }
+}

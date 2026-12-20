@@ -1,0 +1,40 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "鶴見 不由美 (鹤见老师)",
+    "authors": [
+      {
+        "name": "Chitosezakura Campus Project",
+        "role": "YSM Pipeline"
+      }
+    ],
+    "license": {
+      "type": "All Rights Reserved"
+    },
+    "extra_info": {
+      "group": "Teacher",
+      "height_cm": 179.0,
+      "world_scale": 0.7072,
+      "notes": "179cm退役排球教师, 健硕身形, 雪白短发, 画面左青右红异色瞳, 军绿卷袖衬衫+砖红内搭+深灰蓝长裤+棕短靴"
+    }
+  },
+  "properties": {
+    "height_scale": 1.085,
+    "width_scale": 1.0,
+    "default_texture": "textures/default.png"
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "animation": {
+        "main": "animations/main.animation.json"
+      },
+      "texture": [
+        "textures/default.png"
+      ]
+    }
+  }
+}

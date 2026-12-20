@@ -1,0 +1,16 @@
+{
+  "name": "chitosei-campus-workspace",
+  "version": "0.3.0",
+  "private": true,
+  "description": "千岁樱学园熟人联机 3D 校园互动游戏与校内 BBS（统一工作区入口）",
+  "scripts": {
+    "install:all": "npm --prefix server install && npm --prefix client install",
+    "dev:server": "npm --prefix server run start",
+    "dev:server:watch": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "build:client": "npm --prefix client run build",
+    "build:desktop": "npm --prefix client run tauri:build",
+    "build:desktop:exe": "npm --prefix client run tauri:build:exe",
+    "export:figma": "node tools/export_figma_ui.mjs"
+  }
+}

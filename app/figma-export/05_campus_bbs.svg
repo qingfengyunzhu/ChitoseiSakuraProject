@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" fill="none">
+  <defs>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#181E2A" flood-opacity="0.09" />
+    </filter>
+  </defs>
+  <g id="05_Campus_BBS_Web">
+
+    <rect id="Background" width="1440" height="900" fill="#FAF9F5" />
+
+    <!-- Topbar -->
+    <g id="BBS_Topbar">
+      <rect width="1440" height="62" fill="#F5F4EE" />
+      <line x1="0" y1="62" x2="1440" y2="62" stroke="#D6D3D1" />
+      <rect x="28" y="14" width="34" height="34" rx="6" fill="#FFFFFF" stroke="#D6D3D1" />
+      <circle cx="45" cy="31" r="10" fill="#C94A38" />
+      <text x="74" y="30" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="16" font-weight="700">千岁樱校内 BBS</text>
+      <text x="74" y="46" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="10">CHITOSEIBLOG.QINGFENGYUNZHU.DATE</text>
+
+      <rect x="1240" y="16" width="84" height="30" rx="8" fill="#64768E" />
+      <text x="1260" y="36" fill="#FFFFFF" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="600">＋ 发帖</text>
+      <rect x="1334" y="16" width="76" height="30" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="1358" y="36" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">退出</text>
+    </g>
+
+    <!-- Board Tabs -->
+    <g id="BBS_Tabs">
+      <rect y="63" width="1440" height="50" fill="#FAF9F5" />
+      <line x1="0" y1="113" x2="1440" y2="113" stroke="#D6D3D1" />
+      <rect x="300" y="74" width="92" height="28" rx="14" fill="#64768E" stroke="#64768E" />
+          <text x="318" y="92" fill="#FFFFFF" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">全部</text><rect x="402" y="74" width="92" height="28" rx="14" fill="#FFFFFF" stroke="#D6D3D1" />
+          <text x="420" y="92" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">校园日常</text><rect x="504" y="74" width="92" height="28" rx="14" fill="#FFFFFF" stroke="#D6D3D1" />
+          <text x="522" y="92" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">摄影相册</text><rect x="606" y="74" width="92" height="28" rx="14" fill="#FFFFFF" stroke="#D6D3D1" />
+          <text x="624" y="92" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">公告与建议</text><rect x="708" y="74" width="92" height="28" rx="14" fill="#FFFFFF" stroke="#D6D3D1" />
+          <text x="726" y="92" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">★ 精选上墙</text>
+      <rect x="940" y="74" width="200" height="28" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="954" y="92" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">搜索帖子...</text>
+    </g>
+
+    <!-- Post Cards -->
+    <g id="BBS_Post_1" filter="url(#cardShadow)">
+      <rect x="300" y="140" width="840" height="162" rx="8" fill="#F2F5F8" stroke="#D6D3D1" />
+      <rect x="300" y="140" width="4" height="162" fill="#64768E" />
+      <rect x="322" y="158" width="76" height="22" rx="11" fill="#CFD7E2" />
+      <text x="334" y="173" fill="#334155" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11" font-weight="600">公告与建议</text>
+      <rect x="406" y="158" width="46" height="22" rx="11" fill="#64768E" />
+      <text x="417" y="173" fill="#FFFFFF" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11" font-weight="600">置顶</text>
+      <rect x="460" y="158" width="60" height="22" rx="11" fill="#E9DFBE" />
+      <text x="470" y="173" fill="#4A3A10" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11" font-weight="600">★ 精选</text>
+      <text x="322" y="210" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="700">欢迎来到「千岁樱学园」校内 BBS！</text>
+      <text x="322" y="238" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13">与游戏内角色手机实时互通，支持匿名发帖、私有图床上传与精选上校园照片墙。</text>
+      <text x="322" y="282" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">管理员 · 学生会公告 · 12/19 16:00</text>
+      <text x="1040" y="282" fill="#64768E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="600">♥ 12   💬 5</text>
+    </g>
+
+    <g id="BBS_Post_2" filter="url(#cardShadow)">
+      <rect x="300" y="320" width="840" height="218" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+      <rect x="322" y="338" width="66" height="22" rx="11" fill="#CFD7E2" />
+      <text x="334" y="353" fill="#334155" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11" font-weight="600">摄影相册</text>
+      <rect x="396" y="338" width="46" height="22" rx="11" fill="#E9E6DC" />
+      <text x="407" y="353" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">匿名</text>
+      <text x="322" y="390" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="700">黄昏一年A班窗边合影！三脚架倒计时太好用了</text>
+      <text x="322" y="416" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13">放学后在一年A班拍的几张，已经传到图床了~</text>
+      <rect x="322" y="432" width="110" height="72" rx="6" fill="#DCE7F2" stroke="#D6D3D1" />
+      <rect x="442" y="432" width="110" height="72" rx="6" fill="#E8DFD3" stroke="#D6D3D1" />
+      <text x="322" y="524" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">千岁樱匿名同学 · 12/19 15:42</text>
+      <text x="1040" y="524" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="600">♡ 8   💬 3</text>
+    </g>
+
+  </g>
+</svg>

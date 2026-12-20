@@ -1,0 +1,111 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" fill="none">
+  <defs>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#181E2A" flood-opacity="0.09" />
+    </filter>
+  </defs>
+  <g id="04_Phone_And_Camera_UI">
+
+    <rect id="Background" width="1440" height="900" fill="#FAF9F5" />
+    <text x="72" y="64" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700">角色手机终端 &amp; 相机前后置取景界面</text>
+
+    <!-- Left: Character Smartphone -->
+    <g id="Character_Phone" filter="url(#cardShadow)">
+      <rect x="80" y="100" width="420" height="720" rx="24" fill="#FAF9F5" stroke="#D6D3D1" stroke-width="1.5" />
+      <rect x="80" y="100" width="420" height="44" rx="24" fill="#F5F4EE" />
+      <text x="104" y="128" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11" font-weight="600">16:08 · CHITOSEI-NET 5G</text>
+      <rect x="394" y="112" width="84" height="22" rx="6" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="404" y="127" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">✕ 收起 [Tab]</text>
+
+      <!-- Profile Header -->
+      <rect x="102" y="164" width="376" height="80" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+      <rect x="116" y="178" width="52" height="52" rx="6" fill="#FFFFFF" stroke="#D6D3D1" />
+      <circle cx="142" cy="204" r="16" fill="#C94A38" />
+      <text x="182" y="194" fill="#64768E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="10" font-weight="700">STUDENT TERMINAL</text>
+      <text x="182" y="216" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="17" font-weight="700">管理员</text>
+      <text x="182" y="234" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">小林 美园 · 千岁樱学园</text>
+
+      <!-- 6 App Grid -->
+      <g id="Phone_App_1">
+            <rect x="102" y="264" width="182" height="92" rx="8" fill="#EBF0F6" stroke="#64768E" />
+            <text x="116" y="306" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700">📷 相机</text>
+            <text x="116" y="332" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">前后置翻转 / 三脚架</text>
+          </g>
+<g id="Phone_App_2">
+            <rect x="296" y="264" width="182" height="92" rx="8" fill="#EBF0F6" stroke="#64768E" />
+            <text x="310" y="306" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700">💬 校园 BBS</text>
+            <text x="310" y="332" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">与网页版实时互通</text>
+          </g>
+<g id="Phone_App_3">
+            <rect x="102" y="370" width="182" height="92" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+            <text x="116" y="412" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700">🖼️ 本地相册</text>
+            <text x="116" y="438" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">管理照片 / 发帖选图</text>
+          </g>
+<g id="Phone_App_4">
+            <rect x="296" y="370" width="182" height="92" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+            <text x="310" y="412" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700">🪪 电子学生证</text>
+            <text x="310" y="438" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">正反面 3D 翻转</text>
+          </g>
+<g id="Phone_App_5">
+            <rect x="102" y="476" width="182" height="92" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+            <text x="116" y="518" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700">🗺️ 校园导航</text>
+            <text x="116" y="544" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">1F 开放教室直达</text>
+          </g>
+<g id="Phone_App_6">
+            <rect x="296" y="476" width="182" height="92" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+            <text x="310" y="518" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="15" font-weight="700">⚙️ 终端设置</text>
+            <text x="310" y="544" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">时段 / 改密 / 网页入口</text>
+          </g>
+
+      <rect x="240" y="798" width="100" height="5" rx="2.5" fill="#D6D3D1" />
+    </g>
+
+    <!-- Right: Camera Viewfinder Overlay -->
+    <g id="Camera_Viewfinder_Preview" filter="url(#cardShadow)">
+      <rect x="560" y="120" width="810" height="540" rx="12" fill="#DCE7F2" stroke="#D6D3D1" />
+      <!-- Top Controls -->
+      <rect x="580" y="140" width="188" height="32" rx="8" fill="#64768E" />
+      <text x="594" y="161" fill="#FFFFFF" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="600">🔄 翻转至前置自拍</text>
+      <rect x="778" y="140" width="90" height="32" rx="8" fill="#64768E" />
+      <text x="790" y="161" fill="#FFFFFF" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">📷 后置前拍</text>
+      <rect x="876" y="140" width="90" height="32" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="888" y="161" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">🤳 前置自拍</text>
+      <rect x="974" y="140" width="102" height="32" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="986" y="161" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">🎥 三脚架合影</text>
+
+      <!-- Side Parameters Panel -->
+      <rect x="1110" y="190" width="240" height="400" rx="10" fill="#FAF9F5" fill-opacity="0.92" stroke="#D6D3D1" />
+      <text x="1126" y="218" fill="#64768E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11" font-weight="700">LENS // 镜头与曝光</text>
+      <text x="1126" y="242" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">焦距 (FOV) 54°</text>
+      <rect x="1126" y="252" width="206" height="6" rx="3" fill="#D6D3D1" />
+      <rect x="1126" y="252" width="120" height="6" rx="3" fill="#64768E" />
+      <text x="1126" y="284" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">曝光补偿 1.00</text>
+      <rect x="1126" y="294" width="206" height="6" rx="3" fill="#D6D3D1" />
+      <rect x="1126" y="294" width="100" height="6" rx="3" fill="#64768E" />
+
+      <text x="1126" y="334" fill="#64768E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11" font-weight="700">FILTER // 6 款滤镜</text>
+      <rect x="1126" y="346" width="56" height="24" rx="6" fill="#64768E" />
+      <text x="1142" y="362" fill="#FFFFFF" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">原图</text>
+      <rect x="1188" y="346" width="66" height="24" rx="6" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="1198" y="362" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">日系清新</text>
+      <rect x="1260" y="346" width="66" height="24" rx="6" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="1270" y="362" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">胶片暖色</text>
+
+      <text x="1126" y="408" fill="#64768E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11" font-weight="700">TIMER // 定时合影</text>
+      <rect x="1126" y="420" width="46" height="24" rx="6" fill="#64768E" />
+      <text x="1138" y="436" fill="#FFFFFF" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">立即</text>
+      <rect x="1178" y="420" width="46" height="24" rx="6" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="1191" y="436" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">3秒</text>
+      <rect x="1230" y="420" width="46" height="24" rx="6" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="1243" y="436" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">5秒</text>
+      <rect x="1282" y="420" width="48" height="24" rx="6" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="1292" y="436" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="11">10秒</text>
+
+      <!-- Shutter Button -->
+      <circle cx="920" cy="614" r="30" fill="#FFFFFF" stroke="#64768E" stroke-width="3" />
+      <circle cx="920" cy="614" r="21" fill="#64768E" />
+    </g>
+
+  </g>
+</svg>

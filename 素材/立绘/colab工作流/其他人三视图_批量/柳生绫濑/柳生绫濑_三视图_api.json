@@ -1,0 +1,114 @@
+{
+  "1": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "moss_image_base_int8_convrot.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "2": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "qwen3.5_9b_w4a8_gptq.safetensors",
+      "type": "moss_image",
+      "device": "default"
+    }
+  },
+  "3": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "flux2-vae_small.safetensors"
+    }
+  },
+  "4": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "Anime-style character design reference sheet, three full-body views of the same Japanese high school girl lined up horizontally on a seamless plain warm off-white background, showing exactly three figures from left to right: front view facing the viewer, left-facing side profile, and back view facing away. She is a medium-height, slender 17-year-old girl, 161 cm, with a cool, impassive, composed expression and a sharp, piercing gaze; long straight aqua-blue hair falling past her shoulders with a flat side-swept fringe brushed to one side; and finely proportioned anime eyes with clearly visible white sclera, deep charcoal-black irises, distinct darker pupils, subtle cool-grey lower shading, and small crisp white catchlights. She has no glasses and no hair accessories. She wears a navy-blue long-sleeved sailor school blouse with a Kanto-style sailor collar—higher curved neckline and a square back flap narrower than her shoulders—with two thin white stripes on the collar and cuffs, and a white sailor neckerchief tied neatly at the chest; a matching navy-blue mid-length skirt with continuous all-around knife pleats falling below the knee; opaque black tights covering her legs from the skirt hem down to her ankles; and polished black leather penny loafers with closed rounded toes, a strap across each vamp, and distinct low block heels. All three views depict the exact same character, outfit, colors, proportions and height, standing upright in a neutral relaxed pose with arms slightly away from the body, full body from head to toe with generous empty margin above the head and below the shoes, feet resting on the same baseline, orthographic eye-level view, even spacing, no overlapping, no perspective distortion. Clean modern Japanese anime illustration, crisp thin lineart, flat cel shading with soft shadows, refined character sheet aesthetic. No text, no labels, no captions, no frame, no watermark, no extra characters, no extra views, no cropped feet or shoes."
+    }
+  },
+  "5": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "clip": [
+        "2",
+        0
+      ],
+      "text": "nsfw, worst quality, bad anatomy, watermark, jpeg artifact, text, labels, captions, logo, signature, extra limbs, missing limbs, cropped feet, cropped shoes, slippers, sandals, bare feet, more than three figures, inconsistent outfit, mismatched hair color, photorealistic, 3d render"
+    }
+  },
+  "6": {
+    "class_type": "EmptyFlux2LatentImage",
+    "inputs": {
+      "width": 2304,
+      "height": 1536,
+      "batch_size": 1
+    }
+  },
+  "7": {
+    "class_type": "SkipLayerGuidanceDiTSimple",
+    "inputs": {
+      "model": [
+        "1",
+        0
+      ],
+      "double_layers": "",
+      "single_layers": "22",
+      "start_percent": 0.0,
+      "end_percent": 0.5
+    }
+  },
+  "8": {
+    "class_type": "KSampler",
+    "inputs": {
+      "model": [
+        "7",
+        0
+      ],
+      "positive": [
+        "4",
+        0
+      ],
+      "negative": [
+        "5",
+        0
+      ],
+      "latent_image": [
+        "6",
+        0
+      ],
+      "seed": 20261215,
+      "steps": 34,
+      "cfg": 3.2,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "denoise": 1.0
+    }
+  },
+  "9": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": [
+        "8",
+        0
+      ],
+      "vae": [
+        "3",
+        0
+      ]
+    }
+  },
+  "10": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "images": [
+        "9",
+        0
+      ],
+      "filename_prefix": "柳生绫濑_三视图"
+    }
+  }
+}

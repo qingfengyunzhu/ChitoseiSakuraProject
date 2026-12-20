@@ -1,0 +1,40 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "霞沢 堇 (堇老师)",
+    "authors": [
+      {
+        "name": "Chitosezakura Campus Project",
+        "role": "YSM Pipeline"
+      }
+    ],
+    "license": {
+      "type": "All Rights Reserved"
+    },
+    "extra_info": {
+      "group": "Teacher",
+      "height_cm": 167.0,
+      "world_scale": 0.6598,
+      "notes": "文艺科教师, 微卷中长黑发+左侧白叶发饰, 半框眼镜, 黑白砖红构成主义西装+深蓝修身长裤"
+    }
+  },
+  "properties": {
+    "height_scale": 1.012,
+    "width_scale": 1.0,
+    "default_texture": "textures/default.png"
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "animation": {
+        "main": "animations/main.animation.json"
+      },
+      "texture": [
+        "textures/default.png"
+      ]
+    }
+  }
+}

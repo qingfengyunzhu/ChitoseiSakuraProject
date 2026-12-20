@@ -1,0 +1,331 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SERVER_ROOT = path.resolve(__dirname, "..");
+const DATA_DIR = path.join(SERVER_ROOT, "data");
+const DB_PATH = path.join(DATA_DIR, "campus.db");
+const UPLOADS_DIR = path.join(DATA_DIR, "uploads");
+const CHARACTERS_PATH = path.resolve(SERVER_ROOT, "..", "shared", "characters.json");
+
+export const VALID_ACTIONS = new Set([
+  "Act_Idle",
+  "Act_Walk",
+  "Act_Run",
+  "Act_Jump",
+  "Act_Sit",
+  "Act_Lie",
+  "Act_Wave",
+  "Act_Think",
+]);
+
+export const VALID_EXPRESSIONS = new Set([
+  "Neutral",
+  "Smile",
+  "Cry",
+  "Angry",
+  "Surprised",
+  "Thinking",
+  "Blink",
+]);
+
+export const VALID_BOARDS = new Set(["daily", "photo", "notice"]);
+
+export function getUploadsDir() {
+  const custom = process.env.CAMPUS_UPLOADS_DIR;
+  const dir = custom || UPLOADS_DIR;
+  fs.mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function loadCharacterCatalog() {
+  const raw = fs.readFileSync(CHARACTERS_PATH, "utf-8");
+  return JSON.parse(raw);
+}
+
+export function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = crypto.scryptSync(password, salt, 64).toString("hex");
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPassword(password, storedHash) {
+  const parts = String(storedHash || "").split("$");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  const [, salt, expectedHex] = parts;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(expectedHex, "hex");
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+export function openDatabase(dbPath = DB_PATH) {
+  fs.mkdirSync(path.dirname(dbPath), { recursive: true });
+  const db = new DatabaseSync(dbPath);
+  db.exec("PRAGMA journal_mode = WAL;");
+  db.exec("PRAGMA foreign_keys = ON;");
+
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS users (
+      qq TEXT PRIMARY KEY,
+      nickname TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'member',
+      bound_char_id TEXT UNIQUE,
+      must_change_password INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      last_login_at INTEGER
+    );
+
+    CREATE TABLE IF NOT EXISTS sessions (
+      token TEXT PRIMARY KEY,
+      qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_sessions_qq ON sessions(qq);
+
+    -- Phase 2: Campus BBS & Private Image Host
+    CREATE TABLE IF NOT EXISTS bbs_posts (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      board TEXT NOT NULL DEFAULT 'daily',
+      author_qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      author_nickname TEXT NOT NULL,
+      author_char_name TEXT NOT NULL DEFAULT '',
+      is_anonymous INTEGER NOT NULL DEFAULT 0,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      images_json TEXT NOT NULL DEFAULT '[]',
+      is_pinned INTEGER NOT NULL DEFAULT 0,
+      is_featured INTEGER NOT NULL DEFAULT 0,
+      like_count INTEGER NOT NULL DEFAULT 0,
+      reply_count INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bbs_posts_board_time
+      ON bbs_posts(is_pinned DESC, created_at DESC);
+
+    CREATE TABLE IF NOT EXISTS bbs_replies (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      post_id INTEGER NOT NULL REFERENCES bbs_posts(id) ON DELETE CASCADE,
+      author_qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      author_nickname TEXT NOT NULL,
+      author_char_name TEXT NOT NULL DEFAULT '',
+      is_anonymous INTEGER NOT NULL DEFAULT 0,
+      content TEXT NOT NULL,
+      images_json TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bbs_replies_post
+      ON bbs_replies(post_id, created_at ASC);
+
+    CREATE TABLE IF NOT EXISTS bbs_likes (
+      post_id INTEGER NOT NULL REFERENCES bbs_posts(id) ON DELETE CASCADE,
+      qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (post_id, qq)
+    );
+
+    CREATE TABLE IF NOT EXISTS uploads (
+      id TEXT PRIMARY KEY,
+      ext TEXT NOT NULL,
+      mime_type TEXT NOT NULL,
+      size_bytes INTEGER NOT NULL,
+      uploader_qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      storage TEXT NOT NULL DEFAULT 'local',
+      created_at INTEGER NOT NULL
+    );
+
+    -- Phase 3: Persistent Classroom Blackboards & Shared World State
+    CREATE TABLE IF NOT EXISTS blackboards (
+      room_id TEXT PRIMARY KEY,
+      room_name TEXT NOT NULL,
+      text TEXT NOT NULL DEFAULT '',
+      strokes_json TEXT NOT NULL DEFAULT '[]',
+      updated_by TEXT NOT NULL DEFAULT '值日生',
+      updated_at INTEGER NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS world_kv (
+      key TEXT PRIMARY KEY,
+      value_json TEXT NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    -- Direct Messages for Contacts (Web Portal & In-Game Phone)
+    CREATE TABLE IF NOT EXISTS direct_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      from_qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      to_qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      content TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      read_at INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_dm_pair
+      ON direct_messages(from_qq, to_qq, created_at);
+
+    CREATE INDEX IF NOT EXISTS idx_dm_to_unread
+      ON direct_messages(to_qq, read_at);
+  `);
+
+  return db;
+}
+
+export function seedWhitelistIfNeeded(db) {
+  const whitelistPath = path.join(SERVER_ROOT, "whitelist.json");
+  const examplePath = path.join(SERVER_ROOT, "whitelist.example.json");
+  const sourcePath = fs.existsSync(whitelistPath) ? whitelistPath : examplePath;
+
+  if (!fs.existsSync(sourcePath)) return 0;
+
+  const data = JSON.parse(fs.readFileSync(sourcePath, "utf-8"));
+  const users = Array.isArray(data.users) ? data.users : [];
+  const now = Date.now();
+
+  const existsStmt = db.prepare("SELECT qq, bound_char_id FROM users WHERE qq = ?");
+  const charTakenStmt = db.prepare("SELECT qq FROM users WHERE bound_char_id = ?");
+  const assignStmt = db.prepare("UPDATE users SET bound_char_id = ? WHERE qq = ?");
+  const insertStmt = db.prepare(`
+    INSERT INTO users (qq, nickname, password_hash, role, bound_char_id, must_change_password, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  let added = 0;
+  for (const u of users) {
+    const qq = String(u.qq || "").trim();
+    if (!qq) continue;
+    const boundCharId = u.boundCharId ? String(u.boundCharId) : null;
+    const existing = existsStmt.get(qq);
+    if (existing) {
+      if (!existing.bound_char_id && boundCharId && !charTakenStmt.get(boundCharId)) {
+        assignStmt.run(boundCharId, qq);
+      }
+      continue;
+    }
+
+    const nickname = String(u.nickname || `同学${qq}`).trim();
+    const initialPassword = String(u.initialPassword || `chitosei${qq}`);
+    const role = u.role === "admin" ? "admin" : "member";
+    const safeCharId = boundCharId && !charTakenStmt.get(boundCharId) ? boundCharId : null;
+
+    insertStmt.run(
+      qq,
+      nickname,
+      hashPassword(initialPassword),
+      role,
+      safeCharId,
+      1,
+      now,
+    );
+    added += 1;
+  }
+
+  // Seed one pinned welcome notice post if BBS is completely empty
+  const postCount = db.prepare("SELECT COUNT(*) AS cnt FROM bbs_posts").get();
+  if (postCount && postCount.cnt === 0) {
+    const adminRow = db
+      .prepare("SELECT qq, nickname FROM users ORDER BY role = 'admin' DESC, created_at ASC LIMIT 1")
+      .get();
+    if (adminRow) {
+      db.prepare(`
+        INSERT INTO bbs_posts (
+          board, author_qq, author_nickname, author_char_name, is_anonymous,
+          title, content, images_json, is_pinned, is_featured, created_at, updated_at
+        ) VALUES (?, ?, ?, ?, 0, ?, ?, '[]', 1, 1, ?, ?)
+      `).run(
+        "notice",
+        adminRow.qq,
+        adminRow.nickname,
+        "学生会公告",
+        "欢迎来到「千岁樱学园」校内 BBS！",
+        "这里是千岁樱女高熟人专属论坛（chitoseiblog.qingfengyunzhu.date），与游戏内角色手机实时互通。\n\n" +
+          "• 【校园日常】：分享日常吐槽、约时间上线逛校园\n" +
+          "• 【摄影相册】：用手机相机拍完合影后，从本地相册挑选满意的照片传图床发帖\n" +
+          "• 【匿名模式】：发帖和回复都支持一键开启「匿名」，前台将显示为「千岁樱匿名同学」\n\n" +
+          "全站仅限白名单好友访问，禁止外部收录，放心发帖玩耍吧！",
+        now,
+        now,
+      );
+    }
+  }
+
+  // Seed default classroom blackboards if empty
+  const bbCount = db.prepare("SELECT COUNT(*) AS cnt FROM blackboards").get();
+  if (bbCount && bbCount.cnt === 0) {
+    const defaultBoards = [
+      [
+        "一年A班",
+        "一年A班 黑板",
+        "【今日值日】全体千岁樱同学\n放学后记得去影研社看照片墙，也可以在黑板上涂鸦留言哦！",
+      ],
+      [
+        "一年B班",
+        "一年B班 黑板",
+        "欢迎来到一年B班！\n按 E 可以在这块黑板上写字或画粉笔画（全服实时同步）",
+      ],
+      [
+        "影研社",
+        "影研社 活动黑板",
+        "📸 摄影研究社招新中\n在校园 BBS 标记为「精选」的照片会自动挂到社团照片墙！",
+      ],
+      [
+        "轻音部",
+        "轻音部 排练日程",
+        "🎸 放学后轻音部合奏\n广播点歌台已连线 2F 放送室，欢迎点播校园 BGM~",
+      ],
+    ];
+    const insBb = db.prepare(
+      "INSERT INTO blackboards (room_id, room_name, text, strokes_json, updated_by, updated_at) VALUES (?, ?, ?, '[]', '千岁樱学生会', ?)",
+    );
+    for (const [rid, rname, txt] of defaultBoards) {
+      insBb.run(rid, rname, txt, now);
+    }
+  }
+
+  return added;
+}
+
+export function createSession(db, qq, ttlDays = 30) {
+  const token = crypto.randomBytes(32).toString("hex");
+  const now = Date.now();
+  const expiresAt = now + ttlDays * 24 * 60 * 60 * 1000;
+  db.prepare(
+    "INSERT INTO sessions (token, qq, created_at, expires_at) VALUES (?, ?, ?, ?)",
+  ).run(token, qq, now, expiresAt);
+  return { token, expiresAt };
+}
+
+export function getUserByToken(db, token) {
+  if (!token) return null;
+  const row = db
+    .prepare(
+      `
+      SELECT u.qq, u.nickname, u.role, u.bound_char_id, u.must_change_password, s.expires_at
+      FROM sessions s
+      JOIN users u ON u.qq = s.qq
+      WHERE s.token = ?
+    `,
+    )
+    .get(token);
+
+  if (!row) return null;
+  if (row.expires_at < Date.now()) {
+    db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+    return null;
+  }
+  return {
+    qq: row.qq,
+    nickname: row.nickname,
+    role: row.role,
+    boundCharId: row.bound_char_id || null,
+    mustChangePassword: Boolean(row.must_change_password),
+  };
+}

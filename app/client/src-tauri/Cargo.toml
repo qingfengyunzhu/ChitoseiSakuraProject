@@ -1,0 +1,18 @@
+[package]
+name = "chitosei-campus"
+version = "0.1.0"
+description = "千岁樱女高熟人联机校园互动客户端"
+authors = ["Chitosei Campus"]
+edition = "2021"
+
+[lib]
+name = "chitosei_campus_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

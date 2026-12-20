@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" fill="none">
+  <defs>
+    <filter id="cardShadow" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="6" stdDeviation="10" flood-color="#181E2A" flood-opacity="0.09" />
+    </filter>
+  </defs>
+  <g id="01_Login_Screen_JapanBlues">
+
+    <rect id="Background" width="1440" height="900" fill="#FAF9F5" />
+    <circle id="Glow_TopLeft" cx="220" cy="180" r="360" fill="#CFD7E2" fill-opacity="0.45" />
+    <circle id="Glow_BottomRight" cx="1220" cy="760" r="320" fill="#64768E" fill-opacity="0.14" />
+
+    <!-- Left Brand Hero -->
+    <g id="Hero_Left">
+      <rect id="Crest_Box" x="180" y="250" width="68" height="68" rx="8" fill="#FFFFFF" stroke="#D6D3D1" />
+      <circle cx="214" cy="284" r="20" fill="#C94A38" fill-opacity="0.88" />
+      <rect id="Kicker_Pill" x="264" y="270" width="196" height="28" rx="14" fill="#CFD7E2" />
+      <text x="282" y="289" fill="#334155" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="600">CHITOSEISAKURA CAMPUS</text>
+
+      <text id="School_Title_CN" x="180" y="382" fill="#1E293B" font-family="Georgia, Songti SC, serif" font-size="44" font-weight="700">千歳桜学園高等学校</text>
+      <text id="School_Title_EN" x="180" y="412" fill="#64768E" font-family="Georgia, serif" font-size="16" letter-spacing="2">CHITOSEISAKURA GAKUEN Senior High School</text>
+
+      <text id="Hero_Desc_1" x="180" y="462" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="15">面向熟人好友圈的 3D 校园轻社交空间与共享回忆社区。</text>
+      <text id="Hero_Desc_2" x="180" y="488" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="15">第一人称漫步千岁樱学园，推开教室木门、书写黑板与浏览 BBS。</text>
+
+      <g id="Feature_Chips">
+        <rect x="180" y="520" width="104" height="30" rx="15" fill="#F5F4EE" stroke="#D6D3D1" />
+        <text x="200" y="540" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">YSM 44 角色</text>
+        <rect x="294" y="520" width="128" height="30" rx="15" fill="#F5F4EE" stroke="#D6D3D1" />
+        <text x="312" y="540" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">一人一角专属绑定</text>
+        <rect x="432" y="520" width="114" height="30" rx="15" fill="#F5F4EE" stroke="#D6D3D1" />
+        <text x="450" y="540" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">白名单私密校园</text>
+      </g>
+    </g>
+
+    <!-- Right Login Card -->
+    <g id="Login_Card" filter="url(#cardShadow)">
+      <rect x="810" y="210" width="440" height="470" rx="12" fill="#FFFFFF" stroke="#D6D3D1" />
+      <text x="842" y="260" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="22" font-weight="700">校园登录</text>
+      <rect x="1144" y="238" width="74" height="28" rx="6" fill="#FAF9F5" stroke="#D6D3D1" />
+      <text x="1156" y="257" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">深浅主题</text>
+      <text x="842" y="286" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="13">无公开注册通道，请输入管理员分配的白名单 QQ 号与密码。</text>
+
+      <g id="Field_QQ">
+        <text x="842" y="330" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="600">白名单 QQ 号</text>
+        <rect x="842" y="340" width="376" height="42" rx="8" fill="#FAF9F5" stroke="#D6D3D1" />
+        <text x="856" y="366" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="14">例如 10001</text>
+      </g>
+
+      <g id="Field_Password">
+        <text x="842" y="410" fill="#1E1E1E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" font-weight="600">访问密码</text>
+        <rect x="842" y="420" width="376" height="42" rx="8" fill="#FAF9F5" stroke="#D6D3D1" />
+        <text x="856" y="446" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="14">••••••••••••</text>
+      </g>
+
+      <g id="Button_Submit">
+        <rect x="842" y="490" width="376" height="44" rx="8" fill="#64768E" />
+        <text x="974" y="517" fill="#FFFFFF" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="14" font-weight="600">进入千岁樱学园</text>
+      </g>
+
+      <text x="842" y="562" fill="#64768E" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12" text-decoration="underline">配置远程服务器地址</text>
+
+      <rect x="842" y="582" width="376" height="66" rx="8" fill="#F5F4EE" stroke="#D6D3D1" />
+      <text x="856" y="608" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">本地测试账号：10001 / chitosei10001</text>
+      <text x="856" y="630" fill="#78716C" font-family="Segoe UI, PingFang SC, Microsoft YaHei, sans-serif" font-size="12">双人联机可另开窗口登录 10002 / chitosei10002</text>
+    </g>
+
+  </g>
+</svg>

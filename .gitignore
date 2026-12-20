@@ -1,0 +1,32 @@
+# Dependencies & Build Artifacts
+node_modules/
+app/client/dist/
+app/client/src-tauri/target/
+app/client/src-tauri/gen/
+dist_share/
+
+# Runtime Data & Secrets (NEVER commit real whitelist/DB/uploads/server IPs)
+app/server/data/
+app/server/whitelist.json
+素材/游戏策划案.txt
+.env
+.env.local
+
+# Nested Git Repos & Heavy Binary Caches / Reference Archives
+模型制作/YSM-Wiki-Issues/
+模型制作/blender_characters/vroid_cache/
+模型制作/blender_characters/output/
+模型制作/参考模型/
+
+# Python & Blender Caches / Backups
+__pycache__/
+*.pyc
+*.blend1
+*.blend2
+*.log
+
+# OS & Editor Junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,179 @@
+{
+  "format_version": "1.12.0",
+  "minecraft:geometry": [
+    {
+      "description": {
+        "identifier": "geometry.shiraishi_ayane_arm",
+        "texture_width": 256,
+        "texture_height": 256,
+        "visible_bounds_width": 2,
+        "visible_bounds_height": 2,
+        "visible_bounds_offset": [
+          0,
+          0.5,
+          0
+        ]
+      },
+      "bones": [
+        {
+          "name": "RightArm",
+          "pivot": [
+            -5.0,
+            22.0,
+            0.0
+          ],
+          "cubes": [
+            {
+              "origin": [
+                -7.0,
+                15.0,
+                -2.0
+              ],
+              "size": [
+                3.5,
+                9.0,
+                3.5
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    1,
+                    26
+                  ],
+                  "uv_size": [
+                    6,
+                    14
+                  ]
+                },
+                "south": {
+                  "uv": [
+                    1,
+                    26
+                  ],
+                  "uv_size": [
+                    6,
+                    14
+                  ]
+                },
+                "east": {
+                  "uv": [
+                    1,
+                    26
+                  ],
+                  "uv_size": [
+                    6,
+                    14
+                  ]
+                },
+                "west": {
+                  "uv": [
+                    1,
+                    26
+                  ],
+                  "uv_size": [
+                    6,
+                    14
+                  ]
+                },
+                "up": {
+                  "uv": [
+                    160,
+                    1
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                },
+                "down": {
+                  "uv": [
+                    166,
+                    1
+                  ],
+                  "uv_size": [
+                    2,
+                    2
+                  ]
+                }
+              }
+            },
+            {
+              "origin": [
+                -6.7,
+                12.5,
+                -1.7
+              ],
+              "size": [
+                2.9,
+                2.6,
+                2.9
+              ],
+              "uv": {
+                "north": {
+                  "uv": [
+                    9,
+                    1
+                  ],
+                  "uv_size": [
+                    4,
+                    6
+                  ]
+                },
+                "south": {
+                  "uv": [
+                    9,
+                    1
+                  ],
+                  "uv_size": [
+                    4,
+                    6
+                  ]
+                },
+                "east": {
+                  "uv": [
+                    9,
+                    1
+                  ],
+                  "uv_size": [
+                    4,
+                    6
+                  ]
+                },
+                "west": {
+                  "uv": [
+                    9,
+                    1
+                  ],
+                  "uv_size": [
+                    4,
+                    6
+                  ]
+                },
+                "up": {
+                  "uv": [
+                    9,
+                    1
+                  ],
+                  "uv_size": [
+                    4,
+                    6
+                  ]
+                },
+                "down": {
+                  "uv": [
+                    9,
+                    1
+                  ],
+                  "uv_size": [
+                    4,
+                    6
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

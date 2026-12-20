@@ -1,0 +1,26 @@
+{
+  "_comment": "开发测试用初始白名单（已预分配专属角色），正式上线前请替换为自己与朋友的真实 QQ 号、初始密码及预分配角色 ID，并切勿上传至公开仓库。",
+  "users": [
+    {
+      "qq": "10001",
+      "nickname": "清风云竹",
+      "initialPassword": "chitosei10001",
+      "role": "admin",
+      "boundCharId": "25_yamauchi_shioi"
+    },
+    {
+      "qq": "10002",
+      "nickname": "爱洛伊丝",
+      "initialPassword": "chitosei10002",
+      "role": "member",
+      "boundCharId": "01_kobayashi_misono"
+    },
+    {
+      "qq": "10003",
+      "nickname": "Ends",
+      "initialPassword": "chitosei10003",
+      "role": "member",
+      "boundCharId": "02_kamiya_endzu"
+    }
+  ]
+}

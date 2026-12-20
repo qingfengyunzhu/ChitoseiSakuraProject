@@ -1,0 +1,1152 @@
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { URL, fileURLToPath } from "node:url";
+import { WebSocketServer } from "ws";
+
+import { handleBbsAndUploadRoutes } from "./bbs.mjs";
+import {
+  VALID_ACTIONS,
+  VALID_EXPRESSIONS,
+  createSession,
+  getUserByToken,
+  hashPassword,
+  loadCharacterCatalog,
+  openDatabase,
+  seedWhitelistIfNeeded,
+  verifyPassword,
+} from "./db.mjs";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const CLIENT_DIST_DIR = path.resolve(__dirname, "..", "..", "client", "dist");
+
+const PORT = Number(process.env.PORT || 3100);
+const HOST = process.env.HOST || "0.0.0.0";
+
+const db = openDatabase(process.env.CAMPUS_DB_PATH || undefined);
+const seeded = seedWhitelistIfNeeded(db);
+const characterCatalog = loadCharacterCatalog();
+const characterById = new Map(characterCatalog.map((c) => [c.charId, c]));
+
+// Simple in-memory IP login rate limiter: max 5 failures per 5 min -> 15 min lock
+const loginAttempts = new Map();
+const FAIL_WINDOW_MS = 5 * 60 * 1000;
+const LOCK_DURATION_MS = 15 * 60 * 1000;
+const MAX_FAILS = 5;
+
+function getClientIp(req) {
+  const fwd = req.headers["x-forwarded-for"];
+  if (typeof fwd === "string" && fwd.trim()) {
+    return fwd.split(",")[0].trim();
+  }
+  return req.socket.remoteAddress || "unknown";
+}
+
+function checkRateLimit(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip);
+  if (!entry) return { allowed: true };
+  if (entry.lockedUntil && entry.lockedUntil > now) {
+    const waitSec = Math.ceil((entry.lockedUntil - now) / 1000);
+    return { allowed: false, waitSec };
+  }
+  return { allowed: true };
+}
+
+function recordLoginFail(ip) {
+  const now = Date.now();
+  const entry = loginAttempts.get(ip) || { fails: [], lockedUntil: 0 };
+  entry.fails = entry.fails.filter((ts) => now - ts < FAIL_WINDOW_MS);
+  entry.fails.push(now);
+  if (entry.fails.length >= MAX_FAILS) {
+    entry.lockedUntil = now + LOCK_DURATION_MS;
+    entry.fails = [];
+  }
+  loginAttempts.set(ip, entry);
+}
+
+function clearLoginFail(ip) {
+  loginAttempts.delete(ip);
+}
+
+function setSecurityHeaders(req, res) {
+  const origin = req.headers.origin || "*";
+  res.setHeader("Access-Control-Allow-Origin", origin);
+  res.setHeader("Vary", "Origin");
+  res.setHeader("Access-Control-Allow-Credentials", "true");
+  res.setHeader(
+    "Access-Control-Allow-Headers",
+    "Content-Type, Authorization",
+  );
+  res.setHeader(
+    "Access-Control-Allow-Methods",
+    "GET, POST, PUT, DELETE, OPTIONS",
+  );
+  res.setHeader("X-Robots-Tag", "noindex, nofollow");
+  res.setHeader("X-Content-Type-Options", "nosniff");
+}
+
+function sendJson(res, statusCode, payload) {
+  const body = JSON.stringify(payload);
+  res.writeHead(statusCode, { "Content-Type": "application/json; charset=utf-8" });
+  res.end(body);
+}
+
+async function readJsonBody(req, maxBytes = 64 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let total = 0;
+    req.on("data", (chunk) => {
+      total += chunk.length;
+      if (total > maxBytes) {
+        reject(new Error("BODY_TOO_LARGE"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => {
+      if (chunks.length === 0) return resolve({});
+      try {
+        resolve(JSON.parse(Buffer.concat(chunks).toString("utf-8")));
+      } catch {
+        reject(new Error("INVALID_JSON"));
+      }
+    });
+    req.on("error", reject);
+  });
+}
+
+function parseCookie(req, name) {
+  const raw = req.headers.cookie || "";
+  for (const part of raw.split(";")) {
+    const idx = part.indexOf("=");
+    if (idx === -1) continue;
+    const k = part.slice(0, idx).trim();
+    if (k === name) return decodeURIComponent(part.slice(idx + 1).trim());
+  }
+  return "";
+}
+
+function extractBearerToken(req, urlObj) {
+  const auth = req.headers.authorization || "";
+  if (auth.startsWith("Bearer ")) {
+    return auth.slice(7).trim();
+  }
+  const qToken = urlObj?.searchParams?.get("token");
+  if (qToken) return qToken.trim();
+  const cToken = parseCookie(req, "chitosei_token");
+  if (cToken) return cToken.trim();
+  return "";
+}
+
+function setAuthCookie(res, token, maxAgeSec = 30 * 24 * 3600) {
+  const secure = process.env.COOKIE_SECURE === "1" ? "; Secure" : "";
+  res.setHeader(
+    "Set-Cookie",
+    `chitosei_token=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${secure}`,
+  );
+}
+
+const STATIC_MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "application/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".webp": "image/webp",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".wasm": "application/wasm",
+  ".glb": "model/gltf-binary",
+};
+
+function tryServeBuiltBbsStatic(res, pathname) {
+  if (!fs.existsSync(CLIENT_DIST_DIR)) return false;
+  let rel = pathname === "/" || pathname === "/bbs" || pathname === "/bbs/" ? "bbs.html" : pathname.replace(/^\/+/, "");
+  const full = path.resolve(CLIENT_DIST_DIR, rel);
+  if (!full.startsWith(CLIENT_DIST_DIR)) return false;
+  if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return false;
+  const ext = path.extname(full).toLowerCase();
+  res.writeHead(200, {
+    "Content-Type": STATIC_MIME[ext] || "application/octet-stream",
+    "X-Robots-Tag": "noindex, nofollow",
+  });
+  fs.createReadStream(full).pipe(res);
+  return true;
+}
+
+// ============================================================================
+// Live Multiplayer State (Phase 1–3)
+// ============================================================================
+/** @type {Map<string, { ws: import('ws').WebSocket, player: any, lastStateAt: number, lastChatAt: number }>} */
+const onlineClients = new Map();
+
+const VALID_TIME_PRESETS = new Set(["morning", "afternoon", "sunset", "night"]);
+const VALID_WEATHERS = new Set(["clear", "rain"]);
+const VALID_PAIR_EMOTES = new Set(["highfive", "heart_pose", "think_together"]);
+
+function loadWorldKv(key, fallback) {
+  const row = db.prepare("SELECT value_json FROM world_kv WHERE key = ?").get(key);
+  if (!row) return fallback;
+  try {
+    return JSON.parse(row.value_json);
+  } catch {
+    return fallback;
+  }
+}
+
+function saveWorldKv(key, value) {
+  db.prepare(
+    `
+    INSERT INTO world_kv (key, value_json, updated_at)
+    VALUES (?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at
+  `,
+  ).run(key, JSON.stringify(value), Date.now());
+}
+
+function getAllBlackboards() {
+  return db
+    .prepare("SELECT * FROM blackboards ORDER BY room_id ASC")
+    .all()
+    .map((r) => {
+      let strokes = [];
+      try {
+        strokes = JSON.parse(r.strokes_json || "[]");
+      } catch {
+        strokes = [];
+      }
+      return {
+        roomId: r.room_id,
+        roomName: r.room_name,
+        text: r.text,
+        strokes,
+        updatedBy: r.updated_by,
+        updatedAt: r.updated_at,
+      };
+    });
+}
+
+let sharedEnvironment = loadWorldKv("environment", {
+  timePreset: "afternoon",
+  weather: "clear",
+  updatedBy: "系统默认",
+});
+
+let sharedRadio = loadWorldKv("radio", {
+  trackId: "afternoon_breeze",
+  playing: false,
+  startedAt: Date.now(),
+  djNickname: "2F 放送室",
+});
+
+/** Currently opened 1F door IDs synced across all online players */
+const openDoorIds = new Set();
+
+/** Pending pair emote invites: inviteId -> { fromQq, toQq, emote, expiresAt } */
+const pendingPairInvites = new Map();
+
+function broadcast(payload, excludeQq = null) {
+  const raw = JSON.stringify(payload);
+  for (const [qq, client] of onlineClients.entries()) {
+    if (excludeQq && qq === excludeQq) continue;
+    if (client.ws.readyState === 1) {
+      client.ws.send(raw);
+    }
+  }
+}
+
+function sanitizeNumber(val, fallback = 0) {
+  const n = Number(val);
+  return Number.isFinite(n) ? Math.round(n * 1000) / 1000 : fallback;
+}
+
+// ============================================================================
+// HTTP Server (Whitelist Auth + Exclusive Character Binding + Privacy Headers)
+// ============================================================================
+const server = http.createServer(async (req, res) => {
+  setSecurityHeaders(req, res);
+
+  if (req.method === "OPTIONS") {
+    res.writeHead(204);
+    res.end();
+    return;
+  }
+
+  const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+  const pathname = urlObj.pathname;
+
+  try {
+    if (pathname === "/robots.txt") {
+      res.writeHead(200, { "Content-Type": "text/plain; charset=utf-8" });
+      res.end("User-agent: *\nDisallow: /\n");
+      return;
+    }
+
+    if (pathname === "/api/health" && req.method === "GET") {
+      sendJson(res, 200, {
+        ok: true,
+        phase: "phase-3",
+        onlineCount: onlineClients.size,
+        characterCount: characterCatalog.length,
+      });
+      return;
+    }
+
+    // Serve standalone web BBS shell & static assets (login wall enforced by API + page)
+    if (!pathname.startsWith("/api/") && req.method === "GET") {
+      if (tryServeBuiltBbsStatic(res, pathname)) return;
+    }
+
+    // Login: QQ + password (whitelist only, no registration)
+    if (pathname === "/api/auth/login" && req.method === "POST") {
+      const ip = getClientIp(req);
+      const limit = checkRateLimit(ip);
+      if (!limit.allowed) {
+        sendJson(res, 429, {
+          error: `登录尝试过于频繁，请 ${limit.waitSec} 秒后再试`,
+        });
+        return;
+      }
+
+      const body = await readJsonBody(req);
+      const qq = String(body.qq || "").trim();
+      const password = String(body.password || "");
+      if (!qq || !password) {
+        sendJson(res, 400, { error: "请输入 QQ 号和密码" });
+        return;
+      }
+
+      const userRow = db
+        .prepare(
+          "SELECT qq, nickname, password_hash, role, bound_char_id, must_change_password FROM users WHERE qq = ?",
+        )
+        .get(qq);
+
+      if (!userRow || !verifyPassword(password, userRow.password_hash)) {
+        recordLoginFail(ip);
+        sendJson(res, 401, { error: "账号不在白名单中或密码错误" });
+        return;
+      }
+
+      clearLoginFail(ip);
+      db.prepare("UPDATE users SET last_login_at = ? WHERE qq = ?").run(
+        Date.now(),
+        qq,
+      );
+      const session = createSession(db, qq);
+      setAuthCookie(res, session.token);
+
+      sendJson(res, 200, {
+        token: session.token,
+        expiresAt: session.expiresAt,
+        user: {
+          qq: userRow.qq,
+          nickname: userRow.nickname,
+          role: userRow.role,
+          boundCharId: userRow.bound_char_id || null,
+          mustChangePassword: Boolean(userRow.must_change_password),
+        },
+      });
+      return;
+    }
+
+    // All routes below require valid login (Login Wall)
+    const token = extractBearerToken(req, urlObj);
+    const user = getUserByToken(db, token);
+    if (!user) {
+      sendJson(res, 401, { error: "未登录或登录已过期，请先登录" });
+      return;
+    }
+
+    if (pathname === "/api/auth/logout" && req.method === "POST") {
+      db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
+      setAuthCookie(res, "", 0);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname === "/api/auth/change-password" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const oldPassword = String(body.oldPassword || "");
+      const newPassword = String(body.newPassword || "");
+      if (newPassword.length < 6 || newPassword.length > 64) {
+        sendJson(res, 400, { error: "新密码长度需在 6–64 位之间" });
+        return;
+      }
+      const row = db
+        .prepare("SELECT password_hash FROM users WHERE qq = ?")
+        .get(user.qq);
+      if (!row || !verifyPassword(oldPassword, row.password_hash)) {
+        sendJson(res, 400, { error: "当前密码不正确" });
+        return;
+      }
+      db.prepare(
+        "UPDATE users SET password_hash = ?, must_change_password = 0 WHERE qq = ?",
+      ).run(hashPassword(newPassword), user.qq);
+      sendJson(res, 200, { ok: true });
+      return;
+    }
+
+    if (pathname === "/api/me" && req.method === "GET") {
+      const character = user.boundCharId ? characterById.get(user.boundCharId) || null : null;
+      sendJson(res, 200, {
+        user,
+        character,
+        online: onlineClients.has(user.qq),
+      });
+      return;
+    }
+
+    // Contacts directory: all whitelisted members + real-time in-game online status + DM preview
+    if (pathname === "/api/contacts" && req.method === "GET") {
+      const rows = db
+        .prepare("SELECT qq, nickname, role, bound_char_id FROM users ORDER BY created_at ASC")
+        .all();
+
+      const unreadRows = db
+        .prepare(
+          "SELECT from_qq, COUNT(*) AS cnt FROM direct_messages WHERE to_qq = ? AND read_at IS NULL GROUP BY from_qq",
+        )
+        .all(user.qq);
+      const unreadMap = new Map(unreadRows.map((r) => [r.from_qq, r.cnt]));
+
+      const lastMsgStmt = db.prepare(`
+        SELECT from_qq, to_qq, content, created_at
+        FROM direct_messages
+        WHERE (from_qq = ? AND to_qq = ?) OR (from_qq = ? AND to_qq = ?)
+        ORDER BY created_at DESC, id DESC
+        LIMIT 1
+      `);
+
+      const contacts = rows.map((r) => {
+        const ch = r.bound_char_id ? characterById.get(r.bound_char_id) || null : null;
+        const last = r.qq === user.qq ? null : lastMsgStmt.get(user.qq, r.qq, r.qq, user.qq);
+        return {
+          qq: r.qq,
+          nickname: r.nickname,
+          role: r.role,
+          boundCharId: r.bound_char_id || null,
+          isMe: r.qq === user.qq,
+          online: onlineClients.has(r.qq),
+          unreadCount: unreadMap.get(r.qq) || 0,
+          lastMessage: last ? last.content : "",
+          lastMessageAt: last ? last.created_at : 0,
+          character: ch
+            ? {
+                charId: ch.charId,
+                name: ch.name,
+                alias: ch.alias,
+                group: ch.group,
+                className: ch.className || ch.group,
+                club: ch.club || "（未明确）",
+                heightCm: ch.heightCm,
+              }
+            : null,
+        };
+      });
+
+      sendJson(res, 200, { contacts });
+      return;
+    }
+
+    // View any user's full profile dossier (table fields + assigned 3D model info + game online status)
+    const userProfileMatch = pathname.match(/^\/api\/users\/([^/]+)\/profile$/);
+    if (userProfileMatch && req.method === "GET") {
+      const targetQq = decodeURIComponent(userProfileMatch[1]);
+      const targetRow = db
+        .prepare("SELECT qq, nickname, role, bound_char_id FROM users WHERE qq = ?")
+        .get(targetQq);
+      if (!targetRow) {
+        sendJson(res, 404, { error: "用户不存在" });
+        return;
+      }
+      const ch = targetRow.bound_char_id
+        ? characterById.get(targetRow.bound_char_id) || null
+        : null;
+      sendJson(res, 200, {
+        profile: {
+          qq: targetRow.qq,
+          nickname: targetRow.nickname,
+          role: targetRow.role,
+          boundCharId: targetRow.bound_char_id || null,
+          isMe: targetRow.qq === user.qq,
+          online: onlineClients.has(targetRow.qq),
+          character: ch,
+        },
+      });
+      return;
+    }
+
+    // Direct Messages (Private Chat) between whitelisted members
+    const dmMatch = pathname.match(/^\/api\/dm\/([^/]+)$/);
+    if (dmMatch) {
+      const peerQq = decodeURIComponent(dmMatch[1]);
+      if (peerQq === user.qq) {
+        sendJson(res, 400, { error: "不能给自己发送私聊消息" });
+        return;
+      }
+      const peerRow = db
+        .prepare("SELECT qq, nickname, bound_char_id FROM users WHERE qq = ?")
+        .get(peerQq);
+      if (!peerRow) {
+        sendJson(res, 404, { error: "目标用户不存在" });
+        return;
+      }
+
+      if (req.method === "GET") {
+        const now = Date.now();
+        db.prepare(
+          "UPDATE direct_messages SET read_at = ? WHERE from_qq = ? AND to_qq = ? AND read_at IS NULL",
+        ).run(now, peerQq, user.qq);
+
+        const rows = db
+          .prepare(
+            `
+            SELECT id, from_qq, to_qq, content, created_at, read_at
+            FROM direct_messages
+            WHERE (from_qq = ? AND to_qq = ?) OR (from_qq = ? AND to_qq = ?)
+            ORDER BY created_at DESC, id DESC
+            LIMIT 100
+          `,
+          )
+          .all(user.qq, peerQq, peerQq, user.qq)
+          .reverse();
+
+        sendJson(res, 200, {
+          peer: {
+            qq: peerRow.qq,
+            nickname: peerRow.nickname,
+            boundCharId: peerRow.bound_char_id || null,
+            online: onlineClients.has(peerRow.qq),
+          },
+          messages: rows.map((r) => ({
+            id: r.id,
+            fromQq: r.from_qq,
+            toQq: r.to_qq,
+            content: r.content,
+            createdAt: r.created_at,
+            readAt: r.read_at || null,
+          })),
+        });
+        return;
+      }
+
+      if (req.method === "POST") {
+        const body = await readJsonBody(req, 32 * 1024);
+        const content = String(body.content || "").trim();
+        if (content.length < 1 || content.length > 1000) {
+          sendJson(res, 400, { error: "消息长度需为 1–1000 个字符" });
+          return;
+        }
+        const now = Date.now();
+        const resIns = db
+          .prepare(
+            "INSERT INTO direct_messages (from_qq, to_qq, content, created_at) VALUES (?, ?, ?, ?)",
+          )
+          .run(user.qq, peerQq, content, now);
+
+        const message = {
+          id: Number(resIns.lastInsertRowid),
+          fromQq: user.qq,
+          fromNickname: user.nickname,
+          toQq: peerQq,
+          content,
+          createdAt: now,
+          readAt: null,
+        };
+
+        // Push real-time notification if recipient is currently online in-game
+        const livePeer = onlineClients.get(peerQq);
+        if (livePeer && livePeer.ws.readyState === 1) {
+          livePeer.ws.send(JSON.stringify({ type: "dm", message }));
+        }
+
+        sendJson(res, 201, { ok: true, message });
+        return;
+      }
+    }
+
+    // VR Campus Client Resources (external download links for Windows / Android)
+    if (pathname === "/api/resources" && req.method === "GET") {
+      const version = process.env.CLIENT_VERSION || "v0.3.0";
+      sendJson(res, 200, {
+        version,
+        updatedAt: process.env.CLIENT_UPDATED_AT || "2026-12-20",
+        platforms: [
+          {
+            id: "windows",
+            name: "Windows 客户端",
+            arch: "x64 · 桌面端 (.exe)",
+            size: "约 35 MB",
+            url: process.env.CLIENT_DOWNLOAD_WIN_URL || "",
+            filename: `chitosei-campus-${version}-win-x64.exe`,
+          },
+          {
+            id: "android",
+            name: "Android 客户端",
+            arch: "ARM64 · 移动端 (.apk)",
+            size: "约 32 MB",
+            url: process.env.CLIENT_DOWNLOAD_ANDROID_URL || "",
+            filename: `chitosei-campus-${version}-android.apk`,
+          },
+        ],
+      });
+      return;
+    }
+
+    // Update display nickname
+    if (pathname === "/api/me/nickname" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const nickname = String(body.nickname || "").trim();
+      if (nickname.length < 1 || nickname.length > 16) {
+        sendJson(res, 400, { error: "昵称长度需为 1–16 个字符" });
+        return;
+      }
+      db.prepare("UPDATE users SET nickname = ? WHERE qq = ?").run(
+        nickname,
+        user.qq,
+      );
+      const live = onlineClients.get(user.qq);
+      if (live) {
+        live.player.nickname = nickname;
+        broadcast({ type: "player_profile", qq: user.qq, nickname });
+      }
+      sendJson(res, 200, { ok: true, nickname });
+      return;
+    }
+
+    // List all 44 characters with exclusive claim status
+    if (pathname === "/api/characters" && req.method === "GET") {
+      const claimedRows = db
+        .prepare(
+          "SELECT qq, nickname, bound_char_id FROM users WHERE bound_char_id IS NOT NULL",
+        )
+        .all();
+      const claimMap = new Map(
+        claimedRows.map((r) => [
+          r.bound_char_id,
+          { qq: r.qq, nickname: r.nickname, isMe: r.qq === user.qq },
+        ]),
+      );
+
+      const list = characterCatalog.map((c) => ({
+        ...c,
+        claimedBy: claimMap.get(c.charId) || null,
+      }));
+      sendJson(res, 200, {
+        myBoundCharId: user.boundCharId,
+        characters: list,
+      });
+      return;
+    }
+
+    // Claim an exclusive character (one per user, prevents duplicate avatars)
+    if (pathname === "/api/characters/claim" && req.method === "POST") {
+      const body = await readJsonBody(req);
+      const charId = String(body.charId || "").trim();
+      if (!characterById.has(charId)) {
+        sendJson(res, 400, { error: "无效的角色 ID" });
+        return;
+      }
+      if (user.boundCharId && user.boundCharId !== charId) {
+        sendJson(res, 409, {
+          error: `你已绑定专属角色（${user.boundCharId}），如需更换请联系管理员解绑`,
+        });
+        return;
+      }
+      const existing = db
+        .prepare("SELECT qq, nickname FROM users WHERE bound_char_id = ?")
+        .get(charId);
+      if (existing && existing.qq !== user.qq) {
+        sendJson(res, 409, {
+          error: `该角色已被「${existing.nickname}」认领，请选择其他角色`,
+        });
+        return;
+      }
+
+      try {
+        db.prepare("UPDATE users SET bound_char_id = ? WHERE qq = ?").run(
+          charId,
+          user.qq,
+        );
+      } catch {
+        sendJson(res, 409, { error: "该角色刚刚已被其他好友认领，请重新选择" });
+        return;
+      }
+
+      sendJson(res, 200, {
+        ok: true,
+        boundCharId: charId,
+        character: characterById.get(charId),
+      });
+      return;
+    }
+
+    // Admin endpoint: unbind a user's character or add whitelist user
+    if (pathname === "/api/admin/whitelist" && req.method === "POST") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可操作白名单" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const qq = String(body.qq || "").trim();
+      const nickname = String(body.nickname || `同学${qq}`).trim();
+      const password = String(body.password || `chitosei${qq}`);
+      if (!qq) {
+        sendJson(res, 400, { error: "QQ 号不能为空" });
+        return;
+      }
+      db.prepare(
+        `
+        INSERT INTO users (qq, nickname, password_hash, role, must_change_password, created_at)
+        VALUES (?, ?, ?, 'member', 1, ?)
+        ON CONFLICT(qq) DO UPDATE SET nickname = excluded.nickname
+      `,
+      ).run(qq, nickname, hashPassword(password), Date.now());
+      sendJson(res, 200, { ok: true, qq, nickname });
+      return;
+    }
+
+    // Admin endpoint: assign a pre-allocated character to a user
+    if (pathname === "/api/admin/assign-character" && req.method === "POST") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可分配角色" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const targetQq = String(body.qq || "").trim();
+      const charId = String(body.charId || "").trim();
+      if (!characterById.has(charId)) {
+        sendJson(res, 400, { error: "无效的角色 ID" });
+        return;
+      }
+      db.prepare("UPDATE users SET bound_char_id = NULL WHERE bound_char_id = ?").run(charId);
+      db.prepare("UPDATE users SET bound_char_id = ? WHERE qq = ?").run(charId, targetQq);
+      sendJson(res, 200, { ok: true, qq: targetQq, boundCharId: charId });
+      return;
+    }
+
+    if (pathname === "/api/admin/unbind-character" && req.method === "POST") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可解绑角色" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const targetQq = String(body.qq || "").trim();
+      db.prepare("UPDATE users SET bound_char_id = NULL WHERE qq = ?").run(
+        targetQq,
+      );
+      sendJson(res, 200, { ok: true, qq: targetQq });
+      return;
+    }
+
+    // Phase 2: BBS & Private Image Host routes (all behind login wall)
+    const handledBbs = await handleBbsAndUploadRoutes({
+      req,
+      res,
+      pathname,
+      urlObj,
+      user,
+      db,
+      characterById,
+      readJsonBody,
+      sendJson,
+    });
+    if (handledBbs) return;
+
+    sendJson(res, 404, { error: "Not Found" });
+  } catch (err) {
+    if (err.message === "INVALID_JSON") {
+      sendJson(res, 400, { error: "请求体 JSON 格式错误" });
+      return;
+    }
+    if (err.message === "BODY_TOO_LARGE") {
+      sendJson(res, 413, { error: "请求体过大" });
+      return;
+    }
+    console.error("[HTTP Error]", err);
+    sendJson(res, 500, { error: "服务器内部错误" });
+  }
+});
+
+// ============================================================================
+// WebSocket Server (/ws?token=...)
+// ============================================================================
+const wss = new WebSocketServer({ noServer: true });
+
+server.on("upgrade", (req, socket, head) => {
+  const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+  if (urlObj.pathname !== "/ws") {
+    socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  const token = extractBearerToken(req, urlObj);
+  const user = getUserByToken(db, token);
+  if (!user) {
+    socket.write("HTTP/1.1 401 Unauthorized\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+  if (!user.boundCharId || !characterById.has(user.boundCharId)) {
+    socket.write("HTTP/1.1 403 Forbidden\r\n\r\n");
+    socket.destroy();
+    return;
+  }
+
+  wss.handleUpgrade(req, socket, head, (ws) => {
+    wss.emit("connection", ws, user);
+  });
+});
+
+wss.on("connection", (ws, user) => {
+  // Kick previous connection of same QQ if logged in elsewhere
+  const prev = onlineClients.get(user.qq);
+  if (prev) {
+    try {
+      prev.ws.send(
+        JSON.stringify({ type: "kicked", reason: "账号已在其他客户端登录" }),
+      );
+      prev.ws.close(4001, "Duplicate login");
+    } catch {
+      // ignore
+    }
+    onlineClients.delete(user.qq);
+  }
+
+  const charSpec = characterById.get(user.boundCharId);
+  const player = {
+    qq: user.qq,
+    nickname: user.nickname,
+    charId: user.boundCharId,
+    charName: charSpec?.name || user.boundCharId,
+    glbUrl:
+      charSpec?.glbUrl || `/assets/ysm_characters/${user.boundCharId}.glb?v=ysm2`,
+    pos: [132.0, 0.3, -24.0],
+    rotY: 0,
+    action: "Act_Idle",
+    expr: charSpec?.defaultExpr || "Neutral",
+    bubble: null,
+  };
+
+  const clientEntry = {
+    ws,
+    player,
+    isAlive: true,
+    lastStateAt: 0,
+    lastChatAt: 0,
+  };
+  onlineClients.set(user.qq, clientEntry);
+
+  // Send welcome snapshot to newcomer
+  const peers = [];
+  for (const [qq, entry] of onlineClients.entries()) {
+    if (qq !== user.qq) peers.push(entry.player);
+  }
+  ws.send(
+    JSON.stringify({
+      type: "welcome",
+      self: player,
+      peers,
+      blackboards: getAllBlackboards(),
+      environment: sharedEnvironment,
+      radio: sharedRadio,
+      openDoors: Array.from(openDoorIds),
+    }),
+  );
+
+  // Notify others
+  broadcast({ type: "player_join", player }, user.qq);
+  console.log(
+    `[WS] + ${user.nickname} (${user.qq}) joined as ${player.charName} | online=${onlineClients.size}`,
+  );
+
+  ws.on("pong", () => {
+    clientEntry.isAlive = true;
+  });
+
+  ws.on("message", (rawData) => {
+    let msg;
+    try {
+      msg = JSON.parse(rawData.toString("utf-8"));
+    } catch {
+      return;
+    }
+    const now = Date.now();
+
+    if (msg.type === "state") {
+      // Throttle state updates to <= 25Hz per client
+      if (now - clientEntry.lastStateAt < 35) return;
+      clientEntry.lastStateAt = now;
+
+      if (Array.isArray(msg.pos) && msg.pos.length === 3) {
+        player.pos = [
+          sanitizeNumber(msg.pos[0], player.pos[0]),
+          sanitizeNumber(msg.pos[1], player.pos[1]),
+          sanitizeNumber(msg.pos[2], player.pos[2]),
+        ];
+      }
+      if (msg.rotY !== undefined) {
+        player.rotY = sanitizeNumber(msg.rotY, player.rotY);
+      }
+      if (typeof msg.action === "string" && VALID_ACTIONS.has(msg.action)) {
+        player.action = msg.action;
+      }
+      if (typeof msg.expr === "string" && VALID_EXPRESSIONS.has(msg.expr)) {
+        player.expr = msg.expr;
+      }
+
+      broadcast(
+        {
+          type: "player_state",
+          qq: user.qq,
+          pos: player.pos,
+          rotY: player.rotY,
+          action: player.action,
+          expr: player.expr,
+        },
+        user.qq,
+      );
+      return;
+    }
+
+    if (msg.type === "emote") {
+      const expr = typeof msg.expr === "string" && VALID_EXPRESSIONS.has(msg.expr)
+        ? msg.expr
+        : null;
+      const sticker = String(msg.sticker || "").trim().slice(0, 16);
+      if (expr) {
+        player.expr = expr;
+      }
+      broadcast({
+        type: "player_emote",
+        qq: user.qq,
+        expr: player.expr,
+        sticker,
+      });
+      return;
+    }
+
+    if (msg.type === "chat") {
+      // Rate limit chat to 1 msg / 700ms
+      if (now - clientEntry.lastChatAt < 700) return;
+      clientEntry.lastChatAt = now;
+
+      const text = String(msg.text || "").trim().slice(0, 120);
+      if (!text) return;
+
+      const chatEvent = {
+        type: "chat",
+        qq: user.qq,
+        nickname: player.nickname,
+        charName: player.charName,
+        text,
+        ts: now,
+        durationMs: 6500,
+      };
+      player.bubble = { text, expiresAt: now + 6500 };
+      broadcast(chatEvent);
+      return;
+    }
+
+    // Phase 3: Shared Classroom Blackboard Update
+    if (msg.type === "blackboard_update") {
+      const roomId = String(msg.roomId || "").trim().slice(0, 32);
+      if (!roomId) return;
+      const text = String(msg.text || "").slice(0, 500);
+      const rawStrokes = Array.isArray(msg.strokes) ? msg.strokes.slice(0, 120) : [];
+      const strokes = rawStrokes
+        .filter((s) => s && Array.isArray(s.points) && s.points.length >= 2)
+        .map((s) => ({
+          color: String(s.color || "#ffffff").slice(0, 16),
+          width: Math.max(1, Math.min(18, Number(s.width) || 4)),
+          points: s.points
+            .slice(0, 180)
+            .map((pt) => [
+              Math.max(0, Math.min(1, Number(pt[0]) || 0)),
+              Math.max(0, Math.min(1, Number(pt[1]) || 0)),
+            ]),
+        }));
+
+      const existing = db
+        .prepare("SELECT room_name FROM blackboards WHERE room_id = ?")
+        .get(roomId);
+      const roomName = existing?.room_name || `${roomId} 黑板`;
+
+      db.prepare(
+        `
+        INSERT INTO blackboards (room_id, room_name, text, strokes_json, updated_by, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(room_id) DO UPDATE SET
+          text = excluded.text,
+          strokes_json = excluded.strokes_json,
+          updated_by = excluded.updated_by,
+          updated_at = excluded.updated_at
+      `,
+      ).run(roomId, roomName, text, JSON.stringify(strokes), player.nickname, now);
+
+      broadcast({
+        type: "blackboard_update",
+        blackboard: {
+          roomId,
+          roomName,
+          text,
+          strokes,
+          updatedBy: player.nickname,
+          updatedAt: now,
+        },
+      });
+      return;
+    }
+
+    // Phase 3: Zero-bandwidth Campus Radio Control (2F 放送室)
+    if (msg.type === "radio_control") {
+      const trackId = String(msg.trackId || sharedRadio.trackId).slice(0, 48);
+      const playing = Boolean(msg.playing);
+      sharedRadio = {
+        trackId,
+        playing,
+        startedAt: now,
+        djNickname: player.nickname,
+      };
+      saveWorldKv("radio", sharedRadio);
+      broadcast({ type: "radio_state", radio: sharedRadio });
+      return;
+    }
+
+    // Phase 3: Server-synced Day/Night & Rain Weather
+    if (msg.type === "environment_update") {
+      const nextTime = VALID_TIME_PRESETS.has(msg.timePreset)
+        ? msg.timePreset
+        : sharedEnvironment.timePreset;
+      const nextWeather = VALID_WEATHERS.has(msg.weather)
+        ? msg.weather
+        : sharedEnvironment.weather;
+      sharedEnvironment = {
+        timePreset: nextTime,
+        weather: nextWeather,
+        updatedBy: player.nickname,
+      };
+      saveWorldKv("environment", sharedEnvironment);
+      broadcast({ type: "environment_state", environment: sharedEnvironment });
+      return;
+    }
+
+    // Phase 3: Pair Emote Invite & Accept
+    if (msg.type === "pair_invite") {
+      const targetQq = String(msg.targetQq || "").trim();
+      const emote = VALID_PAIR_EMOTES.has(msg.emote) ? msg.emote : "highfive";
+      const target = onlineClients.get(targetQq);
+      if (!target || targetQq === user.qq) return;
+
+      const inviteId = `${user.qq}_${targetQq}_${now}`;
+      pendingPairInvites.set(inviteId, {
+        fromQq: user.qq,
+        toQq: targetQq,
+        emote,
+        expiresAt: now + 15_000,
+      });
+
+      if (target.ws.readyState === 1) {
+        target.ws.send(
+          JSON.stringify({
+            type: "pair_invite",
+            invite: {
+              inviteId,
+              fromQq: user.qq,
+              fromNickname: player.nickname,
+              fromCharName: player.charName,
+              emote,
+            },
+          }),
+        );
+      }
+      return;
+    }
+
+    if (msg.type === "pair_respond") {
+      const inviteId = String(msg.inviteId || "");
+      const accept = Boolean(msg.accept);
+      const inv = pendingPairInvites.get(inviteId);
+      pendingPairInvites.delete(inviteId);
+      if (!inv || inv.toQq !== user.qq || inv.expiresAt < now) return;
+
+      const fromClient = onlineClients.get(inv.fromQq);
+      if (!fromClient) return;
+
+      if (!accept) {
+        if (fromClient.ws.readyState === 1) {
+          fromClient.ws.send(
+            JSON.stringify({
+              type: "pair_declined",
+              byNickname: player.nickname,
+            }),
+          );
+        }
+        return;
+      }
+
+      broadcast({
+        type: "pair_trigger",
+        fromQq: inv.fromQq,
+        fromNickname: fromClient.player.nickname,
+        toQq: user.qq,
+        toNickname: player.nickname,
+        emote: inv.emote,
+      });
+      return;
+    }
+
+    // Animated Door Open/Close Sync
+    if (msg.type === "door_toggle") {
+      const doorId = String(msg.doorId || "").trim().slice(0, 48);
+      if (!doorId) return;
+      const open =
+        msg.open !== undefined ? Boolean(msg.open) : !openDoorIds.has(doorId);
+      if (open) openDoorIds.add(doorId);
+      else openDoorIds.delete(doorId);
+      broadcast({
+        type: "door_state",
+        doorId,
+        open,
+        byNickname: player.nickname,
+      });
+      return;
+    }
+  });
+
+  ws.on("close", () => {
+    if (onlineClients.get(user.qq) === clientEntry) {
+      onlineClients.delete(user.qq);
+      broadcast({ type: "player_leave", qq: user.qq });
+      console.log(
+        `[WS] - ${user.nickname} (${user.qq}) left | online=${onlineClients.size}`,
+      );
+    }
+  });
+});
+
+// Heartbeat check every 30s
+const heartbeat = setInterval(() => {
+  for (const [qq, entry] of onlineClients.entries()) {
+    if (!entry.isAlive) {
+      entry.ws.terminate();
+      onlineClients.delete(qq);
+      broadcast({ type: "player_leave", qq });
+      continue;
+    }
+    entry.isAlive = false;
+    entry.ws.ping();
+  }
+}, 30_000);
+
+server.on("close", () => clearInterval(heartbeat));
+
+server.listen(PORT, HOST, () => {
+  console.log(
+    `[Campus Server] Listening on http://${HOST}:${PORT} (seeded ${seeded} new whitelist users, ${characterCatalog.length} characters loaded)`,
+  );
+});

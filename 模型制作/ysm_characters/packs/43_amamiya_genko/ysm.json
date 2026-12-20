@@ -1,0 +1,40 @@
+{
+  "spec": 2,
+  "metadata": {
+    "name": "雨宫 弦子 (乌伊卡)",
+    "authors": [
+      {
+        "name": "Chitosezakura Campus Project",
+        "role": "YSM Pipeline"
+      }
+    ],
+    "license": {
+      "type": "All Rights Reserved"
+    },
+    "extra_info": {
+      "group": "Teacher",
+      "height_cm": 169.0,
+      "world_scale": 0.6677,
+      "notes": "23岁教师, 灰棕长发, 极淡灰失焦眼+黑眼圈, 驼色西装+米白衬衫+黑色包臀铅笔裙+黑丝高跟"
+    }
+  },
+  "properties": {
+    "height_scale": 1.024,
+    "width_scale": 1.0,
+    "default_texture": "textures/default.png"
+  },
+  "files": {
+    "player": {
+      "model": {
+        "main": "models/main.json",
+        "arm": "models/arm.json"
+      },
+      "animation": {
+        "main": "animations/main.animation.json"
+      },
+      "texture": [
+        "textures/default.png"
+      ]
+    }
+  }
+}

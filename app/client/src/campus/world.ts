@@ -1,0 +1,1270 @@
+import * as THREE from "three";
+import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+
+import type { PhotoWallEntry } from "../bbs/api";
+import type {
+  ActionName,
+  BlackboardData,
+  CampusMeta,
+  ExpressionName,
+  PairEmoteType,
+  PlayerSnapshot,
+  TimePreset,
+  WeatherType,
+} from "../types";
+import { CharacterAvatar } from "./avatar";
+import { CampusNavigation } from "./collision";
+import { CampusInteractables, type CampusInteractSpot } from "./interactables";
+
+export type PhotoModeType = "off" | "rear" | "selfie" | "tripod";
+
+export interface NearbyPeerInfo {
+  qq: string;
+  nickname: string;
+  charName: string;
+}
+
+export interface WorldCallbacks {
+  onZoneChange: (zone: string) => void;
+  onLockedNotice: (reason: string) => void;
+  onLocalStateEmit: (
+    pos: [number, number, number],
+    rotY: number,
+    action: ActionName,
+    expr: ExpressionName,
+  ) => void;
+  onNearbyInteractChange?: (spot: CampusInteractSpot | null) => void;
+  onNearbyPeerChange?: (peer: NearbyPeerInfo | null) => void;
+  onPointerLockChange?: (locked: boolean) => void;
+  onLoadProgress: (text: string) => void;
+  onReady: (meta: CampusMeta) => void;
+}
+
+/**
+ * Pure First-Person 3D Campus World (with Anime Photo Mode for selfies & tripod group shots).
+ * - Crisp textured Taisho campus shading (low-haze lighting, vivid brick/wood/plaster contrast)
+ * - Strict 1F wall-segment & closed-door collision (must open doors to enter rooms)
+ * - Smooth animated doors, front-wall chalkboards, rear-wall photo walls, rain & night lamps
+ */
+export class CampusWorld {
+  private readonly canvas: HTMLCanvasElement;
+  private readonly nameplateLayer: HTMLElement;
+  private readonly callbacks: WorldCallbacks;
+
+  private readonly renderer: THREE.WebGLRenderer;
+  private readonly scene = new THREE.Scene();
+  private readonly camera: THREE.PerspectiveCamera;
+  private readonly gltfLoader: GLTFLoader;
+
+  private sunLight!: THREE.DirectionalLight;
+  private hemiLight!: THREE.HemisphereLight;
+  private ambientLight!: THREE.AmbientLight;
+  private nightLightsGroup = new THREE.Group();
+
+  private rainLines: THREE.LineSegments | null = null;
+  private rainEnabled = false;
+  private readonly rainCount = 900;
+
+  private nav: CampusNavigation | null = null;
+  private interactables: CampusInteractables | null = null;
+  private avatars = new Map<string, CharacterAvatar>();
+  private localQq = "";
+
+  // First-person controls state
+  private keys = new Set<string>();
+  private fpPitch = -0.02;
+  private photoPitch = 0.22;
+  private photoYaw = Math.PI;
+  private photoDistance = 4.2;
+  private isDragging = false;
+  private lastMouseX = 0;
+  private lastMouseY = 0;
+
+  private localPos = new THREE.Vector3(132, 0.3, -24);
+  private localRotY = 0;
+  private verticalVel = 0;
+  private isGrounded = true;
+  private currentAction: ActionName = "Act_Idle";
+  private manualPose: ActionName | null = null;
+  private currentExpr: ExpressionName = "Neutral";
+  private seatedChairId: string | null = null;
+  private seatedStandPos: THREE.Vector3 | null = null;
+  private isPointerLocked = false;
+
+  private lastZone = "";
+  private lastBlockedToastAt = 0;
+  private lastSpotId = "";
+  private lastSpotLabel = "";
+  private lastPeerQq = "";
+  private syncAccumulator = 0;
+  private clock = new THREE.Clock();
+  private elapsedSec = 0;
+  private rafId = 0;
+  private disposed = false;
+
+  // Camera Photo Mode state
+  private photoMode: PhotoModeType = "off";
+  private photoHeightOffset = 0;
+  private baseExposure = 1.15;
+  private photoExposureScale = 1.0;
+  private tripodPos = new THREE.Vector3();
+  private tripodLookAt = new THREE.Vector3();
+  private modalOpen = false;
+
+  // Timed one-shot action / expression auto-revert timers
+  private actionRevertTimer: number | null = null;
+  private exprRevertTimer: number | null = null;
+
+  // 3D Map Bird's-Eye Overview Camera Mode
+  private map3DMode = false;
+  private map3DTarget = new THREE.Vector3(132, 0.3, -48);
+  private map3DYaw = 0.45;
+  private map3DPitch = 0.88;
+  private map3DDist = 72;
+
+  // Smooth phone pull-out focus animation (0 = normal, 1 = focused on phone)
+  private phoneOpenTarget = 0;
+  private phoneFocusLerp = 0;
+
+  // Mobile touch look state
+  private touchLookId: number | null = null;
+  private lastTouchX = 0;
+  private lastTouchY = 0;
+
+  constructor(
+    canvas: HTMLCanvasElement,
+    nameplateLayer: HTMLElement,
+    callbacks: WorldCallbacks,
+  ) {
+    this.canvas = canvas;
+    this.nameplateLayer = nameplateLayer;
+    this.callbacks = callbacks;
+
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      preserveDrawingBuffer: true,
+      powerPreference: "high-performance",
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = this.baseExposure;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    this.camera = new THREE.PerspectiveCamera(
+      64,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      500,
+    );
+
+    const draco = new DRACOLoader();
+    draco.setDecoderPath("/draco/");
+    this.gltfLoader = new GLTFLoader();
+    this.gltfLoader.setDRACOLoader(draco);
+
+    this.setupLights();
+    this.setupRainSystem();
+    this.setTimePreset("afternoon");
+    this.bindInputEvents();
+    this.animate();
+  }
+
+  private setupLights(): void {
+    this.hemiLight = new THREE.HemisphereLight(0xeef6ff, 0x9b8672, 1.05);
+    this.scene.add(this.hemiLight);
+
+    this.ambientLight = new THREE.AmbientLight(0xfff9f2, 0.36);
+    this.scene.add(this.ambientLight);
+
+    this.sunLight = new THREE.DirectionalLight(0xfff4e2, 2.05);
+    this.sunLight.position.set(190, 150, -45);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.shadow.camera.near = 20;
+    this.sunLight.shadow.camera.far = 420;
+    const d = 140;
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.bias = -0.0005;
+    this.scene.add(this.sunLight);
+
+    this.nightLightsGroup.visible = false;
+    this.scene.add(this.nightLightsGroup);
+  }
+
+  private populateNightLights(meta: CampusMeta): void {
+    this.nightLightsGroup.clear();
+    for (const rm of meta.rooms) {
+      if (!rm.open) continue;
+      const light = new THREE.PointLight(0xffd79e, 5.2, 16, 1.5);
+      light.position.set(rm.center[0], meta.floor1_y + 2.85, rm.center[2]);
+      this.nightLightsGroup.add(light);
+    }
+    const corridorLamp = new THREE.PointLight(0xffe7c2, 4.2, 24, 1.4);
+    corridorLamp.position.set(
+      meta.default_spawn[0],
+      meta.floor1_y + 2.9,
+      meta.default_spawn[2],
+    );
+    this.nightLightsGroup.add(corridorLamp);
+  }
+
+  private setupRainSystem(): void {
+    const positions = new Float32Array(this.rainCount * 2 * 3);
+    for (let i = 0; i < this.rainCount; i++) {
+      const rx = (Math.random() - 0.5) * 44;
+      const ry = Math.random() * 20;
+      const rz = (Math.random() - 0.5) * 44;
+      const idx = i * 6;
+      positions[idx] = rx;
+      positions[idx + 1] = ry;
+      positions[idx + 2] = rz;
+      positions[idx + 3] = rx - 0.08;
+      positions[idx + 4] = ry - 0.55;
+      positions[idx + 5] = rz - 0.04;
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    const mat = new THREE.LineBasicMaterial({
+      color: 0xaad8ff,
+      transparent: true,
+      opacity: 0.45,
+    });
+    this.rainLines = new THREE.LineSegments(geo, mat);
+    this.rainLines.visible = false;
+    this.rainLines.frustumCulled = false;
+    this.scene.add(this.rainLines);
+  }
+
+  setWeather(weather: WeatherType): void {
+    this.rainEnabled = weather === "rain";
+    if (this.rainLines) {
+      this.rainLines.visible = this.rainEnabled;
+    }
+  }
+
+  setTimePreset(preset: TimePreset): void {
+    this.nightLightsGroup.visible = preset === "night";
+
+    if (preset === "morning") {
+      this.scene.background = new THREE.Color(0xdaf0ff);
+      this.scene.fog = new THREE.FogExp2(0xe4f3ff, 0.0011);
+      this.sunLight.color.setHex(0xffebd6);
+      this.sunLight.intensity = 1.85;
+      this.sunLight.position.set(240, 88, 40);
+      this.hemiLight.color.setHex(0xe8f5ff);
+      this.hemiLight.groundColor.setHex(0x9a8978);
+      this.hemiLight.intensity = 1.1;
+      this.ambientLight.intensity = 0.4;
+      this.baseExposure = 1.15;
+    } else if (preset === "afternoon") {
+      this.scene.background = new THREE.Color(0xbce0ff);
+      this.scene.fog = new THREE.FogExp2(0xd6ebff, 0.0009);
+      this.sunLight.color.setHex(0xfff5e4);
+      this.sunLight.intensity = 2.1;
+      this.sunLight.position.set(190, 150, -45);
+      this.hemiLight.color.setHex(0xe2f1ff);
+      this.hemiLight.groundColor.setHex(0x917c66);
+      this.hemiLight.intensity = 1.05;
+      this.ambientLight.intensity = 0.36;
+      this.baseExposure = 1.15;
+    } else if (preset === "sunset") {
+      this.scene.background = new THREE.Color(0xf29f7a);
+      this.scene.fog = new THREE.FogExp2(0xeea684, 0.0018);
+      this.sunLight.color.setHex(0xff9b59);
+      this.sunLight.intensity = 2.15;
+      this.sunLight.position.set(240, 52, -120);
+      this.hemiLight.color.setHex(0xffcaa6);
+      this.hemiLight.groundColor.setHex(0x63424e);
+      this.hemiLight.intensity = 0.9;
+      this.ambientLight.intensity = 0.32;
+      this.baseExposure = 1.1;
+    } else {
+      this.scene.background = new THREE.Color(0x131d33);
+      this.scene.fog = new THREE.FogExp2(0x17233d, 0.0022);
+      this.sunLight.color.setHex(0x88b0ff);
+      this.sunLight.intensity = 0.6;
+      this.sunLight.position.set(120, 130, -80);
+      this.hemiLight.color.setHex(0x5a74b8);
+      this.hemiLight.groundColor.setHex(0x282432);
+      this.hemiLight.intensity = 0.65;
+      this.ambientLight.intensity = 0.4;
+      this.baseExposure = 1.05;
+    }
+    this.renderer.toneMappingExposure = this.baseExposure * this.photoExposureScale;
+  }
+
+  async loadCampus(): Promise<CampusMeta> {
+    this.callbacks.onLoadProgress("正在加载校园地形、墙体与门洞数据...");
+    const metaRes = await fetch(`/assets/campus_meta.json?v=${Date.now()}`);
+    if (!metaRes.ok) {
+      throw new Error("无法加载校园元数据 campus_meta.json");
+    }
+    const meta = (await metaRes.json()) as CampusMeta;
+    this.nav = new CampusNavigation(meta);
+
+    this.callbacks.onLoadProgress("正在加载高清着色「千岁樱学园」3D 校园...");
+    const gltf = await this.gltfLoader.loadAsync("/assets/campus.glb?v=pbr2");
+    if (this.disposed) return meta;
+
+    gltf.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        mesh.receiveShadow = true;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std) continue;
+          if (std.map) {
+            std.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+          }
+          if (!std.transparent) {
+            mesh.castShadow = true;
+          } else {
+            // Keep vintage glass windows crisp and non-occluding
+            std.depthWrite = false;
+          }
+        }
+      }
+    });
+    this.scene.add(gltf.scene);
+
+    this.populateNightLights(meta);
+    this.interactables = new CampusInteractables(meta);
+    this.scene.add(this.interactables.group);
+
+    this.localPos.set(
+      meta.default_spawn[0],
+      meta.default_spawn[1],
+      meta.default_spawn[2],
+    );
+    const localAvatar = this.avatars.get(this.localQq);
+    if (localAvatar) {
+      localAvatar.root.position.copy(this.localPos);
+    }
+    this.emitCurrentZone();
+    this.callbacks.onReady(meta);
+    return meta;
+  }
+
+  // ==================== Doors & Phase 3 Sync Helpers ====================
+  setDoorOpen(doorId: string, open: boolean): void {
+    this.nav?.setDoorOpen(doorId, open);
+    this.interactables?.setDoorOpen(doorId, open);
+    // Refresh prompt text immediately if player is standing next to this door
+    this.lastSpotLabel = "";
+  }
+
+  isDoorOpen(doorId: string): boolean {
+    return this.interactables?.isDoorOpen(doorId) ?? false;
+  }
+
+  updateBlackboard(data: BlackboardData): void {
+    this.interactables?.updateBlackboard(data);
+  }
+
+  getBlackboard(roomId: string): BlackboardData | null {
+    return this.interactables?.getBlackboard(roomId) || null;
+  }
+
+  async updatePhotoWall(entries: PhotoWallEntry[]): Promise<void> {
+    await this.interactables?.setPhotoWallEntries(entries);
+  }
+
+  getPhotoWallEntries(): PhotoWallEntry[] {
+    return this.interactables?.getPhotoWallEntries() || [];
+  }
+
+  sitAtSpot(spot: CampusInteractSpot): void {
+    this.localPos.set(spot.pos.x, spot.pos.y, spot.pos.z);
+    if (spot.seatRotY !== undefined) this.localRotY = spot.seatRotY;
+    this.verticalVel = 0;
+    this.isGrounded = true;
+    const act = spot.seatAction || "Act_Sit";
+    this.manualPose = act;
+    this.seatedChairId = spot.chairId || null;
+    this.seatedStandPos = spot.standPos ? spot.standPos.clone() : null;
+    this.nav?.setSeatedChairId(this.seatedChairId);
+    this.setLocalAction(act);
+    this.forceEmitState();
+  }
+
+  private standUpFromChair(): void {
+    if (!this.seatedChairId && !this.seatedStandPos) return;
+    if (this.seatedStandPos) {
+      this.localPos.copy(this.seatedStandPos);
+    }
+    this.seatedChairId = null;
+    this.seatedStandPos = null;
+    this.nav?.setSeatedChairId(null);
+  }
+
+  releasePointerLock(): void {
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock();
+    }
+  }
+
+  playPairEmoteWith(peerQq: string, emote: PairEmoteType): void {
+    const peerAv = this.avatars.get(peerQq);
+    if (peerAv) {
+      const dx = peerAv.root.position.x - this.localPos.x;
+      const dz = peerAv.root.position.z - this.localPos.z;
+      if (Math.hypot(dx, dz) > 0.05) {
+        this.localRotY = Math.atan2(dx, dz);
+      }
+    }
+    if (emote === "highfive" || emote === "heart_pose") {
+      this.manualPose = "Act_Wave";
+      this.setLocalAction("Act_Wave");
+      this.setLocalExpression("Smile");
+    } else {
+      this.manualPose = "Act_Think";
+      this.setLocalAction("Act_Think");
+      this.setLocalExpression("Thinking");
+    }
+    this.forceEmitState();
+  }
+
+  initLocalAndPeers(self: PlayerSnapshot, peers: PlayerSnapshot[]): void {
+    this.localQq = self.qq;
+    if (this.nav) {
+      const sp = this.nav.meta.default_spawn;
+      this.localPos.set(sp[0], sp[1], sp[2]);
+      self.pos = [sp[0], sp[1], sp[2]];
+    } else {
+      this.localPos.set(self.pos[0], self.pos[1], self.pos[2]);
+    }
+    this.localRotY = self.rotY || 0;
+    this.currentExpr = self.expr || "Neutral";
+
+    for (const av of this.avatars.values()) {
+      this.scene.remove(av.root);
+      av.dispose();
+    }
+    this.avatars.clear();
+
+    this.spawnAvatar(self, true);
+    for (const peer of peers) {
+      this.spawnAvatar(peer, false);
+    }
+    this.emitCurrentZone();
+    this.callbacks.onLocalStateEmit(
+      [this.localPos.x, this.localPos.y, this.localPos.z],
+      this.localRotY,
+      this.currentAction,
+      this.currentExpr,
+    );
+  }
+
+  spawnAvatar(snapshot: PlayerSnapshot, isLocal: boolean): void {
+    const existing = this.avatars.get(snapshot.qq);
+    if (existing) {
+      this.scene.remove(existing.root);
+      existing.dispose();
+    }
+    const avatar = new CharacterAvatar(
+      snapshot,
+      isLocal,
+      this.gltfLoader,
+      this.nameplateLayer,
+    );
+    // Pure First-Person: always hide local character body except during camera photo mode
+    if (isLocal && this.photoMode === "off") {
+      avatar.root.visible = false;
+    }
+    this.scene.add(avatar.root);
+    this.avatars.set(snapshot.qq, avatar);
+  }
+
+  removeAvatar(qq: string): void {
+    const av = this.avatars.get(qq);
+    if (!av) return;
+    this.scene.remove(av.root);
+    av.dispose();
+    this.avatars.delete(qq);
+  }
+
+  applyRemoteState(update: {
+    qq: string;
+    pos: [number, number, number];
+    rotY: number;
+    action: ActionName;
+    expr: ExpressionName;
+  }): void {
+    const av = this.avatars.get(update.qq);
+    if (!av || av.isLocal) return;
+    av.targetPos.set(update.pos[0], update.pos[1], update.pos[2]);
+    av.targetRotY = update.rotY;
+    av.setAction(update.action);
+    av.setExpression(update.expr);
+  }
+
+  showPlayerBubble(qq: string, text: string, durationMs = 6500): void {
+    const av = this.avatars.get(qq);
+    av?.showBubble(text, durationMs);
+  }
+
+  showPlayerEmote(qq: string, expr: ExpressionName, sticker: string, durationMs = 3400): void {
+    const av = this.avatars.get(qq);
+    if (!av) return;
+    av.setExpression(expr);
+    if (sticker) av.showEmoteSticker(sticker, durationMs);
+  }
+
+  getLocalPose(): { x: number; y: number; z: number; rotY: number } {
+    return {
+      x: this.localPos.x,
+      y: this.localPos.y,
+      z: this.localPos.z,
+      rotY: this.localRotY,
+    };
+  }
+
+  projectWorldToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
+    const v = new THREE.Vector3(x, y, z);
+    v.project(this.camera);
+    const visible = v.z < 1 && v.x >= -1.15 && v.x <= 1.15 && v.y >= -1.15 && v.y <= 1.15;
+    return {
+      x: (v.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+      visible,
+    };
+  }
+
+  setVirtualKey(code: string, down: boolean): void {
+    if (down) {
+      this.keys.add(code);
+      if (code === "Space" && this.isGrounded && !this.modalOpen && !this.map3DMode) {
+        this.triggerLocalAction("Act_Jump");
+      }
+    } else {
+      this.keys.delete(code);
+    }
+  }
+
+  playTimedAction(action: ActionName, durationMs = 2600): void {
+    if (action === "Act_Jump") {
+      this.triggerLocalAction("Act_Jump");
+      return;
+    }
+    if (action === "Act_Sit") {
+      this.callbacks.onLockedNotice("靠近椅子按 E 坐下");
+      return;
+    }
+    if (this.actionRevertTimer !== null) {
+      clearTimeout(this.actionRevertTimer);
+      this.actionRevertTimer = null;
+    }
+    if (this.seatedChairId && action === "Act_Lie") {
+      this.standUpFromChair();
+    }
+    this.manualPose = action;
+    this.setLocalAction(action);
+    this.forceEmitState();
+
+    this.actionRevertTimer = window.setTimeout(() => {
+      this.actionRevertTimer = null;
+      if (this.manualPose === action) {
+        this.manualPose = null;
+        this.setLocalAction("Act_Idle");
+        this.forceEmitState();
+      }
+    }, durationMs);
+  }
+
+  playTimedExpression(expr: ExpressionName, sticker: string, durationMs = 3400): void {
+    if (this.exprRevertTimer !== null) {
+      clearTimeout(this.exprRevertTimer);
+      this.exprRevertTimer = null;
+    }
+    this.currentExpr = expr;
+    const localAv = this.avatars.get(this.localQq);
+    localAv?.setExpression(expr);
+    if (sticker) localAv?.showEmoteSticker(sticker, durationMs);
+    this.forceEmitState();
+
+    if (expr !== "Neutral") {
+      this.exprRevertTimer = window.setTimeout(() => {
+        this.exprRevertTimer = null;
+        if (this.currentExpr === expr) {
+          this.currentExpr = "Neutral";
+          this.avatars.get(this.localQq)?.setExpression("Neutral");
+          this.forceEmitState();
+        }
+      }, durationMs);
+    }
+  }
+
+  setMap3DMode(active: boolean): void {
+    this.map3DMode = active;
+    const localAv = this.avatars.get(this.localQq);
+    if (active) {
+      this.releasePointerLock();
+      this.keys.clear();
+      this.map3DTarget.set(this.localPos.x, this.localPos.y, this.localPos.z);
+      this.map3DDist = 68;
+      this.map3DPitch = 0.9;
+      this.nameplateLayer.style.display = "none";
+      if (localAv) localAv.root.visible = true;
+    } else {
+      this.nameplateLayer.style.display = this.photoMode === "off" ? "block" : "none";
+      if (localAv && this.photoMode === "off") localAv.root.visible = false;
+    }
+  }
+
+  focusMap3D(x: number, z: number): void {
+    this.map3DTarget.set(x, 0.3, z);
+  }
+
+  triggerLocalAction(action: ActionName): void {
+    // Sitting is strictly restricted to interacting with a real chair!
+    if (action === "Act_Sit") {
+      this.callbacks.onLockedNotice("请靠近教室或大厅里的椅子按 E 坐下");
+      return;
+    }
+    if (action === "Act_Jump") {
+      if (this.isGrounded) {
+        this.standUpFromChair();
+        this.verticalVel = 4.6;
+        this.isGrounded = false;
+        this.manualPose = null;
+        this.setLocalAction("Act_Jump");
+      }
+      return;
+    }
+    if (this.seatedChairId && action === "Act_Lie") {
+      this.standUpFromChair();
+    }
+    if (this.manualPose === action) {
+      this.manualPose = null;
+      this.setLocalAction("Act_Idle");
+    } else {
+      this.manualPose = action;
+      this.setLocalAction(action);
+    }
+    this.forceEmitState();
+  }
+
+  setLocalExpression(expr: ExpressionName): void {
+    this.currentExpr = expr;
+    const localAv = this.avatars.get(this.localQq);
+    localAv?.setExpression(expr);
+    this.forceEmitState();
+  }
+
+  teleportTo(pos: [number, number, number]): void {
+    this.standUpFromChair();
+    this.localPos.set(pos[0], pos[1], pos[2]);
+    this.verticalVel = 0;
+    this.isGrounded = true;
+    this.manualPose = null;
+    const localAv = this.avatars.get(this.localQq);
+    localAv?.root.position.copy(this.localPos);
+    this.emitCurrentZone();
+    this.forceEmitState();
+  }
+
+  // ==================== Phone / Modal & Camera Photo Mode ====================
+  setPhoneOpen(open: boolean): void {
+    this.modalOpen = open;
+    this.phoneOpenTarget = open ? 1 : 0;
+    if (open) {
+      this.releasePointerLock();
+      this.keys.clear();
+      if (!this.manualPose) {
+        this.setLocalAction("Act_Think");
+        this.forceEmitState();
+      }
+    } else if (this.currentAction === "Act_Think" && !this.manualPose) {
+      this.setLocalAction("Act_Idle");
+      this.forceEmitState();
+    }
+  }
+
+  setModalOpen(open: boolean): void {
+    this.modalOpen = open;
+    if (open) {
+      this.releasePointerLock();
+      this.keys.clear();
+    }
+  }
+
+  setPhotoMode(mode: PhotoModeType): void {
+    this.photoMode = mode;
+    const localAv = this.avatars.get(this.localQq);
+    if (mode === "off") {
+      this.camera.fov = 64;
+      this.camera.updateProjectionMatrix();
+      this.photoHeightOffset = 0;
+      this.photoExposureScale = 1.0;
+      this.renderer.toneMappingExposure = this.baseExposure;
+      this.nameplateLayer.style.display = "block";
+      if (localAv) localAv.root.visible = false;
+      return;
+    }
+
+    this.releasePointerLock();
+    this.nameplateLayer.style.display = "none";
+
+    if (mode === "rear") {
+      // Rear phone camera: look forward from handheld eye height (hide own body to avoid clipping)
+      if (localAv) localAv.root.visible = false;
+      this.photoHeightOffset = 0;
+      this.camera.fov = 54;
+      this.camera.updateProjectionMatrix();
+    } else if (mode === "selfie") {
+      // Front selfie camera: flip lens toward self & show character for posing
+      if (localAv) localAv.root.visible = true;
+      this.photoYaw = this.localRotY;
+      this.photoPitch = 0.14;
+      this.photoDistance = 1.85;
+      this.photoHeightOffset = 0.14;
+      this.camera.fov = 44;
+      this.camera.updateProjectionMatrix();
+    } else if (mode === "tripod") {
+      // Tripod camera: place camera slightly in front/back of player & let player walk into frame
+      if (localAv) localAv.root.visible = true;
+      // If coming from rear/first-person eye position, step camera back 2.8m in front of player so they're framed
+      const eyeDist = Math.hypot(
+        this.camera.position.x - this.localPos.x,
+        this.camera.position.z - this.localPos.z,
+      );
+      if (eyeDist < 0.8) {
+        this.camera.position.set(
+          this.localPos.x + Math.sin(this.localRotY) * 2.8,
+          this.localPos.y + 1.5,
+          this.localPos.z + Math.cos(this.localRotY) * 2.8,
+        );
+      }
+      this.lockTripodHere();
+    }
+  }
+
+  lockTripodHere(): void {
+    this.tripodPos.copy(this.camera.position);
+    this.tripodLookAt.set(
+      this.localPos.x,
+      this.localPos.y + 1.32 + this.photoHeightOffset,
+      this.localPos.z,
+    );
+  }
+
+  setPhotoOptions(opts: {
+    fov?: number;
+    exposureScale?: number;
+    heightOffset?: number;
+  }): void {
+    if (opts.fov !== undefined) {
+      this.camera.fov = Math.max(24, Math.min(78, opts.fov));
+      this.camera.updateProjectionMatrix();
+    }
+    if (opts.exposureScale !== undefined) {
+      this.photoExposureScale = Math.max(0.65, Math.min(1.5, opts.exposureScale));
+      this.renderer.toneMappingExposure = this.baseExposure * this.photoExposureScale;
+    }
+    if (opts.heightOffset !== undefined) {
+      this.photoHeightOffset = Math.max(-0.6, Math.min(1.2, opts.heightOffset));
+    }
+  }
+
+  capturePhoto(cssFilter: string, softDepth: boolean): {
+    dataUrl: string;
+    width: number;
+    height: number;
+  } {
+    this.renderer.render(this.scene, this.camera);
+    const src = this.renderer.domElement;
+    const out = document.createElement("canvas");
+    out.width = src.width;
+    out.height = src.height;
+    const ctx = out.getContext("2d")!;
+
+    if (cssFilter && cssFilter !== "none") {
+      ctx.filter = cssFilter;
+    }
+    ctx.drawImage(src, 0, 0, out.width, out.height);
+    ctx.filter = "none";
+
+    if (softDepth) {
+      const cx = out.width / 2;
+      const cy = out.height / 2;
+      const rOuter = Math.hypot(cx, cy);
+      const grad = ctx.createRadialGradient(cx, cy, rOuter * 0.42, cx, cy, rOuter);
+      grad.addColorStop(0, "rgba(0,0,0,0)");
+      grad.addColorStop(1, "rgba(18,22,28,0.34)");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, out.width, out.height);
+    }
+
+    return {
+      dataUrl: out.toDataURL("image/png"),
+      width: out.width,
+      height: out.height,
+    };
+  }
+
+  private setLocalAction(action: ActionName): void {
+    if (this.currentAction === action) return;
+    this.currentAction = action;
+    const localAv = this.avatars.get(this.localQq);
+    localAv?.setAction(action);
+  }
+
+  private forceEmitState(): void {
+    this.callbacks.onLocalStateEmit(
+      [this.localPos.x, this.localPos.y, this.localPos.z],
+      this.localRotY,
+      this.currentAction,
+      this.currentExpr,
+    );
+    this.syncAccumulator = 0;
+  }
+
+  private emitCurrentZone(): void {
+    if (!this.nav) return;
+    const { zoneLabel } = this.nav.getZoneAt(this.localPos.x, this.localPos.z);
+    if (zoneLabel !== this.lastZone) {
+      this.lastZone = zoneLabel;
+      this.callbacks.onZoneChange(zoneLabel);
+    }
+  }
+
+  private isTypingInInput(): boolean {
+    const el = document.activeElement;
+    if (!el) return false;
+    const tag = el.tagName.toLowerCase();
+    return tag === "input" || tag === "textarea" || tag === "select";
+  }
+
+  private onKeyDown = (e: KeyboardEvent) => {
+    if (this.isTypingInInput() || this.modalOpen) return;
+    const code = e.code;
+    this.keys.add(code);
+    if (code === "Space" && this.isGrounded) {
+      e.preventDefault();
+      this.triggerLocalAction("Act_Jump");
+    }
+  };
+
+  private onKeyUp = (e: KeyboardEvent) => {
+    this.keys.delete(e.code);
+  };
+
+  private onPointerLockChange = () => {
+    this.isPointerLocked = document.pointerLockElement === this.canvas;
+    this.callbacks.onPointerLockChange?.(this.isPointerLocked);
+  };
+
+  private onMouseDown = (e: MouseEvent) => {
+    if (e.button === 0 || e.button === 2) {
+      this.isDragging = true;
+      this.lastMouseX = e.clientX;
+      this.lastMouseY = e.clientY;
+
+      // In normal first-person gameplay, clicking the 3D canvas locks pointer so moving mouse turns view freely!
+      if (
+        e.button === 0 &&
+        this.photoMode === "off" &&
+        !this.map3DMode &&
+        !this.modalOpen &&
+        !this.isTypingInInput() &&
+        document.pointerLockElement !== this.canvas
+      ) {
+        this.canvas.requestPointerLock?.();
+      }
+    }
+  };
+
+  private onMouseMove = (e: MouseEvent) => {
+    // 1. Pointer-locked FPS direct mouse look (no button hold needed!)
+    if (this.isPointerLocked && this.photoMode === "off" && !this.modalOpen && !this.map3DMode) {
+      const dx = e.movementX || 0;
+      const dy = e.movementY || 0;
+      // Mouse moves left (dx < 0) -> localRotY increases -> view turns left!
+      this.localRotY -= dx * 0.0026;
+      this.fpPitch = Math.max(-1.05, Math.min(1.05, this.fpPitch - dy * 0.0024));
+      return;
+    }
+
+    if (!this.isDragging) return;
+    const dx = e.clientX - this.lastMouseX;
+    const dy = e.clientY - this.lastMouseY;
+    this.lastMouseX = e.clientX;
+    this.lastMouseY = e.clientY;
+
+    if (this.map3DMode) {
+      if (e.buttons === 2 || e.shiftKey) {
+        // Right-drag or Shift+drag orbits 3D map
+        this.map3DYaw -= dx * 0.006;
+        this.map3DPitch = Math.max(0.35, Math.min(1.42, this.map3DPitch + dy * 0.005));
+      } else {
+        // Left-drag pans 3D map smoothly relative to yaw
+        const scale = this.map3DDist * 0.0018;
+        const cosY = Math.cos(this.map3DYaw);
+        const sinY = Math.sin(this.map3DYaw);
+        this.map3DTarget.x -= (dx * cosY + dy * sinY) * scale;
+        this.map3DTarget.z -= (-dx * sinY + dy * cosY) * scale;
+      }
+      return;
+    }
+
+    if (this.photoMode === "selfie") {
+      this.photoYaw -= dx * 0.0055;
+      this.photoPitch = Math.max(-0.25, Math.min(1.15, this.photoPitch + dy * 0.0045));
+      return;
+    }
+
+    // Rear camera or non-locked drag: rotate view smoothly matching mouse direction
+    this.localRotY -= dx * 0.005;
+    this.fpPitch = Math.max(-1.05, Math.min(1.05, this.fpPitch - dy * 0.0042));
+  };
+
+  private onMouseUp = () => {
+    this.isDragging = false;
+  };
+
+  private onWheel = (e: WheelEvent) => {
+    if (this.map3DMode) {
+      this.map3DDist = Math.max(24, Math.min(155, this.map3DDist + e.deltaY * 0.06));
+      return;
+    }
+    if (this.photoMode === "off") return;
+    this.photoDistance = Math.max(1.15, Math.min(10.0, this.photoDistance + e.deltaY * 0.004));
+  };
+
+  private onTouchStart = (e: TouchEvent) => {
+    if (this.modalOpen && !this.map3DMode) return;
+    if (this.touchLookId === null && e.changedTouches.length > 0) {
+      const t = e.changedTouches[0];
+      this.touchLookId = t.identifier;
+      this.lastTouchX = t.clientX;
+      this.lastTouchY = t.clientY;
+    }
+  };
+
+  private onTouchMove = (e: TouchEvent) => {
+    if (this.touchLookId === null) return;
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier === this.touchLookId) {
+        const dx = t.clientX - this.lastTouchX;
+        const dy = t.clientY - this.lastTouchY;
+        this.lastTouchX = t.clientX;
+        this.lastTouchY = t.clientY;
+
+        if (this.map3DMode) {
+          const scale = this.map3DDist * 0.0022;
+          const cosY = Math.cos(this.map3DYaw);
+          const sinY = Math.sin(this.map3DYaw);
+          this.map3DTarget.x -= (dx * cosY + dy * sinY) * scale;
+          this.map3DTarget.z -= (-dx * sinY + dy * cosY) * scale;
+        } else if (this.photoMode === "selfie") {
+          this.photoYaw -= dx * 0.0065;
+          this.photoPitch = Math.max(-0.25, Math.min(1.15, this.photoPitch + dy * 0.005));
+        } else {
+          this.localRotY -= dx * 0.0055;
+          this.fpPitch = Math.max(-1.05, Math.min(1.05, this.fpPitch - dy * 0.0046));
+        }
+        break;
+      }
+    }
+  };
+
+  private onTouchEnd = (e: TouchEvent) => {
+    if (this.touchLookId === null) return;
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier === this.touchLookId) {
+        this.touchLookId = null;
+        break;
+      }
+    }
+  };
+
+  private onContextMenu = (e: MouseEvent) => {
+    e.preventDefault();
+  };
+
+  private onResize = () => {
+    this.camera.aspect = window.innerWidth / window.innerHeight;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+
+  private bindInputEvents(): void {
+    window.addEventListener("keydown", this.onKeyDown);
+    window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("resize", this.onResize);
+    window.addEventListener("mouseup", this.onMouseUp);
+    window.addEventListener("mousemove", this.onMouseMove);
+    document.addEventListener("pointerlockchange", this.onPointerLockChange);
+    this.canvas.addEventListener("mousedown", this.onMouseDown);
+    this.canvas.addEventListener("wheel", this.onWheel, { passive: true });
+    this.canvas.addEventListener("contextmenu", this.onContextMenu);
+    this.canvas.addEventListener("touchstart", this.onTouchStart, { passive: true });
+    this.canvas.addEventListener("touchmove", this.onTouchMove, { passive: true });
+    this.canvas.addEventListener("touchend", this.onTouchEnd, { passive: true });
+    this.canvas.addEventListener("touchcancel", this.onTouchEnd, { passive: true });
+  }
+
+  private updateLocalMovement(dt: number): void {
+    const localAv = this.avatars.get(this.localQq);
+    if (!localAv) return;
+
+    const canMove =
+      !this.isTypingInInput() &&
+      !this.modalOpen &&
+      !this.map3DMode &&
+      this.photoMode !== "selfie";
+
+    // Both WASD and Arrow keys move relative to character's own facing (no arrow-key turning!)
+    let moveForward = 0;
+    let moveRight = 0;
+    if (canMove) {
+      if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) moveForward += 1;
+      if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) moveForward -= 1;
+      if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) moveRight -= 1;
+      if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) moveRight += 1;
+    }
+
+    const isMoving = moveForward !== 0 || moveRight !== 0;
+    const isRunning = this.keys.has("ShiftLeft") || this.keys.has("ShiftRight");
+    let groundY = this.nav ? this.nav.getZoneAt(this.localPos.x, this.localPos.z).groundY : 0.3;
+
+    if (isMoving) {
+      this.manualPose = null;
+      this.standUpFromChair();
+
+      // Forward = (sin(rotY), cos(rotY)); Left = (cos(rotY), -sin(rotY)); Right = (-cos(rotY), sin(rotY))
+      const fwdX = Math.sin(this.localRotY);
+      const fwdZ = Math.cos(this.localRotY);
+      const rightX = -Math.cos(this.localRotY);
+      const rightZ = Math.sin(this.localRotY);
+
+      let dirX = fwdX * moveForward + rightX * moveRight;
+      let dirZ = fwdZ * moveForward + rightZ * moveRight;
+      const len = Math.hypot(dirX, dirZ) || 1;
+      dirX /= len;
+      dirZ /= len;
+
+      const baseSpeed = isRunning && moveForward > 0 ? 5.6 : 3.2;
+      const nextX = this.localPos.x + dirX * baseSpeed * dt;
+      const nextZ = this.localPos.z + dirZ * baseSpeed * dt;
+
+      if (this.nav) {
+        const res = this.nav.resolveMove(this.localPos.x, this.localPos.z, nextX, nextZ);
+        this.localPos.x = res.x;
+        this.localPos.z = res.z;
+        groundY = res.y;
+        if (res.zoneLabel !== this.lastZone) {
+          this.lastZone = res.zoneLabel;
+          this.callbacks.onZoneChange(res.zoneLabel);
+        }
+        if (res.blockedReason && Date.now() - this.lastBlockedToastAt > 1600) {
+          this.lastBlockedToastAt = Date.now();
+          this.callbacks.onLockedNotice(res.blockedReason);
+        }
+      } else {
+        this.localPos.x = nextX;
+        this.localPos.z = nextZ;
+      }
+    }
+
+    if (!this.isGrounded) {
+      this.verticalVel -= 14.0 * dt;
+      this.localPos.y += this.verticalVel * dt;
+      if (this.localPos.y <= groundY) {
+        this.localPos.y = groundY;
+        this.verticalVel = 0;
+        this.isGrounded = true;
+      }
+    } else {
+      this.localPos.y += (groundY - this.localPos.y) * Math.min(1, dt * 15);
+    }
+
+    if (!this.isGrounded) {
+      this.setLocalAction("Act_Jump");
+    } else if (isMoving) {
+      this.setLocalAction(isRunning && moveForward > 0 ? "Act_Run" : "Act_Walk");
+    } else if (this.manualPose) {
+      this.setLocalAction(this.manualPose);
+    } else {
+      this.setLocalAction("Act_Idle");
+    }
+
+    localAv.root.position.copy(this.localPos);
+    localAv.root.rotation.y = this.localRotY;
+
+    // Smooth smartphone pull-out focus ease
+    this.phoneFocusLerp += (this.phoneOpenTarget - this.phoneFocusLerp) * Math.min(1, dt * 9);
+
+    // ==================== Camera Placement (3D Map / Photo Modes / First-Person) ====================
+    if (this.map3DMode) {
+      const cx =
+        this.map3DTarget.x +
+        Math.sin(this.map3DYaw) * Math.cos(this.map3DPitch) * this.map3DDist;
+      const cy = this.map3DTarget.y + Math.sin(this.map3DPitch) * this.map3DDist;
+      const cz =
+        this.map3DTarget.z +
+        Math.cos(this.map3DYaw) * Math.cos(this.map3DPitch) * this.map3DDist;
+      this.camera.position.lerp(new THREE.Vector3(cx, cy, cz), 1 - Math.exp(-10 * dt));
+      this.camera.lookAt(this.map3DTarget);
+    } else if (this.photoMode === "tripod") {
+      this.camera.position.lerp(this.tripodPos, 1 - Math.exp(-16 * dt));
+      this.camera.lookAt(this.tripodLookAt);
+    } else if (this.photoMode === "selfie") {
+      const lookTarget = new THREE.Vector3(
+        this.localPos.x,
+        this.localPos.y + 1.38 + this.photoHeightOffset,
+        this.localPos.z,
+      );
+      const camX =
+        lookTarget.x + Math.sin(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDistance;
+      const camY = lookTarget.y + Math.sin(this.photoPitch) * this.photoDistance;
+      const camZ =
+        lookTarget.z + Math.cos(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDistance;
+      this.camera.position.lerp(
+        new THREE.Vector3(camX, Math.max(groundY + 0.35, camY), camZ),
+        1 - Math.exp(-16 * dt),
+      );
+      this.camera.lookAt(lookTarget);
+    } else {
+      // Pure First-Person View OR Rear Phone Camera (shoot forward!)
+      const baseEye =
+        this.currentAction === "Act_Lie"
+          ? 0.65
+          : this.currentAction === "Act_Sit"
+            ? 1.18
+            : 1.56;
+      const eye = new THREE.Vector3(
+        this.localPos.x,
+        this.localPos.y +
+          baseEye +
+          (this.photoMode === "rear" ? this.photoHeightOffset : 0) -
+          this.phoneFocusLerp * 0.08,
+        this.localPos.z,
+      );
+      this.camera.position.copy(eye);
+      const pitchWithPhone = this.fpPitch - this.phoneFocusLerp * 0.24;
+      const cosP = Math.cos(pitchWithPhone);
+      const lookAt = new THREE.Vector3(
+        eye.x + Math.sin(this.localRotY) * cosP * 5,
+        eye.y + Math.sin(pitchWithPhone) * 5,
+        eye.z + Math.cos(this.localRotY) * cosP * 5,
+      );
+      this.camera.lookAt(lookAt);
+    }
+
+    // Detect nearest 3D interactable spot (doors, front blackboards, rear photo walls, radio, seats)
+    if (this.interactables && this.callbacks.onNearbyInteractChange) {
+      const spot = this.interactables.findNearestSpot(this.localPos);
+      const sid = spot?.id || "";
+      const slabel = spot?.label || "";
+      if (sid !== this.lastSpotId || slabel !== this.lastSpotLabel) {
+        this.lastSpotId = sid;
+        this.lastSpotLabel = slabel;
+        this.callbacks.onNearbyInteractChange(spot);
+      }
+    }
+
+    if (this.callbacks.onNearbyPeerChange) {
+      let nearPeer: NearbyPeerInfo | null = null;
+      let bestDist = 2.8;
+      for (const [qq, av] of this.avatars.entries()) {
+        if (qq === this.localQq) continue;
+        const d = Math.hypot(
+          av.root.position.x - this.localPos.x,
+          av.root.position.z - this.localPos.z,
+        );
+        if (d < bestDist) {
+          bestDist = d;
+          nearPeer = { qq, nickname: av.nickname, charName: av.charName };
+        }
+      }
+      const pKey = nearPeer?.qq || "";
+      if (pKey !== this.lastPeerQq) {
+        this.lastPeerQq = pKey;
+        this.callbacks.onNearbyPeerChange(nearPeer);
+      }
+    }
+
+    this.syncAccumulator += dt;
+    if (this.syncAccumulator >= 1 / 15) {
+      this.syncAccumulator = 0;
+      this.callbacks.onLocalStateEmit(
+        [this.localPos.x, this.localPos.y, this.localPos.z],
+        this.localRotY,
+        this.currentAction,
+        this.currentExpr,
+      );
+    }
+  }
+
+  private updateRain(dt: number): void {
+    if (!this.rainLines || !this.rainEnabled) return;
+    const attr = this.rainLines.geometry.getAttribute("position") as THREE.BufferAttribute;
+    const arr = attr.array as Float32Array;
+    const fall = 18 * dt;
+    for (let i = 0; i < this.rainCount; i++) {
+      const idx = i * 6;
+      arr[idx + 1] -= fall;
+      arr[idx + 4] -= fall;
+      if (arr[idx + 1] < 0) {
+        const ny = 18 + Math.random() * 4;
+        arr[idx + 1] = ny;
+        arr[idx + 4] = ny - 0.55;
+      }
+    }
+    attr.needsUpdate = true;
+    this.rainLines.position.set(this.localPos.x, 0, this.localPos.z);
+  }
+
+  private animate = () => {
+    if (this.disposed) return;
+    this.rafId = requestAnimationFrame(this.animate);
+    const dt = Math.min(0.05, this.clock.getDelta());
+    this.elapsedSec += dt;
+
+    this.updateLocalMovement(dt);
+    this.updateRain(dt);
+    this.interactables?.update(dt, this.elapsedSec);
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (const av of this.avatars.values()) {
+      av.update(dt, this.camera, w, h);
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  };
+
+  dispose(): void {
+    this.disposed = true;
+    cancelAnimationFrame(this.rafId);
+    window.removeEventListener("keydown", this.onKeyDown);
+    window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("resize", this.onResize);
+    window.removeEventListener("mouseup", this.onMouseUp);
+    window.removeEventListener("mousemove", this.onMouseMove);
+    document.removeEventListener("pointerlockchange", this.onPointerLockChange);
+    this.releasePointerLock();
+    if (this.actionRevertTimer !== null) clearTimeout(this.actionRevertTimer);
+    if (this.exprRevertTimer !== null) clearTimeout(this.exprRevertTimer);
+    this.canvas.removeEventListener("mousedown", this.onMouseDown);
+    this.canvas.removeEventListener("wheel", this.onWheel);
+    this.canvas.removeEventListener("contextmenu", this.onContextMenu);
+    this.canvas.removeEventListener("touchstart", this.onTouchStart);
+    this.canvas.removeEventListener("touchmove", this.onTouchMove);
+    this.canvas.removeEventListener("touchend", this.onTouchEnd);
+    this.canvas.removeEventListener("touchcancel", this.onTouchEnd);
+    for (const av of this.avatars.values()) av.dispose();
+    this.avatars.clear();
+    this.renderer.dispose();
+  }
+}

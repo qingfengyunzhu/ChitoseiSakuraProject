@@ -1,0 +1,1980 @@
+{
+  "meta": {
+    "grid_w": 210,
+    "grid_h": 125,
+    "cell_m": 1.5,
+    "floor_height": 3.6,
+    "impure_cells": {
+      "1": 0,
+      "2": 0,
+      "3": 0
+    }
+  },
+  "floors": {
+    "1": {
+      "floor": 1,
+      "room_count": 33,
+      "stair_count": 22,
+      "atrium_cell_count": 0,
+      "skybridge_cell_count": 0,
+      "rooms": [
+        {
+          "id": 18,
+          "floor": 1,
+          "name": "影研社",
+          "category": "club",
+          "bbox": [
+            32,
+            72,
+            38,
+            80
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 1,
+          "floor": 1,
+          "name": "WC_1F北",
+          "category": "wc",
+          "bbox": [
+            42,
+            72,
+            50,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 19,
+          "floor": 1,
+          "name": "军事部",
+          "category": "club",
+          "bbox": [
+            50,
+            72,
+            58,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 2,
+          "floor": 1,
+          "name": "绘画部",
+          "category": "club",
+          "bbox": [
+            58,
+            72,
+            66,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 20,
+          "floor": 1,
+          "name": "轻音部",
+          "category": "music",
+          "bbox": [
+            66,
+            72,
+            74,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 3,
+          "floor": 1,
+          "name": "文学部",
+          "category": "club",
+          "bbox": [
+            74,
+            72,
+            82,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 4,
+          "floor": 1,
+          "name": "准备室_音乐",
+          "category": "storage",
+          "bbox": [
+            32,
+            80,
+            40,
+            84
+          ],
+          "area_m2": 72.0
+        },
+        {
+          "id": 5,
+          "floor": 1,
+          "name": "棋牌社",
+          "category": "club",
+          "bbox": [
+            42,
+            80,
+            50,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 21,
+          "floor": 1,
+          "name": "理科部",
+          "category": "lab",
+          "bbox": [
+            50,
+            80,
+            58,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 6,
+          "floor": 1,
+          "name": "重音部",
+          "category": "music",
+          "bbox": [
+            58,
+            80,
+            66,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 22,
+          "floor": 1,
+          "name": "爵士乐部",
+          "category": "music",
+          "bbox": [
+            66,
+            80,
+            74,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 7,
+          "floor": 1,
+          "name": "园艺部",
+          "category": "club",
+          "bbox": [
+            74,
+            80,
+            82,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 23,
+          "floor": 1,
+          "name": "音乐教室",
+          "category": "music",
+          "bbox": [
+            32,
+            84,
+            40,
+            96
+          ],
+          "area_m2": 216.0
+        },
+        {
+          "id": 8,
+          "floor": 1,
+          "name": "阅览室",
+          "category": "library",
+          "bbox": [
+            108,
+            96,
+            114,
+            108
+          ],
+          "area_m2": 135.0
+        },
+        {
+          "id": 25,
+          "floor": 1,
+          "name": "图书室_1F",
+          "category": "library",
+          "bbox": [
+            114,
+            96,
+            120,
+            114
+          ],
+          "area_m2": 243.0
+        },
+        {
+          "id": 9,
+          "floor": 1,
+          "name": "机械室_1F",
+          "category": "machine",
+          "bbox": [
+            70,
+            98,
+            76,
+            102
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 26,
+          "floor": 1,
+          "name": "仓库_1F",
+          "category": "storage",
+          "bbox": [
+            76,
+            98,
+            82,
+            102
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 10,
+          "floor": 1,
+          "name": "办公室_1F东",
+          "category": "office",
+          "bbox": [
+            92,
+            98,
+            100,
+            104
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 27,
+          "floor": 1,
+          "name": "WC_1F东",
+          "category": "wc",
+          "bbox": [
+            100,
+            98,
+            108,
+            104
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 28,
+          "floor": 1,
+          "name": "WC_1F西",
+          "category": "wc",
+          "bbox": [
+            4,
+            104,
+            8,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 11,
+          "floor": 1,
+          "name": "第一接待室",
+          "category": "reception",
+          "bbox": [
+            12,
+            104,
+            20,
+            110
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 29,
+          "floor": 1,
+          "name": "第二接待室",
+          "category": "reception",
+          "bbox": [
+            20,
+            104,
+            28,
+            110
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 12,
+          "floor": 1,
+          "name": "会议室_1F",
+          "category": "meeting",
+          "bbox": [
+            28,
+            104,
+            36,
+            110
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 30,
+          "floor": 1,
+          "name": "办公室_1F西",
+          "category": "office",
+          "bbox": [
+            36,
+            104,
+            44,
+            110
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 13,
+          "floor": 1,
+          "name": "理科教室_1F",
+          "category": "lab",
+          "bbox": [
+            44,
+            106,
+            56,
+            112
+          ],
+          "area_m2": 162.0
+        },
+        {
+          "id": 31,
+          "floor": 1,
+          "name": "准备室_1F理科",
+          "category": "storage",
+          "bbox": [
+            56,
+            106,
+            60,
+            112
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 14,
+          "floor": 1,
+          "name": "资料室_1F西",
+          "category": "library",
+          "bbox": [
+            60,
+            106,
+            64,
+            112
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 32,
+          "floor": 1,
+          "name": "学生指导室",
+          "category": "office",
+          "bbox": [
+            64,
+            106,
+            68,
+            112
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 15,
+          "floor": 1,
+          "name": "WC_1F南",
+          "category": "wc",
+          "bbox": [
+            68,
+            108,
+            76,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 33,
+          "floor": 1,
+          "name": "一年B班",
+          "category": "classroom",
+          "bbox": [
+            76,
+            108,
+            84,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 16,
+          "floor": 1,
+          "name": "一年A班",
+          "category": "classroom",
+          "bbox": [
+            84,
+            108,
+            92,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 17,
+          "floor": 1,
+          "name": "保健室",
+          "category": "infirmary",
+          "bbox": [
+            100,
+            108,
+            108,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 24,
+          "floor": 1,
+          "name": "资料室_1F东",
+          "category": "library",
+          "bbox": [
+            108,
+            108,
+            114,
+            114
+          ],
+          "area_m2": 81.0
+        }
+      ],
+      "stairs": [
+        {
+          "floor": 1,
+          "name": "北翼西楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            40,
+            72,
+            42,
+            78
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "北翼东左楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            82,
+            72,
+            84,
+            78
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "北翼东右楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            90,
+            72,
+            92,
+            78
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "南翼西端楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            10,
+            104,
+            12,
+            110
+          ],
+          "direction": "S"
+        },
+        {
+          "floor": 1,
+          "name": "南翼中楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            46,
+            102,
+            52,
+            104
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 1,
+          "name": "大厅西楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            76,
+            104,
+            82,
+            106
+          ],
+          "direction": "W"
+        },
+        {
+          "floor": 1,
+          "name": "大厅东楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            102,
+            104,
+            108,
+            106
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 1,
+          "name": "图书室连廊楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            108,
+            100,
+            110,
+            106
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "天文台入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            122,
+            11,
+            126,
+            13
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "剧场入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            88,
+            46,
+            96,
+            50
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "第二体育馆入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            178,
+            52,
+            182,
+            60
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 1,
+          "name": "室外入口台阶_04",
+          "kind": "exterior_step",
+          "bbox": [
+            84,
+            70,
+            86,
+            72
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "室外入口台阶_05",
+          "kind": "exterior_step",
+          "bbox": [
+            88,
+            70,
+            90,
+            72
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "室外入口台阶_06",
+          "kind": "exterior_step",
+          "bbox": [
+            84,
+            86,
+            86,
+            88
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "室外入口台阶_07",
+          "kind": "exterior_step",
+          "bbox": [
+            88,
+            86,
+            90,
+            88
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "室外入口台阶_08",
+          "kind": "exterior_step",
+          "bbox": [
+            114,
+            88,
+            118,
+            96
+          ],
+          "direction": "W"
+        },
+        {
+          "floor": 1,
+          "name": "校史馆入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            16,
+            92,
+            20,
+            96
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "室外入口台阶_10",
+          "kind": "exterior_step",
+          "bbox": [
+            84,
+            94,
+            86,
+            96
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "室外入口台阶_11",
+          "kind": "exterior_step",
+          "bbox": [
+            88,
+            94,
+            90,
+            96
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 1,
+          "name": "室外入口台阶_12",
+          "kind": "exterior_step",
+          "bbox": [
+            32,
+            96,
+            36,
+            102
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 1,
+          "name": "访客入口台阶",
+          "kind": "exterior_step",
+          "bbox": [
+            6,
+            100,
+            10,
+            102
+          ],
+          "direction": "S"
+        },
+        {
+          "floor": 1,
+          "name": "学生入口台阶",
+          "kind": "exterior_step",
+          "bbox": [
+            92,
+            116,
+            100,
+            120
+          ],
+          "direction": "N"
+        }
+      ]
+    },
+    "2": {
+      "floor": 2,
+      "room_count": 34,
+      "stair_count": 13,
+      "atrium_cell_count": 36,
+      "skybridge_cell_count": 0,
+      "rooms": [
+        {
+          "id": 18,
+          "floor": 2,
+          "name": "机械室_2F",
+          "category": "machine",
+          "bbox": [
+            32,
+            72,
+            38,
+            80
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 1,
+          "floor": 2,
+          "name": "WC_2F北",
+          "category": "wc",
+          "bbox": [
+            42,
+            72,
+            50,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 19,
+          "floor": 2,
+          "name": "仓库_2F",
+          "category": "storage",
+          "bbox": [
+            50,
+            72,
+            58,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 2,
+          "floor": 2,
+          "name": "和室",
+          "category": "tatami",
+          "bbox": [
+            58,
+            72,
+            66,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 20,
+          "floor": 2,
+          "name": "话剧社",
+          "category": "club",
+          "bbox": [
+            66,
+            72,
+            74,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 3,
+          "floor": 2,
+          "name": "魔法研究社",
+          "category": "club",
+          "bbox": [
+            74,
+            72,
+            82,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 4,
+          "floor": 2,
+          "name": "计算机教室",
+          "category": "computer",
+          "bbox": [
+            32,
+            80,
+            40,
+            88
+          ],
+          "area_m2": 144.0
+        },
+        {
+          "id": 5,
+          "floor": 2,
+          "name": "理科教室_2F",
+          "category": "lab",
+          "bbox": [
+            42,
+            80,
+            54,
+            86
+          ],
+          "area_m2": 162.0
+        },
+        {
+          "id": 21,
+          "floor": 2,
+          "name": "准备室_2F北",
+          "category": "storage",
+          "bbox": [
+            54,
+            80,
+            58,
+            86
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 6,
+          "floor": 2,
+          "name": "合唱部",
+          "category": "music",
+          "bbox": [
+            58,
+            80,
+            66,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 22,
+          "floor": 2,
+          "name": "辩论部",
+          "category": "club",
+          "bbox": [
+            66,
+            80,
+            74,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 7,
+          "floor": 2,
+          "name": "电脑社",
+          "category": "computer",
+          "bbox": [
+            74,
+            80,
+            82,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 23,
+          "floor": 2,
+          "name": "阶梯教室",
+          "category": "tiered_classroom",
+          "bbox": [
+            32,
+            88,
+            40,
+            96
+          ],
+          "area_m2": 144.0
+        },
+        {
+          "id": 24,
+          "floor": 2,
+          "name": "研讨空间_2F南",
+          "category": "study",
+          "bbox": [
+            70,
+            96,
+            82,
+            104
+          ],
+          "area_m2": 216.0
+        },
+        {
+          "id": 8,
+          "floor": 2,
+          "name": "讨论室",
+          "category": "meeting",
+          "bbox": [
+            108,
+            96,
+            114,
+            108
+          ],
+          "area_m2": 135.0
+        },
+        {
+          "id": 25,
+          "floor": 2,
+          "name": "图书室_2F",
+          "category": "library",
+          "bbox": [
+            114,
+            96,
+            120,
+            108
+          ],
+          "area_m2": 162.0
+        },
+        {
+          "id": 10,
+          "floor": 2,
+          "name": "办公室_2F",
+          "category": "office",
+          "bbox": [
+            92,
+            98,
+            100,
+            104
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 26,
+          "floor": 2,
+          "name": "WC_2F东",
+          "category": "wc",
+          "bbox": [
+            100,
+            98,
+            108,
+            104
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 27,
+          "floor": 2,
+          "name": "WC_2F西",
+          "category": "wc",
+          "bbox": [
+            4,
+            104,
+            8,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 11,
+          "floor": 2,
+          "name": "教职工更衣室",
+          "category": "storage",
+          "bbox": [
+            12,
+            104,
+            16,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 28,
+          "floor": 2,
+          "name": "教职工休息室",
+          "category": "reception",
+          "bbox": [
+            16,
+            104,
+            24,
+            110
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 12,
+          "floor": 2,
+          "name": "印刷室",
+          "category": "office",
+          "bbox": [
+            24,
+            104,
+            28,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 29,
+          "floor": 2,
+          "name": "放送室",
+          "category": "office",
+          "bbox": [
+            28,
+            104,
+            32,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 13,
+          "floor": 2,
+          "name": "校友会办公室",
+          "category": "office",
+          "bbox": [
+            32,
+            104,
+            36,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 30,
+          "floor": 2,
+          "name": "会议室_2F",
+          "category": "meeting",
+          "bbox": [
+            36,
+            104,
+            44,
+            110
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 14,
+          "floor": 2,
+          "name": "家政教室",
+          "category": "lab",
+          "bbox": [
+            44,
+            106,
+            56,
+            112
+          ],
+          "area_m2": 162.0
+        },
+        {
+          "id": 31,
+          "floor": 2,
+          "name": "准备室_2F南",
+          "category": "storage",
+          "bbox": [
+            56,
+            106,
+            60,
+            112
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 15,
+          "floor": 2,
+          "name": "学生会办公室",
+          "category": "office",
+          "bbox": [
+            60,
+            106,
+            68,
+            112
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 32,
+          "floor": 2,
+          "name": "WC_2F南",
+          "category": "wc",
+          "bbox": [
+            68,
+            108,
+            76,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 16,
+          "floor": 2,
+          "name": "三年B班",
+          "category": "classroom",
+          "bbox": [
+            76,
+            108,
+            84,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 33,
+          "floor": 2,
+          "name": "三年A班",
+          "category": "classroom",
+          "bbox": [
+            84,
+            108,
+            92,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 17,
+          "floor": 2,
+          "name": "二年B班",
+          "category": "classroom",
+          "bbox": [
+            92,
+            108,
+            100,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 34,
+          "floor": 2,
+          "name": "二年A班",
+          "category": "classroom",
+          "bbox": [
+            100,
+            108,
+            108,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 9,
+          "floor": 2,
+          "name": "静音自习室",
+          "category": "study",
+          "bbox": [
+            108,
+            108,
+            120,
+            114
+          ],
+          "area_m2": 162.0
+        }
+      ],
+      "stairs": [
+        {
+          "floor": 2,
+          "name": "北翼西楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            40,
+            72,
+            42,
+            78
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 2,
+          "name": "北翼东左楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            82,
+            72,
+            84,
+            78
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 2,
+          "name": "北翼东右楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            90,
+            72,
+            92,
+            78
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 2,
+          "name": "南翼西端楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            10,
+            104,
+            12,
+            110
+          ],
+          "direction": "S"
+        },
+        {
+          "floor": 2,
+          "name": "南翼中楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            46,
+            102,
+            52,
+            104
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 2,
+          "name": "大厅西楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            76,
+            104,
+            82,
+            106
+          ],
+          "direction": "W"
+        },
+        {
+          "floor": 2,
+          "name": "大厅东楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            102,
+            104,
+            108,
+            106
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 2,
+          "name": "图书室连廊楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            108,
+            100,
+            110,
+            106
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 2,
+          "name": "天文台入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            122,
+            11,
+            126,
+            13
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 2,
+          "name": "剧场入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            88,
+            46,
+            96,
+            50
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 2,
+          "name": "第二体育馆入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            178,
+            52,
+            182,
+            60
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 2,
+          "name": "2F挑台台阶_04",
+          "kind": "balcony_step",
+          "bbox": [
+            86,
+            70,
+            88,
+            72
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 2,
+          "name": "校史馆入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            16,
+            92,
+            20,
+            96
+          ],
+          "direction": "N"
+        }
+      ]
+    },
+    "3": {
+      "floor": 3,
+      "room_count": 30,
+      "stair_count": 11,
+      "atrium_cell_count": 36,
+      "skybridge_cell_count": 20,
+      "rooms": [
+        {
+          "id": 16,
+          "floor": 3,
+          "name": "社团教室_3F西北",
+          "category": "classroom",
+          "bbox": [
+            32,
+            72,
+            38,
+            80
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 1,
+          "floor": 3,
+          "name": "WC_3F北",
+          "category": "wc",
+          "bbox": [
+            42,
+            72,
+            50,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 17,
+          "floor": 3,
+          "name": "活动室_3F北1",
+          "category": "classroom",
+          "bbox": [
+            50,
+            72,
+            58,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 2,
+          "floor": 3,
+          "name": "活动室_3F北2",
+          "category": "classroom",
+          "bbox": [
+            58,
+            72,
+            66,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 18,
+          "floor": 3,
+          "name": "活动室_3F北3",
+          "category": "classroom",
+          "bbox": [
+            66,
+            72,
+            74,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 3,
+          "floor": 3,
+          "name": "活动室_3F北4",
+          "category": "classroom",
+          "bbox": [
+            74,
+            72,
+            82,
+            78
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 4,
+          "floor": 3,
+          "name": "专业教室_3F西1",
+          "category": "classroom",
+          "bbox": [
+            32,
+            80,
+            40,
+            88
+          ],
+          "area_m2": 144.0
+        },
+        {
+          "id": 5,
+          "floor": 3,
+          "name": "通用教室_3F北1",
+          "category": "classroom",
+          "bbox": [
+            42,
+            80,
+            54,
+            86
+          ],
+          "area_m2": 162.0
+        },
+        {
+          "id": 19,
+          "floor": 3,
+          "name": "准备室_3F北",
+          "category": "storage",
+          "bbox": [
+            54,
+            80,
+            58,
+            86
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 6,
+          "floor": 3,
+          "name": "通用教室_3F北2",
+          "category": "classroom",
+          "bbox": [
+            58,
+            80,
+            66,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 20,
+          "floor": 3,
+          "name": "通用教室_3F北3",
+          "category": "classroom",
+          "bbox": [
+            66,
+            80,
+            74,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 7,
+          "floor": 3,
+          "name": "通用教室_3F北4",
+          "category": "classroom",
+          "bbox": [
+            74,
+            80,
+            82,
+            86
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 21,
+          "floor": 3,
+          "name": "专业教室_3F西2",
+          "category": "classroom",
+          "bbox": [
+            32,
+            88,
+            40,
+            96
+          ],
+          "area_m2": 144.0
+        },
+        {
+          "id": 22,
+          "floor": 3,
+          "name": "研讨空间_3F",
+          "category": "study",
+          "bbox": [
+            70,
+            96,
+            82,
+            104
+          ],
+          "area_m2": 216.0
+        },
+        {
+          "id": 8,
+          "floor": 3,
+          "name": "办公室_3F",
+          "category": "office",
+          "bbox": [
+            92,
+            98,
+            100,
+            104
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 23,
+          "floor": 3,
+          "name": "WC_3F东",
+          "category": "wc",
+          "bbox": [
+            100,
+            98,
+            108,
+            104
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 9,
+          "floor": 3,
+          "name": "WC_3F西",
+          "category": "wc",
+          "bbox": [
+            4,
+            104,
+            8,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 24,
+          "floor": 3,
+          "name": "档案室",
+          "category": "library",
+          "bbox": [
+            12,
+            104,
+            16,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 10,
+          "floor": 3,
+          "name": "校长室",
+          "category": "office",
+          "bbox": [
+            16,
+            104,
+            24,
+            110
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 25,
+          "floor": 3,
+          "name": "仓库_3F",
+          "category": "storage",
+          "bbox": [
+            24,
+            104,
+            28,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 11,
+          "floor": 3,
+          "name": "理科教室_3F西",
+          "category": "lab",
+          "bbox": [
+            28,
+            104,
+            40,
+            110
+          ],
+          "area_m2": 162.0
+        },
+        {
+          "id": 26,
+          "floor": 3,
+          "name": "准备室_3F西",
+          "category": "storage",
+          "bbox": [
+            40,
+            104,
+            44,
+            110
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 12,
+          "floor": 3,
+          "name": "理科教室_3F南",
+          "category": "lab",
+          "bbox": [
+            44,
+            106,
+            56,
+            112
+          ],
+          "area_m2": 162.0
+        },
+        {
+          "id": 27,
+          "floor": 3,
+          "name": "准备室_3F南",
+          "category": "storage",
+          "bbox": [
+            56,
+            106,
+            60,
+            112
+          ],
+          "area_m2": 54.0
+        },
+        {
+          "id": 13,
+          "floor": 3,
+          "name": "通用教室_3F中",
+          "category": "classroom",
+          "bbox": [
+            60,
+            106,
+            68,
+            112
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 28,
+          "floor": 3,
+          "name": "通用教室_3F南1",
+          "category": "classroom",
+          "bbox": [
+            68,
+            108,
+            76,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 14,
+          "floor": 3,
+          "name": "通用教室_3F南2",
+          "category": "classroom",
+          "bbox": [
+            76,
+            108,
+            84,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 29,
+          "floor": 3,
+          "name": "通用教室_3F南3",
+          "category": "classroom",
+          "bbox": [
+            84,
+            108,
+            92,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 15,
+          "floor": 3,
+          "name": "通用教室_3F南4",
+          "category": "classroom",
+          "bbox": [
+            92,
+            108,
+            100,
+            114
+          ],
+          "area_m2": 108.0
+        },
+        {
+          "id": 30,
+          "floor": 3,
+          "name": "通用教室_3F南5",
+          "category": "classroom",
+          "bbox": [
+            100,
+            108,
+            108,
+            114
+          ],
+          "area_m2": 108.0
+        }
+      ],
+      "stairs": [
+        {
+          "floor": 3,
+          "name": "北翼西楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            40,
+            72,
+            42,
+            78
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 3,
+          "name": "北翼东左楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            82,
+            72,
+            84,
+            78
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 3,
+          "name": "北翼东右楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            90,
+            72,
+            92,
+            78
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 3,
+          "name": "南翼西端楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            10,
+            104,
+            12,
+            110
+          ],
+          "direction": "S"
+        },
+        {
+          "floor": 3,
+          "name": "南翼中楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            46,
+            102,
+            52,
+            104
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 3,
+          "name": "大厅西楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            76,
+            104,
+            82,
+            106
+          ],
+          "direction": "W"
+        },
+        {
+          "floor": 3,
+          "name": "大厅东楼梯",
+          "kind": "interior_stair",
+          "bbox": [
+            102,
+            104,
+            108,
+            106
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 3,
+          "name": "天文台入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            122,
+            11,
+            126,
+            13
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 3,
+          "name": "剧场入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            88,
+            46,
+            96,
+            50
+          ],
+          "direction": "N"
+        },
+        {
+          "floor": 3,
+          "name": "第二体育馆入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            178,
+            52,
+            182,
+            60
+          ],
+          "direction": "E"
+        },
+        {
+          "floor": 3,
+          "name": "校史馆入口台阶",
+          "kind": "standalone_entrance",
+          "bbox": [
+            16,
+            92,
+            20,
+            96
+          ],
+          "direction": "N"
+        }
+      ]
+    }
+  },
+  "standalone_buildings": {
+    "observatory": {
+      "name_cn": "天文台",
+      "bbox": [
+        120,
+        3,
+        128,
+        11
+      ],
+      "eave_h": 10.8,
+      "dome_radius": 4.4,
+      "roof_type": "observatory_dome",
+      "entrance_side": "S",
+      "stair_bbox": [
+        122,
+        11,
+        126,
+        13
+      ]
+    },
+    "theatre": {
+      "name_cn": "剧场",
+      "bbox": [
+        70,
+        18,
+        114,
+        46
+      ],
+      "eave_h": 10.8,
+      "flytower_h": 15.0,
+      "roof_type": "theatre_flytower",
+      "entrance_side": "S",
+      "stair_bbox": [
+        88,
+        46,
+        96,
+        50
+      ]
+    },
+    "canteen": {
+      "name_cn": "食堂",
+      "bbox": [
+        60,
+        56,
+        76,
+        68
+      ],
+      "eave_h": 7.2,
+      "ridge_h": 9.4,
+      "roof_type": "gable_ew",
+      "entrance_side": "S",
+      "stair_bbox": null
+    },
+    "gym_1": {
+      "name_cn": "第一体育馆",
+      "bbox": [
+        92,
+        60,
+        118,
+        88
+      ],
+      "eave_h": 7.6,
+      "ridge_h": 10.8,
+      "roof_type": "barrel_ns",
+      "entrance_side": "W",
+      "stair_bbox": null
+    },
+    "gym_2": {
+      "name_cn": "第二体育馆",
+      "bbox": [
+        182,
+        42,
+        208,
+        70
+      ],
+      "eave_h": 9.0,
+      "ridge_h": 12.6,
+      "roof_type": "barrel_ns",
+      "entrance_side": "W",
+      "stair_bbox": [
+        178,
+        52,
+        182,
+        60
+      ]
+    },
+    "museum": {
+      "name_cn": "校史馆",
+      "bbox": [
+        12,
+        80,
+        24,
+        92
+      ],
+      "eave_h": 7.2,
+      "ridge_h": 9.8,
+      "roof_type": "hip",
+      "entrance_side": "S",
+      "stair_bbox": [
+        16,
+        92,
+        20,
+        96
+      ]
+    },
+    "playground": {
+      "name_cn": "操场",
+      "bbox": [
+        128,
+        46,
+        172,
+        114
+      ],
+      "eave_h": 0.0,
+      "roof_type": "sports_field",
+      "entrance_side": "W",
+      "stair_bbox": null
+    }
+  }
+}

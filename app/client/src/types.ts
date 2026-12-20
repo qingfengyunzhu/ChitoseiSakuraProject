@@ -1,0 +1,324 @@
+export type ActionName =
+  | "Act_Idle"
+  | "Act_Walk"
+  | "Act_Run"
+  | "Act_Jump"
+  | "Act_Sit"
+  | "Act_Lie"
+  | "Act_Wave"
+  | "Act_Think";
+
+export type ExpressionName =
+  | "Neutral"
+  | "Smile"
+  | "Cry"
+  | "Angry"
+  | "Surprised"
+  | "Thinking"
+  | "Blink";
+
+export type TimePreset = "morning" | "afternoon" | "sunset" | "night";
+
+export type WeatherType = "clear" | "rain";
+
+export type CameraViewMode = "third_back" | "first_person" | "third_front";
+
+export type PairEmoteType = "highfive" | "heart_pose" | "think_together";
+
+export interface BlackboardData {
+  roomId: string;
+  roomName: string;
+  text: string;
+  strokes: Array<{ color: string; width: number; points: Array<[number, number]> }>;
+  updatedBy: string;
+  updatedAt: number;
+}
+
+export interface RadioTrackInfo {
+  id: string;
+  title: string;
+  artist: string;
+  mood: string;
+}
+
+export interface RadioState {
+  trackId: string;
+  playing: boolean;
+  startedAt: number;
+  djNickname: string;
+}
+
+export interface EnvironmentState {
+  timePreset: TimePreset;
+  weather: WeatherType;
+  updatedBy: string;
+}
+
+export interface PairEmoteInvite {
+  inviteId: string;
+  fromQq: string;
+  fromNickname: string;
+  fromCharName: string;
+  emote: PairEmoteType;
+}
+
+export interface UserProfile {
+  qq: string;
+  nickname: string;
+  role: "admin" | "member";
+  boundCharId: string | null;
+  mustChangePassword: boolean;
+}
+
+export interface CharacterClaimInfo {
+  qq: string;
+  nickname: string;
+  isMe: boolean;
+}
+
+export interface CharacterCatalogItem {
+  charId: string;
+  name: string;
+  alias: string;
+  group: string;
+  heightCm: number;
+  defaultExpr: ExpressionName;
+  hasIllustration: boolean;
+  notes: string;
+  glbUrl: string;
+  hairColor?: string;
+  eyeColor?: string;
+  birthday?: string;
+  club?: string;
+  className?: string;
+  traits?: string[];
+  bio?: string;
+  claimedBy?: CharacterClaimInfo | null;
+}
+
+export interface ContactSummary {
+  qq: string;
+  nickname: string;
+  role: "admin" | "member";
+  boundCharId: string | null;
+  isMe: boolean;
+  online: boolean;
+  unreadCount: number;
+  lastMessage: string;
+  lastMessageAt: number;
+  character: {
+    charId: string;
+    name: string;
+    alias: string;
+    group: string;
+    className: string;
+    club: string;
+    heightCm: number;
+  } | null;
+}
+
+export interface UserDossierProfile {
+  qq: string;
+  nickname: string;
+  role: "admin" | "member";
+  boundCharId: string | null;
+  isMe: boolean;
+  online: boolean;
+  character: CharacterCatalogItem | null;
+}
+
+export interface DirectMessage {
+  id: number;
+  fromQq: string;
+  fromNickname?: string;
+  toQq: string;
+  content: string;
+  createdAt: number;
+  readAt: number | null;
+}
+
+export interface ClientResourcePlatform {
+  id: string;
+  name: string;
+  arch: string;
+  size: string;
+  url: string;
+  filename: string;
+}
+
+export interface ClientResourcesInfo {
+  version: string;
+  updatedAt: string;
+  platforms: ClientResourcePlatform[];
+}
+
+export interface RoomMeta {
+  id: number;
+  floor: number;
+  name: string;
+  category: string;
+  open: boolean;
+  bbox_grid: [number, number, number, number];
+  bounds_three: {
+    minX: number;
+    maxX: number;
+    minZ: number;
+    maxZ: number;
+  };
+  center: [number, number, number];
+  door_anchor: [number, number, number];
+}
+
+export interface LandmarkMeta {
+  id: string;
+  label: string;
+  pos: [number, number, number];
+}
+
+export interface WallSegmentMeta {
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+  thick: number;
+}
+
+export interface DoorMeta {
+  id: string;
+  axis: "X" | "Z";
+  p0: [number, number, number];
+  p1: [number, number, number];
+  center: [number, number, number];
+  width: number;
+  height: number;
+  kind: string;
+  isDouble: boolean;
+  isGlass: boolean;
+  roomId: number;
+  roomName: string;
+  openable: boolean;
+}
+
+export interface FurnitureColliderMeta {
+  minX: number;
+  maxX: number;
+  minZ: number;
+  maxZ: number;
+  name: string;
+  chairId?: string;
+}
+
+export interface ChairSpotMeta {
+  id: string;
+  roomName: string;
+  label: string;
+  pos: [number, number, number];
+  standPos: [number, number, number];
+  rotY: number;
+}
+
+export interface CampusMeta {
+  version: string;
+  grid_w: number;
+  grid_h: number;
+  cell_m: number;
+  floor1_y: number;
+  outdoor_y: number;
+  cell_types: {
+    empty: number;
+    orange_l: number;
+    orange_d: number;
+    corridor: number;
+    stair: number;
+    parking: number;
+    road: number;
+    courtyard: number;
+  };
+  default_spawn: [number, number, number];
+  open_room_ids: number[];
+  locked_room_ids: number[];
+  rooms: RoomMeta[];
+  walls?: WallSegmentMeta[];
+  doors?: DoorMeta[];
+  furniture_colliders?: FurnitureColliderMeta[];
+  chairs?: ChairSpotMeta[];
+  landmarks: LandmarkMeta[];
+  grid_b64: string;
+  room_id_grid_b64: string;
+}
+
+export interface PlayerSnapshot {
+  qq: string;
+  nickname: string;
+  charId: string;
+  charName: string;
+  glbUrl: string;
+  pos: [number, number, number];
+  rotY: number;
+  action: ActionName;
+  expr: ExpressionName;
+  bubble?: { text: string; expiresAt: number } | null;
+}
+
+export interface ChatMessage {
+  qq: string;
+  nickname: string;
+  charName: string;
+  text: string;
+  ts: number;
+  durationMs: number;
+}
+
+// Mirrors blender_characters/actions_module.py VROID_EXPRESSION_PRESETS
+export const EXPRESSION_PRESETS: Record<ExpressionName, Record<string, number>> = {
+  Neutral: {},
+  Smile: {
+    Fcl_ALL_Joy: 0.55,
+    Fcl_MTH_Fun: 0.45,
+    Fcl_MTH_Up: 0.35,
+    Fcl_EYE_Joy: 0.35,
+  },
+  Cry: {
+    Fcl_ALL_Sorrow: 0.92,
+    Fcl_BRW_Sorrow: 0.55,
+    Fcl_MTH_Sorrow: 0.55,
+    Fcl_EYE_Close: 0.22,
+  },
+  Angry: {
+    Fcl_ALL_Angry: 0.95,
+    Fcl_BRW_Angry: 0.55,
+    Fcl_MTH_Angry: 0.65,
+  },
+  Surprised: {
+    Fcl_ALL_Surprised: 0.92,
+    Fcl_EYE_Spread: 0.45,
+    Fcl_MTH_O: 0.55,
+  },
+  Thinking: {
+    Fcl_BRW_Sorrow: 0.42,
+    Fcl_BRW_Angry: 0.2,
+    Fcl_EYE_Close_L: 0.16,
+    Fcl_MTH_Small: 0.55,
+    Fcl_MTH_U: 0.3,
+  },
+  Blink: {
+    Fcl_EYE_Close: 1.0,
+  },
+};
+
+// Note: Sitting (Act_Sit) is strictly chair-interactive only ([E] near a chair)
+export const ACTION_BUTTONS: Array<{ id: ActionName; label: string; key: string }> = [
+  { id: "Act_Wave", label: "挥手", key: "1" },
+  { id: "Act_Lie", label: "躺平", key: "2" },
+  { id: "Act_Think", label: "思考", key: "3" },
+  { id: "Act_Jump", label: "跳跃", key: "4" },
+];
+
+export const EXPRESSION_BUTTONS: Array<{ id: ExpressionName; label: string }> = [
+  { id: "Neutral", label: "平静" },
+  { id: "Smile", label: "微笑" },
+  { id: "Surprised", label: "惊讶" },
+  { id: "Thinking", label: "思索" },
+  { id: "Angry", label: "生气" },
+  { id: "Cry", label: "委屈" },
+];
