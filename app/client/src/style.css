@@ -1911,3 +1911,1017 @@ body,
     text-align: center;
   }
 }
+
+/* ==================== Phase 2: 90° Top-Down Room Decoration Editor UI ==================== */
+.decor-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 14px 18px;
+}
+
+.decor-overlay .modal-backdrop {
+  pointer-events: auto;
+  z-index: 60;
+}
+
+.decor-topbar {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 2px);
+  backdrop-filter: blur(12px);
+  box-shadow: var(--shadow-md);
+}
+
+.decor-top-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.decor-room-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--card-foreground);
+}
+
+.decor-status-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(92, 118, 148, 0.14);
+  color: var(--card-foreground);
+}
+
+.decor-status-pill.dirty {
+  background: rgba(217, 119, 6, 0.18);
+  color: #b45309;
+}
+
+.decor-status-pill.clean {
+  background: rgba(22, 163, 74, 0.16);
+  color: #15803d;
+}
+
+.decor-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.decor-keys-tip {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-right: 6px;
+}
+
+.decor-btn {
+  padding: 6px 11px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s;
+}
+
+.decor-btn:hover {
+  background: var(--accent);
+}
+
+.decor-btn.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.decor-btn.active.danger {
+  background: #c94a4a;
+  border-color: #c94a4a;
+  color: #fff;
+}
+
+.decor-btn.primary {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.decor-bottom-dock {
+  pointer-events: auto;
+  background: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 4px);
+  backdrop-filter: blur(14px);
+  box-shadow: var(--shadow-lg);
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.decor-dock-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.decor-cat-tabs {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.decor-cat-tab {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.decor-cat-tab.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.decor-hint-line {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.decor-hint-line.warn {
+  color: #c94a4a;
+  font-weight: 600;
+}
+
+.decor-palette-grid {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+  scrollbar-width: thin;
+}
+
+.decor-asset-card {
+  flex: 0 0 auto;
+  min-width: 92px;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: transform 0.12s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.decor-asset-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--primary);
+}
+
+.decor-asset-card.selected {
+  border-color: var(--primary);
+  background: rgba(92, 118, 148, 0.16);
+  box-shadow: 0 0 0 2px rgba(92, 118, 148, 0.28);
+}
+
+.decor-asset-icon {
+  font-size: 20px;
+  line-height: 1.1;
+}
+
+.decor-asset-name {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.decor-asset-size {
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+
+/* ==================== Phase 3: Desktop Book Guestbook & Gomoku UI ==================== */
+.gb-book-shell {
+  width: min(1040px, 95vw);
+  max-height: 92vh;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  box-shadow: var(--shadow-lg);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow: auto;
+}
+
+.gb-book-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gb-book-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gb-book-icon {
+  font-size: 26px;
+  line-height: 1;
+}
+
+.gb-book-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--primary);
+  letter-spacing: 0.04em;
+}
+
+.gb-book-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--card-foreground);
+}
+
+.gb-book-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gb-mode-tabs {
+  display: inline-flex;
+  background: var(--muted);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 2px;
+  gap: 2px;
+}
+
+.gb-tab-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 12px;
+  border-radius: calc(var(--radius) - 2px);
+  cursor: pointer;
+}
+
+.gb-tab-btn.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.gb-tab-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gb-loading-pane {
+  min-height: 360px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted-foreground);
+  font-size: 14px;
+}
+
+.gb-spread {
+  display: grid;
+  grid-template-columns: 1fr 12px 1fr;
+  background: #6c4c34;
+  padding: 10px;
+  border-radius: 10px;
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.25);
+}
+
+.gb-page {
+  background: #faf6ee;
+  color: #2b2620;
+  padding: 14px 16px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 430px;
+}
+
+.gb-page-left {
+  border-radius: 6px 2px 2px 6px;
+  box-shadow: inset -10px 0 18px -12px rgba(60, 42, 24, 0.35);
+}
+
+.gb-page-right {
+  border-radius: 2px 6px 6px 2px;
+  box-shadow: inset 10px 0 18px -12px rgba(60, 42, 24, 0.35);
+}
+
+.gb-spine {
+  background: linear-gradient(90deg, #4b3322 0%, #7d593e 50%, #4b3322 100%);
+}
+
+.gb-page-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  border-bottom: 1px dashed rgba(130, 110, 88, 0.35);
+  padding-bottom: 5px;
+}
+
+.gb-author-tag {
+  font-weight: 700;
+  color: #4a3a2a;
+}
+
+.gb-date-tag {
+  font-size: 11px;
+  color: #847463;
+}
+
+.gb-grid-paper {
+  flex: 1;
+  width: 100%;
+  min-height: 340px;
+  border: 1px solid #d9cbb6;
+  border-radius: 4px;
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 28px;
+  color: #26221d;
+  background-color: #fffdf8;
+  background-image:
+    linear-gradient(to right, rgba(164, 186, 206, 0.28) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(164, 186, 206, 0.42) 1px, transparent 1px);
+  background-size: 28px 28px;
+  background-position: -1px 11px;
+}
+
+.gb-grid-textarea {
+  resize: none;
+  outline: none;
+  font-family: inherit;
+}
+
+.gb-grid-textarea:focus {
+  border-color: var(--primary);
+}
+
+.gb-grid-readonly {
+  white-space: pre-wrap;
+  word-break: break-word;
+  overflow-y: auto;
+  max-height: 360px;
+}
+
+.gb-empty-note {
+  color: #9b8e7e;
+  font-style: italic;
+}
+
+.gb-draw-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gb-color-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.gb-color-dot {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 2px solid rgba(90, 75, 60, 0.35);
+  cursor: pointer;
+  transition: transform 0.1s;
+}
+
+.gb-color-dot.eraser {
+  border-style: dashed;
+}
+
+.gb-color-dot.active {
+  transform: scale(1.18);
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px rgba(92, 118, 148, 0.35);
+}
+
+.gb-tool-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gb-size-btn,
+.gb-mini-btn {
+  padding: 2px 7px;
+  border-radius: 4px;
+  border: 1px solid #d4c6b2;
+  background: #fffdf8;
+  color: #4a3a2a;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.gb-size-btn.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.gb-canvas-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #ffffff;
+  border: 1px solid #d9cbb6;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.gb-white-canvas {
+  width: 100%;
+  height: auto;
+  max-height: 356px;
+  display: block;
+  touch-action: none;
+}
+
+.gb-white-canvas.drawable {
+  cursor: crosshair;
+}
+
+.gb-page-num {
+  text-align: center;
+  font-size: 11px;
+  color: #8c7b69;
+}
+
+.gb-book-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.gb-pager {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.gb-pager-info,
+.gb-shortcut-tip {
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+/* Gomoku Modal */
+.gomoku-shell {
+  width: min(820px, 95vw);
+  max-height: 92vh;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  box-shadow: var(--shadow-lg);
+  padding: 16px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+}
+
+.gomoku-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.gomoku-body {
+  display: flex;
+  gap: 18px;
+  align-items: flex-start;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.gomoku-canvas {
+  width: min(480px, 84vw);
+  height: auto;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  box-shadow: var(--shadow-md);
+  border: 2px solid #7d562d;
+  cursor: pointer;
+}
+
+.gomoku-side {
+  flex: 1 1 230px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.gomoku-status-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--border);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--card-foreground);
+}
+
+.gomoku-status-card.win {
+  border-color: #d97706;
+  background: rgba(245, 158, 11, 0.14);
+}
+
+.gomoku-stone-badge {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  border: 1px solid rgba(0, 0, 0, 0.35);
+}
+
+.gomoku-stone-badge.black {
+  background: radial-gradient(circle at 35% 35%, #555, #111);
+}
+
+.gomoku-stone-badge.white {
+  background: radial-gradient(circle at 35% 35%, #fff, #ccc);
+}
+
+.gomoku-panel-block {
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gomoku-block-label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.gomoku-btn-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.gomoku-seat-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--card-foreground);
+}
+
+.gomoku-tip {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--muted-foreground);
+}
+
+@media (max-width: 780px) {
+  .gb-spread {
+    grid-template-columns: 1fr;
+  }
+  .gb-spine {
+    height: 8px;
+  }
+}
+
+/* ==================== Phase 4: Musical Instrument Stage Console ==================== */
+.inst-stage-dock {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 16px;
+  z-index: 55;
+  display: flex;
+  justify-content: center;
+  padding: 0 16px;
+  pointer-events: none;
+}
+
+.inst-console-card {
+  pointer-events: auto;
+  width: min(980px, 96vw);
+  background: var(--glass-strong);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  backdrop-filter: blur(16px);
+  box-shadow: var(--shadow-lg);
+  padding: 12px 16px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.inst-console-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.inst-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.inst-head-icon {
+  font-size: 24px;
+  line-height: 1;
+}
+
+.inst-head-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--card-foreground);
+}
+
+.inst-head-tip {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.inst-head-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.inst-note-ticker {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+  background: rgba(92, 118, 148, 0.14);
+  padding: 4px 10px;
+  border-radius: 999px;
+  min-width: 118px;
+  text-align: center;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inst-oct-ctrl {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.inst-oct-val {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--card-foreground);
+  min-width: 44px;
+  text-align: center;
+}
+
+.inst-vol-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.inst-vol-wrap input[type="range"] {
+  width: 68px;
+  accent-color: var(--primary);
+}
+
+.inst-k-cap {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 700;
+  font-family: var(--font-mono);
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(15, 23, 42, 0.12);
+  color: inherit;
+}
+
+/* Piano Keyboard */
+.inst-piano-wrap {
+  position: relative;
+  height: 152px;
+  user-select: none;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #352b24;
+  background: #221c18;
+  padding: 3px;
+}
+
+.inst-piano-whites {
+  display: grid;
+  grid-template-columns: repeat(15, 1fr);
+  gap: 2px;
+  height: 100%;
+}
+
+.inst-white-key {
+  border: 1px solid #c7c1b5;
+  border-radius: 0 0 5px 5px;
+  background: linear-gradient(180deg, #fffefb 0%, #f3efe6 100%);
+  color: #36302a;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  padding-bottom: 8px;
+  cursor: pointer;
+  transition: transform 0.05s, background 0.06s;
+}
+
+.inst-white-key:hover {
+  background: #eef4fa;
+}
+
+.inst-white-key.pressed {
+  background: linear-gradient(180deg, #d7e8fb 0%, #a5ccf6 100%);
+  transform: translateY(2px);
+}
+
+.inst-k-note {
+  font-size: 10px;
+  font-weight: 700;
+  color: #7d746a;
+}
+
+.inst-piano-blacks {
+  position: absolute;
+  inset: 3px 3px 40% 3px;
+  pointer-events: none;
+}
+
+.inst-black-key {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  pointer-events: auto;
+  border: 1px solid #121214;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(180deg, #32363d 0%, #16181c 100%);
+  color: #e8edf2;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding-bottom: 7px;
+  cursor: pointer;
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.35);
+  transition: transform 0.05s, background 0.06s;
+}
+
+.inst-black-key .inst-k-cap {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+.inst-black-key.pressed {
+  background: linear-gradient(180deg, #4f86c6 0%, #2c5584 100%);
+  transform: translateY(2px);
+}
+
+/* Guitar Fretboard & Chords */
+.inst-guitar-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  user-select: none;
+}
+
+.inst-guitar-chords {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.inst-section-tag {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  margin-right: 2px;
+}
+
+.inst-chord-btn {
+  flex: 1 1 72px;
+  padding: 7px 8px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  cursor: pointer;
+  transition: transform 0.06s, border-color 0.12s, background 0.08s;
+}
+
+.inst-chord-btn.strum {
+  border-color: var(--primary);
+  background: rgba(92, 118, 148, 0.14);
+}
+
+.inst-chord-btn.pressed {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  transform: scale(0.96);
+}
+
+.inst-chord-name {
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.inst-guitar-strings {
+  position: relative;
+  height: 46px;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #4b2d18 0%, #3a2111 100%);
+  border: 1px solid #6a4429;
+  padding: 5px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.inst-gstring {
+  width: 100%;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #d7c099 0%, #f5e6c8 50%, #c9ab78 100%);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.inst-gstring.vibrating {
+  animation: gstring-vibe 0.28s ease-out;
+}
+
+@keyframes gstring-vibe {
+  0% { transform: translateY(0) scaleY(1); background: #fde68a; }
+  25% { transform: translateY(-2px) scaleY(1.8); }
+  50% { transform: translateY(2px) scaleY(1.6); }
+  75% { transform: translateY(-1px) scaleY(1.2); }
+  100% { transform: translateY(0) scaleY(1); }
+}
+
+.inst-guitar-notes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(54px, 1fr));
+  gap: 5px;
+}
+
+.inst-gnote-btn {
+  padding: 6px 4px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: transform 0.06s, background 0.06s;
+}
+
+.inst-gnote-btn.pressed {
+  background: #d97706;
+  color: #fff;
+  border-color: #d97706;
+  transform: translateY(2px);
+}
+
+.inst-gnote-lbl {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Drum Kit Pads */
+.inst-drum-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  user-select: none;
+}
+
+.inst-drum-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  gap: 8px;
+}
+
+.inst-drum-pad {
+  padding: 12px 10px;
+  border-radius: 10px;
+  border: 2px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  transition: transform 0.05s, box-shadow 0.08s, background 0.08s;
+}
+
+.inst-drum-pad.accent-cymbal {
+  border-color: rgba(203, 161, 75, 0.72);
+  background: rgba(203, 161, 75, 0.14);
+}
+
+.inst-drum-pad.accent-tom {
+  border-color: rgba(156, 56, 52, 0.65);
+  background: rgba(156, 56, 52, 0.12);
+}
+
+.inst-drum-pad.accent-snare {
+  border-color: rgba(92, 118, 148, 0.78);
+  background: rgba(92, 118, 148, 0.14);
+}
+
+.inst-drum-pad.accent-kick {
+  border-color: rgba(190, 48, 48, 0.85);
+  background: rgba(190, 48, 48, 0.16);
+}
+
+.inst-drum-pad.pressed {
+  transform: scale(0.94);
+  box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.55);
+  background: rgba(245, 158, 11, 0.30);
+}
+
+.inst-drum-name {
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.inst-drum-sub {
+  font-size: 10px;
+  color: var(--muted-foreground);
+}

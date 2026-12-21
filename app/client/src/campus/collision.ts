@@ -111,6 +111,10 @@ export class CampusNavigation {
   private readonly wallsByFloor = new Map<number, WallSegmentMeta[]>();
   private readonly doorsByFloor = new Map<number, DoorMeta[]>();
   private readonly furnitureByFloor = new Map<number, FurnitureColliderMeta[]>();
+  private readonly dynamicFurnitureByRoom = new Map<
+    string,
+    { floor: number; boxes: FurnitureColliderMeta[] }
+  >();
   private readonly stairs: StairFlightMeta[];
   private readonly openDoorIds = new Set<string>();
   private seatedChairId: string | null = null;
@@ -173,6 +177,27 @@ export class CampusNavigation {
 
   setSeatedChairId(chairId: string | null): void {
     this.seatedChairId = chairId;
+  }
+
+  setDynamicRoomColliders(roomKey: string, floor: number, boxes: FurnitureColliderMeta[]): void {
+    if (boxes.length === 0) {
+      this.dynamicFurnitureByRoom.delete(roomKey);
+    } else {
+      this.dynamicFurnitureByRoom.set(roomKey, { floor, boxes });
+    }
+  }
+
+  getRoomAt(x: number, z: number, y: number): RoomMeta | null {
+    const floor = this.floorFromY(y);
+    const col = Math.floor(x / this.meta.cell_m);
+    const row = Math.floor(this.meta.grid_h + z / this.meta.cell_m);
+    if (col < 0 || col >= this.meta.grid_w || row < 0 || row >= this.meta.grid_h) {
+      return null;
+    }
+    const rgrid = this.roomIdGrids.get(floor) || this.roomIdGrids.get(1)!;
+    const rid = rgrid[row * this.meta.grid_w + col];
+    if (!rid) return null;
+    return this.roomByFloorAndId.get(`${floor}_${rid}`) || null;
   }
 
   floorFromY(y: number): number {
@@ -491,38 +516,46 @@ export class CampusNavigation {
         }
       }
 
-      // 3. Furniture AABBs on current floor
-      for (const f of furniture) {
-        if (this.seatedChairId && f.chairId === this.seatedChairId) continue;
-        if (
-          x < f.minX - PLAYER_RADIUS ||
-          x > f.maxX + PLAYER_RADIUS ||
-          z < f.minZ - PLAYER_RADIUS ||
-          z > f.maxZ + PLAYER_RADIUS
-        ) {
-          continue;
+      // 3. Static + dynamic player-decorated Furniture AABBs on current floor
+      const dynLists: FurnitureColliderMeta[][] = [furniture];
+      for (const entry of this.dynamicFurnitureByRoom.values()) {
+        if (entry.floor === floor && entry.boxes.length > 0) {
+          dynLists.push(entry.boxes);
         }
-        const clampedX = Math.max(f.minX, Math.min(f.maxX, x));
-        const clampedZ = Math.max(f.minZ, Math.min(f.maxZ, z));
-        const dx = x - clampedX;
-        const dz = z - clampedZ;
-        const distSq = dx * dx + dz * dz;
-        if (distSq < PLAYER_RADIUS * PLAYER_RADIUS) {
-          if (distSq > 1e-7) {
-            const dist = Math.sqrt(distSq);
-            const push = PLAYER_RADIUS - dist;
-            x += (dx / dist) * push;
-            z += (dz / dist) * push;
-          } else {
-            const dl = Math.abs(x - f.minX);
-            const dr = Math.abs(f.maxX - x);
-            const dt = Math.abs(z - f.minZ);
-            const db = Math.abs(f.maxZ - z);
-            const m = Math.min(dl, dr, dt, db);
-            if (m === dl) x = f.minX - PLAYER_RADIUS;
-            else if (m === dr) x = f.maxX + PLAYER_RADIUS;
-            else if (m === dt) z = f.minZ - PLAYER_RADIUS;
-            else z = f.maxZ + PLAYER_RADIUS;
+      }
+      for (const flist of dynLists) {
+        for (const f of flist) {
+          if (this.seatedChairId && f.chairId === this.seatedChairId) continue;
+          if (
+            x < f.minX - PLAYER_RADIUS ||
+            x > f.maxX + PLAYER_RADIUS ||
+            z < f.minZ - PLAYER_RADIUS ||
+            z > f.maxZ + PLAYER_RADIUS
+          ) {
+            continue;
+          }
+          const clampedX = Math.max(f.minX, Math.min(f.maxX, x));
+          const clampedZ = Math.max(f.minZ, Math.min(f.maxZ, z));
+          const dx = x - clampedX;
+          const dz = z - clampedZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < PLAYER_RADIUS * PLAYER_RADIUS) {
+            if (distSq > 1e-7) {
+              const dist = Math.sqrt(distSq);
+              const push = PLAYER_RADIUS - dist;
+              x += (dx / dist) * push;
+              z += (dz / dist) * push;
+            } else {
+              const dl = Math.abs(x - f.minX);
+              const dr = Math.abs(f.maxX - x);
+              const dt = Math.abs(z - f.minZ);
+              const db = Math.abs(f.maxZ - z);
+              const m = Math.min(dl, dr, dt, db);
+              if (m === dl) x = f.minX - PLAYER_RADIUS;
+              else if (m === dr) x = f.maxX + PLAYER_RADIUS;
+              else if (m === dt) z = f.minZ - PLAYER_RADIUS;
+              else z = f.maxZ + PLAYER_RADIUS;
+            }
           }
         }
       }

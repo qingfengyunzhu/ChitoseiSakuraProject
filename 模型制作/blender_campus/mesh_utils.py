@@ -135,9 +135,11 @@ def add_pitched_hip_roof(
     mat_ridge: int,
     mat_eave: int,
     overhang: float = 0.85,
+    overhang_w: float | None = None,
 ) -> None:
     """Add an authentic Japanese hipped kawara roof with overhanging timber soffit & ridge cap."""
-    rx0, rx1 = x0 - overhang, x1 + overhang
+    ow = overhang if overhang_w is None else overhang_w
+    rx0, rx1 = x0 - ow, x1 + overhang
     ry0, ry1 = y0 - overhang, y1 + overhang
     dx, dy = rx1 - rx0, ry1 - ry0
     cx, cy = 0.5 * (rx0 + rx1), 0.5 * (ry0 + ry1)

@@ -181,6 +181,32 @@ export function openDatabase(dbPath = DB_PATH) {
       override_json TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     );
+
+    -- Phase 2: Player-decorated room layouts (grid-placed furniture & desktop items)
+    CREATE TABLE IF NOT EXISTS room_decorations (
+      room_key TEXT PRIMARY KEY,
+      floor INTEGER NOT NULL,
+      room_name TEXT NOT NULL,
+      items_json TEXT NOT NULL DEFAULT '[]',
+      updated_by TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL
+    );
+
+    -- Phase 3: Desktop Book Guestbook persistent history entries
+    CREATE TABLE IF NOT EXISTS guestbook_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_key TEXT NOT NULL,
+      room_key TEXT NOT NULL DEFAULT '',
+      author_qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      author_nickname TEXT NOT NULL,
+      author_char_name TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL DEFAULT '',
+      strokes_json TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_guestbook_book_time
+      ON guestbook_entries(book_key, created_at ASC);
   `);
 
   return db;

@@ -54,6 +54,88 @@ export interface EnvironmentState {
   updatedBy: string;
 }
 
+export type DecorAssetId =
+  | "student_desk_set"
+  | "student_desk"
+  | "chair"
+  | "table_2"
+  | "table_4"
+  | "table_6"
+  | "bookshelf"
+  | "utility_rack"
+  | "metal_locker"
+  | "single_sofa"
+  | "pc_set"
+  | "piano"
+  | "guitar_stand"
+  | "drum_kit"
+  | "book_set"
+  | "gomoku_board"
+  | "blackboard_podium";
+
+export interface DecorItem {
+  id: string;
+  assetId: DecorAssetId;
+  gx: number;
+  gz: number;
+  rot: number; // 0 | 1 | 2 | 3 (multiples of 90 deg CCW around Y)
+  parentId?: string;
+  slotIndex?: number;
+}
+
+export interface RoomDecorationData {
+  roomKey: string;
+  floor: number;
+  roomName: string;
+  items: DecorItem[];
+  updatedBy: string;
+  updatedAt: number;
+}
+
+export interface RoomDecorLock {
+  qq: string;
+  nickname: string;
+}
+
+export interface DrawingStroke {
+  color: string;
+  width: number;
+  points: Array<[number, number]>;
+}
+
+export interface GuestbookEntry {
+  id: number;
+  bookKey: string;
+  roomKey: string;
+  authorQq: string;
+  authorNickname: string;
+  authorCharName: string;
+  text: string;
+  strokes: DrawingStroke[];
+  createdAt: number;
+}
+
+export interface GomokuRoomState {
+  boardKey: string;
+  board: number[]; // length 225: 0 empty, 1 black, 2 white
+  turn: 1 | 2;
+  black: { qq: string; nickname: string } | null;
+  white: { qq: string; nickname: string } | null;
+  winner: 0 | 1 | 2 | 3; // 0 playing, 1 black win, 2 white win, 3 draw
+  winLine: number[]; // winning 5 cell indices
+  lastMove: number; // -1 if none
+  moveCount: number;
+}
+
+export type InstrumentKind = "piano" | "guitar" | "drum";
+
+export interface PlayerInstrumentState {
+  qq: string;
+  instrument: InstrumentKind;
+  roomKey: string;
+  itemId: string;
+}
+
 export interface PairEmoteInvite {
   inviteId: string;
   fromQq: string;

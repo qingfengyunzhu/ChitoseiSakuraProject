@@ -418,16 +418,17 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
         else:
             walls_three.append({"floor": 1, "x0": round(coord, 3), "z0": round(-s1, 3), "x1": round(coord, 3), "z1": round(-s0, 3), "thick": round(thick, 3)})
 
-    # Gym 1 North, East, West (split around GYM1_DOOR), South (split around South courtyard entrance)
-    _add_1f_wall_blender("X", gy1 - gwt * 0.5, gx0, gx1, gwt)
+    # Gym 1 North, East, West (offset +0.20m to match build_buildings wx0, split around GYM1_DOOR), South
+    g1_wx0 = gx0 + 0.20
+    _add_1f_wall_blender("X", gy1 - gwt * 0.5, g1_wx0, gx1, gwt)
     _add_1f_wall_blender("Y", gx1 - gwt * 0.5, gy0, gy1, gwt)
-    _add_1f_wall_blender("Y", gx0 + gwt * 0.5, gy0, g1_wdy - 1.0, gwt)
-    _add_1f_wall_blender("Y", gx0 + gwt * 0.5, g1_wdy + 1.0, gy1, gwt)
-    _add_1f_wall_blender("X", gy0 + gwt * 0.5, gx0, gcx - 1.5, gwt)
+    _add_1f_wall_blender("Y", g1_wx0 + gwt * 0.5, gy0, g1_wdy - 1.0, gwt)
+    _add_1f_wall_blender("Y", g1_wx0 + gwt * 0.5, g1_wdy + 1.0, gy1, gwt)
+    _add_1f_wall_blender("X", gy0 + gwt * 0.5, g1_wx0, gcx - 1.5, gwt)
     _add_1f_wall_blender("X", gy0 + gwt * 0.5, gcx + 1.5, gx1, gwt)
 
     # Carve static west door leaf inside Standalone_第一体育馆 as well (MainBuilding_1F leaf already carved)
-    carve_boxes_by_floor[1].append((gx0 - 0.05, gx0 + gwt + 0.08, g1_wdy - 0.94, g1_wdy + 0.94, gz0 - 0.02, gz0 + 2.25))
+    carve_boxes_by_floor[1].append((gx0 - 0.05, g1_wx0 + gwt + 0.08, g1_wdy - 0.94, g1_wdy + 0.94, gz0 - 0.02, gz0 + 2.25))
 
     # Add openable South courtyard double door for Gym 1 + carve its static leaf in Standalone_第一体育馆
     door_counter += 1

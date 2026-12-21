@@ -13,6 +13,19 @@ import {
   CampusFullMapOverlay,
   CampusMinimap,
 } from "./campus/campusMap";
+import { CampusDecorEditor } from "./campus/decorEditor";
+import { getRoomKey } from "./campus/decorManager";
+import {
+  openBookGuestbookModal,
+  openGomokuModal,
+  type BookGuestbookController,
+  type GomokuModalController,
+} from "./campus/decorModals";
+import {
+  openInstrumentModal,
+  sharedInstrumentSynth,
+  type InstrumentModalController,
+} from "./campus/instrumentModal";
 import type { CampusInteractSpot } from "./campus/interactables";
 import {
   openBlackboardModal,
@@ -29,6 +42,7 @@ import type {
   PairEmoteInvite,
   PairEmoteType,
   PlayerSnapshot,
+  RoomMeta,
   UserProfile,
 } from "./types";
 import { FloatingEmoteWheel } from "./ui/emoteWheel";
@@ -51,6 +65,7 @@ let socket: CampusSocket | null = null;
 let radioEngine: CampusRadioEngine | null = null;
 let minimap: CampusMinimap | null = null;
 let fullMap: CampusFullMapOverlay | null = null;
+let decorEditor: CampusDecorEditor | null = null;
 let emoteWheel: FloatingEmoteWheel | null = null;
 let jstClockTimer: number | null = null;
 let globalKeyCleanup: (() => void) | null = null;
@@ -64,6 +79,8 @@ function cleanupWorld(): void {
   }
   minimap?.dispose();
   minimap = null;
+  decorEditor?.forceCloseWithoutSave();
+  decorEditor = null;
   fullMap?.close();
   fullMap = null;
   emoteWheel?.dispose();
@@ -153,6 +170,7 @@ async function enterCampusWorld(): Promise<void> {
       <div id="pair-invite-banner" class="pair-invite-banner hidden"></div>
       <div id="interact-stack" class="interact-prompt-stack"></div>
       <div id="fullmap-root"></div>
+      <div id="decor-root"></div>
       <div id="phone-root"></div>
       <div id="photo-root"></div>
       <div id="p3-modal-root"></div>
@@ -259,6 +277,7 @@ async function enterCampusWorld(): Promise<void> {
   const mainHudEl = document.getElementById("main-hud")!;
   const crosshairEl = document.getElementById("fp-crosshair")!;
   const fullMapRoot = document.getElementById("fullmap-root")!;
+  const decorRoot = document.getElementById("decor-root")!;
   const phoneRoot = document.getElementById("phone-root")!;
   const photoRoot = document.getElementById("photo-root")!;
   const p3ModalRoot = document.getElementById("p3-modal-root")!;
@@ -384,12 +403,16 @@ async function enterCampusWorld(): Promise<void> {
 
   let phoneOverlay: CharacterPhoneOverlay | null = null;
   let photoOverlay: PhotoCameraOverlay | null = null;
+  let activeGuestbook: BookGuestbookController | null = null;
+  let activeGomoku: GomokuModalController | null = null;
+  let activeInstrument: InstrumentModalController | null = null;
   let inPhotoMode = false;
   let activeModal = false;
   let exitOpen = false;
   let nearbySpot: CampusInteractSpot | null = null;
   let nearbySeatSpot: CampusInteractSpot | null = null;
   let nearbyPeer: NearbyPeerInfo | null = null;
+  let currentDecorRoom: RoomMeta | null = null;
   let activePairInvite: PairEmoteInvite | null = null;
   let justUnlockedPointerAt = 0;
 
@@ -481,7 +504,112 @@ async function enterCampusWorld(): Promise<void> {
           world?.setModalOpen(false);
         },
       });
+      return;
     }
+    if (spot.kind === "pc_bbs") {
+      phoneOverlay?.open("bbs");
+      return;
+    }
+    if (spot.kind === "book_guestbook") {
+      const roomKey = spot.roomKey || spot.roomId || "room";
+      const bookKey = `${roomKey}:${spot.itemId || spot.id}`;
+      activeModal = true;
+      world.setModalOpen(true);
+      activeGuestbook = openBookGuestbookModal({
+        rootEl: p3ModalRoot,
+        bookKey,
+        roomKey,
+        roomName: spot.roomId || roomKey,
+        onToast: (msg, ms) => showToast(msg, ms || 2200),
+        onClose: () => {
+          activeGuestbook = null;
+          activeModal = false;
+          world?.setModalOpen(false);
+        },
+      });
+      return;
+    }
+    if (spot.kind === "gomoku") {
+      const roomKey = spot.roomKey || spot.roomId || "room";
+      const boardKey = `${roomKey}:${spot.itemId || spot.id}`;
+      activeModal = true;
+      world.setModalOpen(true);
+      activeGomoku = openGomokuModal({
+        rootEl: p3ModalRoot,
+        boardKey,
+        roomName: spot.roomId || roomKey,
+        myQq: currentUser?.qq || "",
+        onJoinOnline: (bk) => socket?.sendGomokuJoin(bk),
+        onSeatOnline: (bk, color) => socket?.sendGomokuSeat(bk, color),
+        onMoveOnline: (bk, cell) => socket?.sendGomokuMove(bk, cell),
+        onResetOnline: (bk) => socket?.sendGomokuReset(bk),
+        onLeaveOnline: (bk) => socket?.sendGomokuLeave(bk),
+        onClose: () => {
+          activeGomoku = null;
+          activeModal = false;
+          world?.setModalOpen(false);
+        },
+      });
+      return;
+    }
+    if (
+      spot.kind === "instrument_piano" ||
+      spot.kind === "instrument_guitar" ||
+      spot.kind === "instrument_drum"
+    ) {
+      const instKind =
+        spot.kind === "instrument_piano"
+          ? "piano"
+          : spot.kind === "instrument_guitar"
+            ? "guitar"
+            : "drum";
+      const roomKey = spot.roomKey || spot.roomId || "room";
+      const itemId = spot.itemId || spot.id;
+      const icon = instKind === "piano" ? "🎹" : instKind === "guitar" ? "🎸" : "🥁";
+
+      activeModal = true;
+      mainHudEl.style.display = "none";
+      crosshairEl.style.display = "none";
+      interactStackEl.style.display = "none";
+      world.enterInstrumentPerformance(instKind, roomKey, itemId);
+      socket?.sendInstrumentState(instKind, roomKey, itemId);
+
+      activeInstrument = openInstrumentModal({
+        rootEl: p3ModalRoot,
+        instrument: instKind,
+        roomName: spot.roomId || roomKey,
+        onPlayNote: (inst, noteId, freq) => {
+          if (currentUser?.qq) {
+            world?.pulsePlayerInstrument(currentUser.qq, icon);
+          }
+          socket?.sendInstrumentNote(inst, noteId, freq);
+        },
+        onClose: () => {
+          activeInstrument = null;
+          activeModal = false;
+          world?.exitInstrumentPerformance();
+          socket?.sendInstrumentState(null, roomKey, itemId);
+          mainHudEl.style.display = "";
+          crosshairEl.style.display = "";
+          interactStackEl.style.display = "";
+          renderInteractPrompts();
+        },
+      });
+    }
+  };
+
+  const triggerDecorateCurrentRoom = () => {
+    if (!world || !currentDecorRoom || activeModal || decorEditor?.opened) return;
+    if (world.isPlayerSeated()) {
+      world.standUp();
+    }
+    const rk = getRoomKey(currentDecorRoom);
+    const lock = world.getDecorManager()?.getRoomLock(rk);
+    if (lock && lock.qq !== currentUser?.qq) {
+      showToast(`${lock.nickname} 正在装修「${currentDecorRoom.name}」，请等待完成`, 2400);
+      return;
+    }
+    socket?.sendDecorLockRequest(rk);
   };
 
   const triggerNearbySeatSpot = () => {
@@ -517,6 +645,20 @@ async function enterCampusWorld(): Promise<void> {
       btn.className = "interact-pill";
       btn.innerHTML = `<span class="interact-key">R</span><span>${escapeHtml(nearbySeatSpot.label)}</span>`;
       btn.onclick = () => triggerNearbySeatSpot();
+      interactStackEl.appendChild(btn);
+    }
+    if (currentDecorRoom && !decorEditor?.opened) {
+      const rk = getRoomKey(currentDecorRoom);
+      const lock = world?.getDecorManager()?.getRoomLock(rk);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "interact-pill";
+      if (lock && lock.qq !== currentUser?.qq) {
+        btn.innerHTML = `<span class="interact-key">F</span><span>${escapeHtml(lock.nickname)} 正在装修中</span>`;
+      } else {
+        btn.innerHTML = `<span class="interact-key">F</span><span>装修「${escapeHtml(currentDecorRoom.name)}」</span>`;
+      }
+      btn.onclick = () => triggerDecorateCurrentRoom();
       interactStackEl.appendChild(btn);
     }
     if (nearbyPeer) {
@@ -557,6 +699,7 @@ async function enterCampusWorld(): Promise<void> {
   const openCameraMode = () => {
     if (!world || !photoOverlay || inPhotoMode) return;
     phoneOverlay?.close();
+    decorEditor?.forceCloseWithoutSave();
     fullMap?.close();
     inPhotoMode = true;
     mainHudEl.style.display = "none";
@@ -597,6 +740,7 @@ async function enterCampusWorld(): Promise<void> {
   });
 
   document.getElementById("btn-open-phone")!.onclick = () => {
+    decorEditor?.forceCloseWithoutSave();
     fullMap?.close();
     phoneOverlay?.toggle();
   };
@@ -627,10 +771,13 @@ async function enterCampusWorld(): Promise<void> {
       return;
     }
 
+    if (decorEditor?.opened) return;
+
     if (e.key === "Tab" && !inPhotoMode && !activeModal && !exitOpen) {
       e.preventDefault();
       if (chatFullOpen) setChatFullOpen(false);
       emoteWheel?.close();
+      decorEditor?.forceCloseWithoutSave();
       fullMap?.close();
       phoneOverlay?.toggle();
       return;
@@ -735,6 +882,11 @@ async function enterCampusWorld(): Promise<void> {
       triggerNearbySeatSpot();
       return;
     }
+    if ((e.key === "f" || e.key === "F") && !e.repeat && !typing && currentDecorRoom) {
+      e.preventDefault();
+      triggerDecorateCurrentRoom();
+      return;
+    }
     if ((e.key === "g" || e.key === "G") && !e.repeat && !typing && nearbyPeer) {
       e.preventDefault();
       triggerPairInviteWithNearby();
@@ -817,6 +969,10 @@ async function enterCampusWorld(): Promise<void> {
       nearbyPeer = peer;
       renderInteractPrompts();
     },
+    onDecoratableRoomChange: (room) => {
+      currentDecorRoom = room;
+      renderInteractPrompts();
+    },
     onPointerLockChange: (locked) => {
       if (!locked) {
         justUnlockedPointerAt = Date.now();
@@ -855,6 +1011,39 @@ async function enterCampusWorld(): Promise<void> {
   } catch (err: any) {
     loadingText.textContent = `加载失败：${err.message}`;
     return;
+  }
+
+  const dm = world.getDecorManager();
+  if (dm) {
+    decorEditor = new CampusDecorEditor(decorRoot, dm, {
+      getCamera: () => world!.getCamera(),
+      getCanvas: () => world!.getCanvas(),
+      enterDecorView: (grid) => {
+        phoneOverlay?.close();
+        fullMap?.close();
+        emoteWheel?.close();
+        mainHudEl.style.display = "none";
+        crosshairEl.style.display = "none";
+        interactStackEl.style.display = "none";
+        world!.enterDecorView(grid);
+      },
+      exitDecorView: () => {
+        world!.exitDecorView();
+        mainHudEl.style.display = "";
+        crosshairEl.style.display = "";
+        interactStackEl.style.display = "";
+        renderInteractPrompts();
+      },
+      orbitDecorView: (dYaw, dZoom) => world!.orbitDecorView(dYaw, dZoom),
+      onSave: (roomKey, floor, roomName, items) => {
+        socket?.sendDecorSave(roomKey, floor, roomName, items);
+      },
+      onExitReleaseLock: (roomKey) => {
+        socket?.sendDecorLockRelease(roomKey);
+      },
+      onToast: (msg, ms) => showToast(msg, ms || 2200),
+    });
+    world.addSceneHelper(decorEditor.helperGroup);
   }
 
   photoOverlay = new PhotoCameraOverlay({
@@ -906,6 +1095,16 @@ async function enterCampusWorld(): Promise<void> {
       if (extras.radio) {
         radioEngine?.applyServerState(extras.radio);
       }
+      if (extras.decorations) {
+        world?.getDecorManager()?.loadAllDecorations(extras.decorations);
+      }
+      if (extras.decorLocks) {
+        world?.getDecorManager()?.setAllLocks(extras.decorLocks);
+        renderInteractPrompts();
+      }
+      for (const st of extras.instrumentStates || []) {
+        world?.applyPlayerInstrumentState(st.qq, st.instrument, st.roomKey, st.itemId);
+      }
     },
     onPlayerJoin: (player: PlayerSnapshot) => {
       world?.spawnAvatar(player, false);
@@ -935,6 +1134,41 @@ async function enterCampusWorld(): Promise<void> {
     onDoorState: (doorId, open) => {
       world?.setDoorOpen(doorId, open);
     },
+    onDecorLockResult: (roomKey, ok, lockedBy) => {
+      if (!ok) {
+        showToast(`${lockedBy || "其他同学"} 正在装修此房间，请稍候`, 2400);
+        return;
+      }
+      decorEditor?.open(roomKey);
+    },
+    onDecorLockState: (roomKey, lock) => {
+      world?.getDecorManager()?.setRoomLock(roomKey, lock);
+      renderInteractPrompts();
+    },
+    onDecorSaveResult: (_roomKey, ok, error) => {
+      if (ok) {
+        decorEditor?.markSaved();
+      } else if (error) {
+        showToast(error, 2600);
+      }
+    },
+    onDecorUpdate: (decoration) => {
+      world?.getDecorManager()?.applyRoomDecoration(decoration);
+    },
+    onGuestbookUpdate: (_bookKey, entry) => {
+      activeGuestbook?.pushLiveEntry(entry);
+    },
+    onGomokuState: (_boardKey, state) => {
+      activeGomoku?.applyRemoteState(state);
+    },
+    onInstrumentState: (ev) => {
+      world?.applyPlayerInstrumentState(ev.qq, ev.instrument, ev.roomKey, ev.itemId);
+    },
+    onInstrumentNote: (ev) => {
+      const icon = ev.instrument === "piano" ? "🎵" : ev.instrument === "guitar" ? "🎸" : "🥁";
+      const dist = world?.pulsePlayerInstrument(ev.qq, icon) ?? 999;
+      sharedInstrumentSynth.playRemoteNote(ev.instrument, ev.noteId, ev.freq, dist);
+    },
     onRadioState: (radio) => {
       radioEngine?.applyServerState(radio);
     },
@@ -957,6 +1191,9 @@ async function enterCampusWorld(): Promise<void> {
       showToast(`${byNickname} 取消了互动`, 2000);
     },
     onKicked: (reason) => {
+      activeInstrument?.close();
+      activeGuestbook?.close();
+      activeGomoku?.close();
       showClientLogin(reason);
     },
   });

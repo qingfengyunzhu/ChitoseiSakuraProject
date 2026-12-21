@@ -4,6 +4,8 @@ import type {
   ClientResourcesInfo,
   ContactSummary,
   DirectMessage,
+  DrawingStroke,
+  GuestbookEntry,
   UserDossierProfile,
   UserProfile,
 } from "./types";
@@ -239,5 +241,22 @@ export async function resetAdminUserPassword(
 export async function deleteAdminUser(qq: string): Promise<{ ok: boolean; qq: string }> {
   return apiRequest(`/api/admin/users/${encodeURIComponent(qq)}`, {
     method: "DELETE",
+  });
+}
+
+// ==================== Phase 3: Desktop Book Guestbook APIs ====================
+export async function fetchGuestbookEntries(
+  bookKey: string,
+): Promise<{ bookKey: string; entries: GuestbookEntry[] }> {
+  return apiRequest(`/api/guestbooks/${encodeURIComponent(bookKey)}`);
+}
+
+export async function saveGuestbookEntry(
+  bookKey: string,
+  payload: { roomKey: string; text: string; strokes: DrawingStroke[] },
+): Promise<{ ok: boolean; entry: GuestbookEntry }> {
+  return apiRequest(`/api/guestbooks/${encodeURIComponent(bookKey)}`, {
+    method: "POST",
+    body: JSON.stringify(payload),
   });
 }

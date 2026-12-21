@@ -6,10 +6,17 @@ import type {
   DirectMessage,
   EnvironmentState,
   ExpressionName,
+  GomokuRoomState,
+  GuestbookEntry,
+  InstrumentKind,
   PairEmoteInvite,
   PairEmoteType,
+  PlayerInstrumentState,
   PlayerSnapshot,
   RadioState,
+  RoomDecorLock,
+  RoomDecorationData,
+  DecorItem,
   TimePreset,
   WeatherType,
 } from "../types";
@@ -19,6 +26,9 @@ export interface WelcomeExtras {
   environment?: EnvironmentState;
   radio?: RadioState;
   openDoors: string[];
+  decorations: RoomDecorationData[];
+  decorLocks: Record<string, RoomDecorLock>;
+  instrumentStates: PlayerInstrumentState[];
 }
 
 export interface PairTriggerEvent {
@@ -54,6 +64,14 @@ export interface SocketHandlers {
   onDoorState?: (doorId: string, open: boolean, byNickname?: string) => void;
   onPlayerEmote?: (ev: { qq: string; expr: ExpressionName; sticker: string }) => void;
   onDirectMessage?: (msg: DirectMessage) => void;
+  onDecorLockResult?: (roomKey: string, ok: boolean, lockedBy?: string) => void;
+  onDecorLockState?: (roomKey: string, lock: RoomDecorLock | null) => void;
+  onDecorSaveResult?: (roomKey: string, ok: boolean, error?: string) => void;
+  onDecorUpdate?: (decoration: RoomDecorationData) => void;
+  onGuestbookUpdate?: (bookKey: string, entry: GuestbookEntry) => void;
+  onGomokuState?: (boardKey: string, state: GomokuRoomState) => void;
+  onInstrumentState?: (ev: { qq: string; instrument: InstrumentKind | null; roomKey: string; itemId: string }) => void;
+  onInstrumentNote?: (ev: { qq: string; nickname: string; instrument: InstrumentKind; noteId: string; freq: number }) => void;
   onKicked: (reason: string) => void;
   onStatusChange: (connected: boolean) => void;
 }
@@ -93,6 +111,9 @@ export class CampusSocket {
           environment: msg.environment,
           radio: msg.radio,
           openDoors: msg.openDoors || [],
+          decorations: msg.decorations || [],
+          decorLocks: msg.decorLocks || {},
+          instrumentStates: msg.instrumentStates || [],
         });
       } else if (msg.type === "player_join") {
         this.handlers.onPlayerJoin(msg.player);
@@ -124,6 +145,33 @@ export class CampusSocket {
         });
       } else if (msg.type === "dm" && msg.message) {
         this.handlers.onDirectMessage?.(msg.message);
+      } else if (msg.type === "decor_lock_result") {
+        this.handlers.onDecorLockResult?.(msg.roomKey, Boolean(msg.ok), msg.lockedBy);
+      } else if (msg.type === "decor_lock_state") {
+        this.handlers.onDecorLockState?.(msg.roomKey, msg.lock || null);
+      } else if (msg.type === "decor_save_result") {
+        this.handlers.onDecorSaveResult?.(msg.roomKey, Boolean(msg.ok), msg.error);
+      } else if (msg.type === "decor_update" && msg.decoration) {
+        this.handlers.onDecorUpdate?.(msg.decoration);
+      } else if (msg.type === "guestbook_update" && msg.entry) {
+        this.handlers.onGuestbookUpdate?.(msg.bookKey, msg.entry);
+      } else if (msg.type === "gomoku_state" && msg.state) {
+        this.handlers.onGomokuState?.(msg.boardKey, msg.state);
+      } else if (msg.type === "instrument_state") {
+        this.handlers.onInstrumentState?.({
+          qq: msg.qq,
+          instrument: msg.instrument || null,
+          roomKey: msg.roomKey || "",
+          itemId: msg.itemId || "",
+        });
+      } else if (msg.type === "instrument_note") {
+        this.handlers.onInstrumentNote?.({
+          qq: msg.qq,
+          nickname: msg.nickname || "",
+          instrument: msg.instrument,
+          noteId: msg.noteId || "",
+          freq: Number(msg.freq) || 0,
+        });
       } else if (msg.type === "kicked") {
         this.closedByUser = true;
         this.handlers.onKicked(msg.reason || "连接被断开");
@@ -187,6 +235,54 @@ export class CampusSocket {
 
   sendEmote(expr: ExpressionName, sticker: string): void {
     this.sendRaw({ type: "emote", expr, sticker });
+  }
+
+  sendDecorLockRequest(roomKey: string): void {
+    this.sendRaw({ type: "decor_lock_request", roomKey });
+  }
+
+  sendDecorLockRelease(roomKey: string): void {
+    this.sendRaw({ type: "decor_lock_release", roomKey });
+  }
+
+  sendDecorSave(roomKey: string, floor: number, roomName: string, items: DecorItem[]): void {
+    this.sendRaw({ type: "decor_save", roomKey, floor, roomName, items });
+  }
+
+  sendGomokuJoin(boardKey: string): void {
+    this.sendRaw({ type: "gomoku_join", boardKey });
+  }
+
+  sendGomokuSeat(boardKey: string, color: 0 | 1 | 2): void {
+    this.sendRaw({ type: "gomoku_seat", boardKey, color });
+  }
+
+  sendGomokuMove(boardKey: string, cell: number): void {
+    this.sendRaw({ type: "gomoku_move", boardKey, cell });
+  }
+
+  sendGomokuReset(boardKey: string): void {
+    this.sendRaw({ type: "gomoku_reset", boardKey });
+  }
+
+  sendGomokuLeave(boardKey: string): void {
+    this.sendRaw({ type: "gomoku_leave", boardKey });
+  }
+
+  sendInstrumentState(
+    instrument: InstrumentKind | null,
+    roomKey = "",
+    itemId = "",
+  ): void {
+    this.sendRaw({ type: "instrument_state", instrument, roomKey, itemId });
+  }
+
+  sendInstrumentNote(
+    instrument: InstrumentKind,
+    noteId: string,
+    freq = 0,
+  ): void {
+    this.sendRaw({ type: "instrument_note", instrument, noteId, freq });
   }
 
   close(): void {

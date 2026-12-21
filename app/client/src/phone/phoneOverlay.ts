@@ -6,8 +6,15 @@ import {
 import { uploadImageToHost } from "../bbs/api";
 import { CampusBbsView } from "../bbs/bbsView";
 import type { LocalPhoto } from "../bbs/types";
+import {
+  formatKeyCodeLabel,
+  getInstrumentBindingLabel,
+  getInstrumentKeybindItems,
+  resetInstrumentBindings,
+  setInstrumentBinding,
+} from "../campus/instrumentModal";
 import { ContactsView } from "../portal/contactsView";
-import type { DirectMessage, UserProfile } from "../types";
+import type { DirectMessage, InstrumentKind, UserProfile } from "../types";
 import { getJstTimeParts } from "../ui/jstClock";
 
 export type PhoneAppId = "home" | "album" | "bbs" | "contacts" | "settings";
@@ -55,6 +62,9 @@ export class CharacterPhoneOverlay {
   private bbsView: CampusBbsView | null = null;
   private contactsView: ContactsView | null = null;
   private clockTimer: number | null = null;
+  private settingsInstTab: InstrumentKind = "piano";
+  private rebindTarget: { instrument: InstrumentKind; actionId: string; label: string } | null = null;
+  private rebindKeyHandler: ((e: KeyboardEvent) => void) | null = null;
 
   constructor(opts: PhoneOverlayOptions) {
     this.opts = opts;
@@ -106,6 +116,12 @@ export class CharacterPhoneOverlay {
 
   handleEscape(): void {
     if (!this.isOpen) return;
+    if (this.rebindTarget) {
+      this.stopRebindCapture();
+      const screen = document.getElementById("phone-screen");
+      if (screen && this.activeApp === "settings") this.renderSettings(screen);
+      return;
+    }
     if (this.activeApp !== "home") {
       this.switchApp("home");
     } else {
@@ -159,9 +175,18 @@ export class CharacterPhoneOverlay {
   }
 
   private disposeSubViews(): void {
+    this.stopRebindCapture();
     this.bbsView = null;
     this.contactsView?.dispose();
     this.contactsView = null;
+  }
+
+  private stopRebindCapture(): void {
+    this.rebindTarget = null;
+    if (this.rebindKeyHandler) {
+      window.removeEventListener("keydown", this.rebindKeyHandler, true);
+      this.rebindKeyHandler = null;
+    }
   }
 
   private startClock(): void {
@@ -457,12 +482,71 @@ export class CharacterPhoneOverlay {
     };
   }
 
-  /** Clean Settings App: Keybindings Reference + Theme Switch */
-  private renderSettings(screen: HTMLElement): void {
+  /** Clean Settings App: Keybindings Reference + Custom Instrument Keybinds + Theme Switch */
+  private renderSettings(screen: HTMLElement, resetInstScroll = false): void {
+    const prevScreenScroll = screen.scrollTop;
+    const prevSettingsScroll = screen.querySelector<HTMLElement>(".phone-settings")?.scrollTop ?? 0;
+    const prevInstScroll = resetInstScroll
+      ? 0
+      : (screen.querySelector<HTMLElement>(".ps-inst-key-list")?.scrollTop ?? 0);
+
     const isDark = document.documentElement.classList.contains("dark");
+    const instTabs: Array<{ id: InstrumentKind; label: string }> = [
+      { id: "piano", label: "🎹 钢琴" },
+      { id: "guitar", label: "🎸 吉他" },
+      { id: "drum", label: "🥁 架子鼓" },
+    ];
+    const items = getInstrumentKeybindItems(this.settingsInstTab);
+
     screen.innerHTML = `
       <div class="phone-settings">
-        <div class="ps-section-title">键位对应</div>
+        <div class="ps-section-title">外观</div>
+        <div class="ps-key-list">
+          <div class="ps-key-row">
+            <span class="ps-key-desc">深色模式</span>
+            <button id="ps-theme-toggle" class="ps-switch ${isDark ? "on" : ""}" type="button"></button>
+          </div>
+        </div>
+
+        <div class="ps-section-head" style="margin-top:16px;">
+          <div class="ps-section-title" style="margin:0;">乐器键位自定义</div>
+          <button id="ps-inst-reset" class="ps-mini-link" type="button">恢复默认</button>
+        </div>
+        <div class="ps-inst-tabs">
+          ${instTabs
+            .map(
+              (t) =>
+                `<button class="ps-inst-tab ${this.settingsInstTab === t.id ? "active" : ""}" data-inst-tab="${t.id}" type="button">${t.label}</button>`,
+            )
+            .join("")}
+        </div>
+        <div class="ps-inst-tip">
+          ${
+            this.rebindTarget
+              ? `请按下键盘任意键以绑定「${this.rebindTarget.label}」（按 ESC 取消）`
+              : "点击右侧键帽后按下新按键即可改键，同乐器冲突键会自动互换"
+          }
+        </div>
+        <div class="ps-key-list ps-inst-key-list">
+          ${items
+            .map((it) => {
+              const listening =
+                this.rebindTarget?.instrument === this.settingsInstTab &&
+                this.rebindTarget?.actionId === it.id;
+              const capText = listening
+                ? "请按键..."
+                : getInstrumentBindingLabel(this.settingsInstTab, it.id);
+              return `
+                <div class="ps-key-row">
+                  <span class="ps-key-desc">${it.label}</span>
+                  <button class="ps-key-cap-btn ${listening ? "listening" : ""}" data-rebind-id="${it.id}" data-rebind-label="${it.label}" type="button">${capText}</button>
+                </div>
+              `;
+            })
+            .join("")}
+        </div>
+
+        <div class="ps-section-title" style="margin-top:16px;">常规操作键位</div>
         <div class="ps-key-list">
           ${KEYBIND_LIST.map(
             ([k, desc]) => `
@@ -473,16 +557,15 @@ export class CharacterPhoneOverlay {
           `,
           ).join("")}
         </div>
-
-        <div class="ps-section-title" style="margin-top:16px;">外观</div>
-        <div class="ps-key-list">
-          <div class="ps-key-row">
-            <span class="ps-key-desc">深色模式</span>
-            <button id="ps-theme-toggle" class="ps-switch ${isDark ? "on" : ""}" type="button"></button>
-          </div>
-        </div>
       </div>
     `;
+
+    // Restore scroll offsets so clicking/rebinding lower rows never jumps back to top
+    screen.scrollTop = prevScreenScroll;
+    const settingsEl = screen.querySelector<HTMLElement>(".phone-settings");
+    if (settingsEl) settingsEl.scrollTop = prevSettingsScroll;
+    const instListEl = screen.querySelector<HTMLElement>(".ps-inst-key-list");
+    if (instListEl) instListEl.scrollTop = prevInstScroll;
 
     const sw = document.getElementById("ps-theme-toggle")!;
     sw.onclick = () => {
@@ -490,5 +573,50 @@ export class CharacterPhoneOverlay {
       localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
       sw.classList.toggle("on", dark);
     };
+
+    screen.querySelectorAll<HTMLButtonElement>("[data-inst-tab]").forEach((btn) => {
+      btn.onclick = () => {
+        this.stopRebindCapture();
+        this.settingsInstTab = (btn.dataset.instTab as InstrumentKind) || "piano";
+        this.renderSettings(screen, true);
+      };
+    });
+
+    document.getElementById("ps-inst-reset")!.onclick = () => {
+      this.stopRebindCapture();
+      resetInstrumentBindings(this.settingsInstTab);
+      this.opts.onToast("已恢复当前乐器默认键位");
+      this.renderSettings(screen);
+    };
+
+    screen.querySelectorAll<HTMLButtonElement>("[data-rebind-id]").forEach((btn) => {
+      btn.onclick = () => {
+        const actionId = btn.dataset.rebindId!;
+        const label = btn.dataset.rebindLabel || actionId;
+        this.stopRebindCapture();
+        this.rebindTarget = { instrument: this.settingsInstTab, actionId, label };
+        this.renderSettings(screen);
+
+        this.rebindKeyHandler = (e: KeyboardEvent) => {
+          e.preventDefault();
+          e.stopPropagation();
+          if (e.key === "Escape") {
+            this.stopRebindCapture();
+            this.renderSettings(screen);
+            return;
+          }
+          // Ignore lone modifier presses like Control/Alt/Meta
+          if (["ControlLeft", "ControlRight", "AltLeft", "AltRight", "MetaLeft", "MetaRight", "Tab"].includes(e.code)) {
+            this.opts.onToast("该系统按键不可作为乐器演奏键");
+            return;
+          }
+          setInstrumentBinding(this.settingsInstTab, actionId, e.code);
+          this.stopRebindCapture();
+          this.opts.onToast(`「${label}」已绑定为 ${formatKeyCodeLabel(e.code)}`);
+          this.renderSettings(screen);
+        };
+        window.addEventListener("keydown", this.rebindKeyHandler, true);
+      };
+    });
   }
 }

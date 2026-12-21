@@ -3,7 +3,18 @@ import * as THREE from "three";
 import { resolveAuthImageUrl, type PhotoWallEntry } from "../bbs/api";
 import type { ActionName, BlackboardData, CampusMeta, DoorMeta, RoomMeta } from "../types";
 
-export type InteractKind = "door" | "blackboard" | "photo_wall" | "radio" | "seat";
+export type InteractKind =
+  | "door"
+  | "blackboard"
+  | "photo_wall"
+  | "radio"
+  | "seat"
+  | "pc_bbs"
+  | "book_guestbook"
+  | "gomoku"
+  | "instrument_piano"
+  | "instrument_guitar"
+  | "instrument_drum";
 
 export interface CampusInteractSpot {
   id: string;
@@ -12,6 +23,8 @@ export interface CampusInteractSpot {
   pos: THREE.Vector3;
   radius: number;
   roomId?: string;
+  roomKey?: string;
+  itemId?: string;
   doorId?: string;
   chairId?: string;
   standPos?: THREE.Vector3;
@@ -40,6 +53,8 @@ export class CampusInteractables {
   readonly group = new THREE.Group();
   readonly spots: CampusInteractSpot[] = [];
 
+  private dynamicSpotsByRoom = new Map<string, CampusInteractSpot[]>();
+  private dynamicBlackboardMeshesByRoom = new Map<string, THREE.Object3D[]>();
   private animatedDoors = new Map<string, AnimatedDoorRig>();
   private blackboardCanvases = new Map<
     string,
@@ -538,6 +553,79 @@ export class CampusInteractables {
    * so seated players can still press [E] to interact with desktop items (e.g. 2F broadcast PC)
    * OR press [R] to stand up!
    */
+  /**
+   * Hot-swaps dynamic interactable spots & writable chalkboards for a player-decorated room.
+   */
+  setDynamicRoomInteractables(
+    roomKey: string,
+    spots: CampusInteractSpot[],
+    dynamicBlackboards: Array<{
+      boardKey: string;
+      boardLabel: string;
+      worldPos: THREE.Vector3;
+      rotY: number;
+    }>,
+  ): void {
+    // Clean up old dynamic blackboard canvas planes for this room
+    const oldMeshes = this.dynamicBlackboardMeshesByRoom.get(roomKey);
+    if (oldMeshes) {
+      for (const obj of oldMeshes) {
+        this.group.remove(obj);
+        const bKey = obj.userData.boardKey as string | undefined;
+        if (bKey) {
+          const entry = this.blackboardCanvases.get(bKey);
+          entry?.texture.dispose();
+          this.blackboardCanvases.delete(bKey);
+        }
+      }
+      this.dynamicBlackboardMeshesByRoom.delete(roomKey);
+    }
+
+    if (spots.length === 0) {
+      this.dynamicSpotsByRoom.delete(roomKey);
+    } else {
+      this.dynamicSpotsByRoom.set(roomKey, spots);
+    }
+
+    // Mount live 3D writable chalkboard canvas surfaces on any placed blackboard_podiums
+    if (dynamicBlackboards.length > 0) {
+      const added: THREE.Object3D[] = [];
+      for (const bb of dynamicBlackboards) {
+        const canvas = document.createElement("canvas");
+        canvas.width = 1024;
+        canvas.height = 512;
+        const texture = new THREE.CanvasTexture(canvas);
+        texture.colorSpace = THREE.SRGBColorSpace;
+        this.blackboardCanvases.set(bb.boardKey, { canvas, texture });
+
+        const frame = new THREE.Group();
+        frame.position.copy(bb.worldPos);
+        frame.rotation.y = bb.rotY;
+        frame.userData.boardKey = bb.boardKey;
+
+        const boardMat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85 });
+        const surface = new THREE.Mesh(new THREE.PlaneGeometry(3.62, 1.28), boardMat);
+        frame.add(surface);
+        this.group.add(frame);
+        added.push(frame);
+
+        const existing = this.blackboardsData.get(bb.boardKey);
+        this.drawBlackboardCanvas(
+          bb.boardKey,
+          existing || {
+            roomId: bb.boardKey,
+            roomName: bb.boardLabel,
+            text: `千岁樱学园 · ${bb.boardLabel}\n按 E 键书写粉笔留言或涂鸦`,
+            strokes: [],
+            updatedBy: "值日生",
+            updatedAt: Date.now(),
+          },
+        );
+      }
+      this.dynamicBlackboardMeshesByRoom.set(roomKey, added);
+    }
+  }
+
   findNearestSpots(pos: THREE.Vector3): {
     actionSpot: CampusInteractSpot | null;
     seatSpot: CampusInteractSpot | null;
@@ -547,27 +635,40 @@ export class CampusInteractables {
     let bestSeat: CampusInteractSpot | null = null;
     let bestSeatScore = Infinity;
 
-    for (const s of this.spots) {
-      // Strictly check vertical floor separation so 1F/2F/3F spots never bleed across floors!
-      if (Math.abs(pos.y - s.pos.y) > 1.75) continue;
-      const d = Math.hypot(pos.x - s.pos.x, pos.z - s.pos.z);
-      if (d > s.radius) continue;
+    const considerList = (list: CampusInteractSpot[]) => {
+      for (const s of list) {
+        // Strictly check vertical floor separation so 1F/2F/3F spots never bleed across floors!
+        if (Math.abs(pos.y - s.pos.y) > 1.75) continue;
+        const d = Math.hypot(pos.x - s.pos.x, pos.z - s.pos.z);
+        if (d > s.radius) continue;
 
-      if (s.kind === "seat") {
-        if (d < bestSeatScore) {
-          bestSeat = s;
-          bestSeatScore = d;
-        }
-      } else {
-        const weight = s.kind === "door" ? 0.78 : 0.85;
-        const score = d * weight;
-        if (score < bestActionScore) {
-          bestAction = s;
-          bestActionScore = score;
+        if (s.kind === "seat") {
+          if (d < bestSeatScore) {
+            bestSeat = s;
+            bestSeatScore = d;
+          }
+        } else {
+          const weight = s.kind === "door" ? 0.78 : 0.85;
+          const score = d * weight;
+          if (score < bestActionScore) {
+            bestAction = s;
+            bestActionScore = score;
+          }
         }
       }
+    };
+
+    considerList(this.spots);
+    for (const dynList of this.dynamicSpotsByRoom.values()) {
+      considerList(dynList);
     }
     return { actionSpot: bestAction, seatSpot: bestSeat };
+  }
+
+  findSeatSpotForItem(roomKey: string, itemId: string): CampusInteractSpot | null {
+    const dynList = this.dynamicSpotsByRoom.get(roomKey);
+    if (!dynList) return null;
+    return dynList.find((s) => s.kind === "seat" && s.itemId === itemId) || null;
   }
 
   update(dt: number, elapsedSec: number): void {

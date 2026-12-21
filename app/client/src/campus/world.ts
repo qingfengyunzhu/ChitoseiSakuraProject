@@ -9,14 +9,18 @@ import type {
   BlackboardData,
   CampusMeta,
   ExpressionName,
+  InstrumentKind,
   PairEmoteType,
+  PlayerInstrumentState,
   PlayerSnapshot,
+  RoomMeta,
   TimePreset,
   WcMirrorMeta,
   WeatherType,
 } from "../types";
 import { CharacterAvatar } from "./avatar";
 import { CampusNavigation } from "./collision";
+import { CampusDecorManager, type RoomGridSpec } from "./decorManager";
 import { CampusInteractables, type CampusInteractSpot } from "./interactables";
 import { CampusLightmapSystem } from "./lightmapSystem";
 import {
@@ -45,6 +49,7 @@ export interface WorldCallbacks {
   onNearbyInteractChange?: (spot: CampusInteractSpot | null) => void;
   onNearbySeatChange?: (spot: CampusInteractSpot | null) => void;
   onNearbyPeerChange?: (peer: NearbyPeerInfo | null) => void;
+  onDecoratableRoomChange?: (room: RoomMeta | null) => void;
   onPointerLockChange?: (locked: boolean) => void;
   onLoadProgress: (text: string) => void;
   onReady: (meta: CampusMeta) => void;
@@ -82,11 +87,27 @@ export class CampusWorld {
 
   private nav: CampusNavigation | null = null;
   private interactables: CampusInteractables | null = null;
+  private decorManager: CampusDecorManager | null = null;
   private avatars = new Map<string, CharacterAvatar>();
   private localQq = "";
   private wcMirrorsMeta: WcMirrorMeta[] = [];
   private wcMirrorReflector: Reflector | null = null;
   private activeWcMirrorKey = "";
+  private lastDecorRoomKey = "";
+
+  // 90-degree Top-Down Cutaway Room Decoration Camera state
+  private decorMode = false;
+  private decorTarget = new THREE.Vector3();
+  private decorYaw = 0;
+  private decorDist = 13.5;
+
+  // Phase 4: Musical Instrument Stage Camera & Held Guitar state
+  private instrumentMode = false;
+  private instrumentCamPos = new THREE.Vector3();
+  private instrumentCamTarget = new THREE.Vector3();
+  private instrumentAutoSeated = false;
+  private activeGuitarStand: { roomKey: string; itemId: string } | null = null;
+  private remoteInstruments = new Map<string, PlayerInstrumentState>();
 
   // First-person controls state
   private keys = new Set<string>();
@@ -313,7 +334,7 @@ export class CampusWorld {
 
     this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园与烘焙光场...");
     const [gltf] = await Promise.all([
-      this.gltfLoader.loadAsync("/assets/campus.glb?v=p12"),
+      this.gltfLoader.loadAsync("/assets/campus.glb?v=p13"),
       this.lightmaps.preloadVolumes(),
     ]);
     if (this.disposed) return meta;
@@ -347,6 +368,9 @@ export class CampusWorld {
     this.lightmaps.attachToObject(this.interactables.group);
     this.atmosphere.registerReflectiveObject(this.interactables.group);
     this.scene.add(this.interactables.group);
+
+    this.decorManager = new CampusDecorManager(meta, this.nav, this.interactables, this.lightmaps);
+    this.scene.add(this.decorManager.group);
 
     // Single proximity-gated real planar mirror for WC sinks (0 ms cost outside WC!)
     this.wcMirrorsMeta = meta.wc_mirrors || [];
@@ -384,6 +408,212 @@ export class CampusWorld {
     this.emitCurrentZone();
     this.callbacks.onReady(meta);
     return meta;
+  }
+
+  getDecorManager(): CampusDecorManager | null {
+    return this.decorManager;
+  }
+
+  getCamera(): THREE.PerspectiveCamera {
+    return this.camera;
+  }
+
+  getCanvas(): HTMLCanvasElement {
+    return this.canvas;
+  }
+
+  addSceneHelper(obj: THREE.Object3D): void {
+    this.scene.add(obj);
+  }
+
+  enterDecorView(grid: RoomGridSpec): void {
+    this.releasePointerLock();
+    this.keys.clear();
+    this.decorMode = true;
+    this.modalOpen = true;
+    this.nameplateLayer.style.display = "none";
+
+    const b = grid.room.bounds_three;
+    const cx = (b.minX + b.maxX) * 0.5;
+    const cz = (b.minZ + b.maxZ) * 0.5;
+    const roomW = Math.max(4, b.maxX - b.minX);
+    const roomD = Math.max(4, b.maxZ - b.minZ);
+    const vFovRad = (this.camera.fov * Math.PI) / 180;
+    const tanHalfV = Math.tan(vFovRad * 0.5);
+    const tanHalfH = tanHalfV * Math.max(0.8, this.camera.aspect);
+    // Fit entire room cleanly inside the 90° top-down view with breathing room for top/bottom UI bars
+    const fitH = (roomD * 0.72) / tanHalfV;
+    const fitW = (roomW * 0.62) / tanHalfH;
+
+    this.decorTarget.set(cx, grid.floorY, cz);
+    this.decorYaw = 0; // North up, East right (matches 2D floorplan!)
+    this.decorDist = Math.max(7.5, Math.min(22.0, Math.max(fitH, fitW)));
+
+    // Horizontal ceiling cutaway clipping plane at floorY + 2.75m so ceiling & upper floors stay hidden
+    this.renderer.localClippingEnabled = true;
+    this.renderer.clippingPlanes = [
+      new THREE.Plane(new THREE.Vector3(0, -1, 0), grid.floorY + 2.75),
+    ];
+
+    const localAv = this.avatars.get(this.localQq);
+    if (localAv) localAv.root.visible = true;
+
+    // Snap camera immediately to 90° top-down view
+    this.camera.up.set(-Math.sin(this.decorYaw), 0, -Math.cos(this.decorYaw));
+    this.camera.position.set(cx, grid.floorY + this.decorDist, cz);
+    this.camera.lookAt(this.decorTarget);
+  }
+
+  orbitDecorView(dYaw: number, dZoom = 0): void {
+    if (!this.decorMode) return;
+    this.decorYaw += dYaw;
+    if (dZoom !== 0) {
+      this.decorDist = Math.max(5.5, Math.min(24.0, this.decorDist + dZoom));
+    }
+  }
+
+  exitDecorView(): void {
+    this.decorMode = false;
+    this.modalOpen = false;
+    this.camera.up.set(0, 1, 0);
+    this.renderer.clippingPlanes = [];
+    this.renderer.localClippingEnabled = false;
+    this.nameplateLayer.style.display = this.photoMode === "off" ? "block" : "none";
+    const localAv = this.avatars.get(this.localQq);
+    if (localAv && this.photoMode === "off" && !this.map3DMode && !this.instrumentMode) {
+      localAv.root.visible = false;
+    }
+  }
+
+  // ==================== Phase 4: Musical Instrument Performance Stage ====================
+  enterInstrumentPerformance(
+    instrument: InstrumentKind,
+    roomKey: string,
+    itemId: string,
+  ): void {
+    this.releasePointerLock();
+    this.keys.clear();
+    this.modalOpen = true;
+    this.instrumentMode = true;
+    this.instrumentAutoSeated = false;
+
+    const localAv = this.avatars.get(this.localQq);
+    if (instrument === "piano" || instrument === "drum") {
+      const seatSpot = this.interactables?.findSeatSpotForItem(roomKey, itemId);
+      if (seatSpot) {
+        const alreadyHere = this.isSeated && this.seatedChairId === seatSpot.chairId;
+        this.instrumentAutoSeated = !alreadyHere;
+        if (!alreadyHere) {
+          this.sitAtSpot(seatSpot);
+        }
+      }
+      const facing = this.seatedBodyRotY ?? this.localRotY;
+      // 3/4 side-rear stage camera so it stays inside the room even if piano is against a wall
+      const camYaw = facing + Math.PI * 0.72;
+      const dist = 1.95;
+      this.instrumentCamTarget.set(
+        this.localPos.x + Math.sin(facing) * 0.28,
+        this.localPos.y + 0.92,
+        this.localPos.z + Math.cos(facing) * 0.28,
+      );
+      this.instrumentCamPos.set(
+        this.localPos.x + Math.sin(camYaw) * dist,
+        this.localPos.y + 1.56,
+        this.localPos.z + Math.cos(camYaw) * dist,
+      );
+    } else {
+      // Guitar: stand up if seated, take guitar off stand & hold across character torso
+      if (this.isSeated) {
+        this.standUp();
+      }
+      this.activeGuitarStand = { roomKey, itemId };
+      this.decorManager?.setGuitarTaken(roomKey, itemId, true);
+      localAv?.setHeldGuitar(true);
+      const facing = this.localRotY;
+      const camYaw = facing + 0.34;
+      const dist = 1.82;
+      this.instrumentCamTarget.set(
+        this.localPos.x,
+        this.localPos.y + 1.02,
+        this.localPos.z,
+      );
+      this.instrumentCamPos.set(
+        this.localPos.x + Math.sin(camYaw) * dist,
+        this.localPos.y + 1.38,
+        this.localPos.z + Math.cos(camYaw) * dist,
+      );
+    }
+
+    if (localAv) {
+      localAv.root.visible = true;
+    }
+  }
+
+  exitInstrumentPerformance(): void {
+    if (!this.instrumentMode) return;
+    this.instrumentMode = false;
+    this.modalOpen = false;
+
+    const localAv = this.avatars.get(this.localQq);
+    if (this.activeGuitarStand) {
+      this.decorManager?.setGuitarTaken(
+        this.activeGuitarStand.roomKey,
+        this.activeGuitarStand.itemId,
+        false,
+      );
+      this.activeGuitarStand = null;
+      localAv?.setHeldGuitar(false);
+    }
+
+    if (this.instrumentAutoSeated) {
+      this.instrumentAutoSeated = false;
+      this.standUp();
+    }
+
+    if (localAv && this.photoMode === "off" && !this.map3DMode && !this.decorMode) {
+      localAv.root.visible = false;
+    }
+  }
+
+  applyPlayerInstrumentState(
+    qq: string,
+    instrument: InstrumentKind | null,
+    roomKey = "",
+    itemId = "",
+  ): void {
+    if (qq === this.localQq) return;
+    const prev = this.remoteInstruments.get(qq);
+    if (prev && prev.instrument === "guitar") {
+      this.decorManager?.setGuitarTaken(prev.roomKey, prev.itemId, false);
+    }
+    const av = this.avatars.get(qq);
+    if (!instrument) {
+      this.remoteInstruments.delete(qq);
+      av?.setHeldGuitar(false);
+      return;
+    }
+    const state: PlayerInstrumentState = { qq, instrument, roomKey, itemId };
+    this.remoteInstruments.set(qq, state);
+    if (instrument === "guitar") {
+      this.decorManager?.setGuitarTaken(roomKey, itemId, true);
+      av?.setHeldGuitar(true);
+    } else {
+      av?.setHeldGuitar(false);
+    }
+  }
+
+  /** Pulses avatar performance feedback and returns world distance to local player (meters). */
+  pulsePlayerInstrument(qq: string, icon: string): number {
+    const av = this.avatars.get(qq);
+    if (!av) return 999;
+    av.pulseInstrumentMotion();
+    av.showEmoteSticker(icon, 1100);
+    if (qq === this.localQq) return 0;
+    return Math.hypot(
+      av.root.position.x - this.localPos.x,
+      av.root.position.y - this.localPos.y,
+      av.root.position.z - this.localPos.z,
+    );
   }
 
   // ==================== Doors & Phase 3 Sync Helpers ====================
@@ -547,6 +777,11 @@ export class CampusWorld {
   }
 
   removeAvatar(qq: string): void {
+    const prevInst = this.remoteInstruments.get(qq);
+    if (prevInst && prevInst.instrument === "guitar") {
+      this.decorManager?.setGuitarTaken(prevInst.roomKey, prevInst.itemId, false);
+    }
+    this.remoteInstruments.delete(qq);
     const av = this.avatars.get(qq);
     if (!av) return;
     this.scene.remove(av.root);
@@ -906,6 +1141,18 @@ export class CampusWorld {
       this.lastZone = zInfo.zoneLabel;
       this.callbacks.onZoneChange(zInfo.zoneLabel);
     }
+    this.checkDecoratableRoom();
+  }
+
+  private checkDecoratableRoom(): void {
+    if (!this.nav || !this.callbacks.onDecoratableRoomChange) return;
+    const rm = this.nav.getRoomAt(this.localPos.x, this.localPos.z, this.localPos.y);
+    const decorRm = rm && rm.decoratable ? rm : null;
+    const key = decorRm ? `${decorRm.floor}F_${decorRm.name}` : "";
+    if (key !== this.lastDecorRoomKey) {
+      this.lastDecorRoomKey = key;
+      this.callbacks.onDecoratableRoomChange(decorRm);
+    }
   }
 
   private isTypingInInput(): boolean {
@@ -1153,6 +1400,7 @@ export class CampusWorld {
           this.lastZone = res.zoneLabel;
           this.callbacks.onZoneChange(res.zoneLabel);
         }
+        this.checkDecoratableRoom();
         if (res.blockedReason && Date.now() - this.lastBlockedToastAt > 1600) {
           this.lastBlockedToastAt = Date.now();
           this.callbacks.onLockedNotice(res.blockedReason);
@@ -1193,8 +1441,19 @@ export class CampusWorld {
     // Smooth smartphone pull-out focus ease
     this.phoneFocusLerp += (this.phoneOpenTarget - this.phoneFocusLerp) * Math.min(1, dt * 9);
 
-    // ==================== Camera Placement (3D Map / Photo Modes / First-Person) ====================
-    if (this.map3DMode) {
+    // ==================== Camera Placement (Decor 90° Top-Down / Instrument Stage / 3D Map / Photo / First-Person) ====================
+    if (this.decorMode) {
+      this.camera.up.set(-Math.sin(this.decorYaw), 0, -Math.cos(this.decorYaw));
+      this.camera.position.lerp(
+        new THREE.Vector3(this.decorTarget.x, this.decorTarget.y + this.decorDist, this.decorTarget.z),
+        1 - Math.exp(-14 * dt),
+      );
+      this.camera.lookAt(this.decorTarget);
+    } else if (this.instrumentMode) {
+      this.camera.up.set(0, 1, 0);
+      this.camera.position.lerp(this.instrumentCamPos, 1 - Math.exp(-10 * dt));
+      this.camera.lookAt(this.instrumentCamTarget);
+    } else if (this.map3DMode) {
       const cx =
         this.map3DTarget.x +
         Math.sin(this.map3DYaw) * Math.cos(this.map3DPitch) * this.map3DDist;
@@ -1321,7 +1580,7 @@ export class CampusWorld {
     if (!refl || this.wcMirrorsMeta.length === 0) return;
 
     // Only activate the single reusable planar Reflector when the player is inside a WC near a sink
-    if (this.map3DMode || !this.lastZone.includes("WC")) {
+    if (this.map3DMode || this.decorMode || !this.lastZone.includes("WC")) {
       refl.visible = false;
       return;
     }

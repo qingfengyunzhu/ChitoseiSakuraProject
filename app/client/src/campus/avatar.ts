@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import type { ActionName, ExpressionName, PlayerSnapshot } from "../types";
+import { buildHeldGuitarMesh } from "./decorAssets";
 
 const gltfCache = new Map<string, Promise<GLTF>>();
 
@@ -129,6 +130,8 @@ export class CharacterAvatar {
 
   private disposed = false;
   private readonly onModelLoaded?: (root: THREE.Object3D) => void;
+  private heldGuitarGroup: THREE.Group | null = null;
+  private instrumentStrumKick = 0;
 
   constructor(
     snapshot: PlayerSnapshot,
@@ -361,6 +364,26 @@ export class CharacterAvatar {
     this.stickerExpiresAt = Date.now() + durationMs;
   }
 
+  setHeldGuitar(holding: boolean): void {
+    if (holding) {
+      if (!this.heldGuitarGroup) {
+        const g = buildHeldGuitarMesh();
+        g.position.set(0.02, 0.90, 0.24);
+        this.root.add(g);
+        this.onModelLoaded?.(g);
+        this.heldGuitarGroup = g;
+      }
+      this.heldGuitarGroup.visible = true;
+    } else if (this.heldGuitarGroup) {
+      this.root.remove(this.heldGuitarGroup);
+      this.heldGuitarGroup = null;
+    }
+  }
+
+  pulseInstrumentMotion(): void {
+    this.instrumentStrumKick = 1.0;
+  }
+
   update(dt: number, camera: THREE.Camera, viewportW: number, viewportH: number): void {
     if (!this.isLocal) {
       const alpha = 1 - Math.exp(-12 * dt);
@@ -394,6 +417,15 @@ export class CharacterAvatar {
 
     if (this.mixer) {
       this.mixer.update(dt);
+    }
+
+    if (this.heldGuitarGroup) {
+      if (this.instrumentStrumKick > 0) {
+        this.instrumentStrumKick = Math.max(0, this.instrumentStrumKick - dt * 5.2);
+      }
+      const k = this.instrumentStrumKick;
+      this.heldGuitarGroup.rotation.x = Math.sin(k * Math.PI) * 0.14;
+      this.heldGuitarGroup.position.y = 0.90 + Math.sin(k * Math.PI) * 0.025;
     }
 
     if (this.bubbleExpiresAt > 0 && Date.now() > this.bubbleExpiresAt) {

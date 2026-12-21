@@ -292,8 +292,11 @@ def _build_single_floor(
         if "SKYBRIDGE" in pair and "CORRIDOR" in pair:
             return None
         if "GYM1" in pair:
-            if "CORRIDOR" in pair:
+            inner_k, _ = (k1, id1) if k2 == "GYM1" else (k2, id2)
+            if inner_k == "CORRIDOR":
                 return ("GYM1_DOOR", 0, 0)
+            if inner_k in ("STAIR", "ROOM"):
+                return ("GYM1_SOLID", 0, 0)
             return None
         if "OUTSIDE" in pair:
             inner_k, inner_id = (k1, id1) if k2 == "OUTSIDE" else (k2, id2)
@@ -456,7 +459,7 @@ def _build_single_floor(
             mesh_utils._wall_box(bm_struct, axis, coord, u0 - 0.04, u1 + 0.04, z_floor + config.FLOOR_HEIGHT - 0.20, z_floor + config.FLOOR_HEIGHT + 0.02, config.EXT_WALL_THICK + 0.10, M["ext_wall_accent"])
             return
 
-        if kind == "LIB_SEP_WALL":
+        if kind in ("LIB_SEP_WALL", "GYM1_SOLID"):
             mesh_utils.add_wall_with_openings(
                 bm_struct, axis, coord, u0, u1, z_floor, z_floor + config.FLOOR_HEIGHT, config.EXT_WALL_THICK, [],
                 M["int_wall_white"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
@@ -484,7 +487,7 @@ def _build_single_floor(
                 ops.append({"u0": mid - 1.0, "u1": mid + 1.0, "z0": z_floor, "z1": z_floor + 2.30, "kind": "door_double"})
                 door_count += 1
             mesh_utils.add_wall_with_openings(
-                bm_openings if ops else bm_struct, axis, coord, u0, u1, z_floor, z_ceil, config.EXT_WALL_THICK, ops,
+                bm_openings if ops else bm_struct, axis, coord, u0, u1, z_floor, z_floor + config.FLOOR_HEIGHT, config.EXT_WALL_THICK, ops,
                 M["int_wall_white"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
                 mat_wainscot=M["wood_wainscot"], wainscot_h=1.15,
             )
