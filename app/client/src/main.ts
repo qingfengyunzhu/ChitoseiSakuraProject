@@ -388,6 +388,7 @@ async function enterCampusWorld(): Promise<void> {
   let activeModal = false;
   let exitOpen = false;
   let nearbySpot: CampusInteractSpot | null = null;
+  let nearbySeatSpot: CampusInteractSpot | null = null;
   let nearbyPeer: NearbyPeerInfo | null = null;
   let activePairInvite: PairEmoteInvite | null = null;
   let justUnlockedPointerAt = 0;
@@ -436,17 +437,13 @@ async function enterCampusWorld(): Promise<void> {
   };
 
   const triggerNearbySpot = () => {
-    if (!nearbySpot || !world || activeModal) return;
+    if (!world || activeModal || !nearbySpot) return;
     const spot = nearbySpot;
 
     if (spot.kind === "door" && spot.doorId) {
       const nextOpen = !world.isDoorOpen(spot.doorId);
       world.setDoorOpen(spot.doorId, nextOpen);
       socket?.sendDoorToggle(spot.doorId, nextOpen);
-      return;
-    }
-    if (spot.kind === "seat") {
-      world.sitAtSpot(spot);
       return;
     }
     if (spot.kind === "radio") {
@@ -487,6 +484,17 @@ async function enterCampusWorld(): Promise<void> {
     }
   };
 
+  const triggerNearbySeatSpot = () => {
+    if (!world || activeModal) return;
+    if (world.isPlayerSeated()) {
+      world.standUp();
+      return;
+    }
+    if (nearbySeatSpot) {
+      world.sitAtSpot(nearbySeatSpot);
+    }
+  };
+
   const triggerPairInviteWithNearby = () => {
     if (!nearbyPeer) return;
     socket?.sendPairInvite(nearbyPeer.qq, "highfive");
@@ -503,11 +511,19 @@ async function enterCampusWorld(): Promise<void> {
       btn.onclick = () => triggerNearbySpot();
       interactStackEl.appendChild(btn);
     }
+    if (nearbySeatSpot) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "interact-pill";
+      btn.innerHTML = `<span class="interact-key">R</span><span>${escapeHtml(nearbySeatSpot.label)}</span>`;
+      btn.onclick = () => triggerNearbySeatSpot();
+      interactStackEl.appendChild(btn);
+    }
     if (nearbyPeer) {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "interact-pill";
-      btn.innerHTML = `<span class="interact-key">F</span><span>${escapeHtml(nearbyPeer.nickname)} · 互动</span>`;
+      btn.innerHTML = `<span class="interact-key">G</span><span>${escapeHtml(nearbyPeer.nickname)} · 互动</span>`;
       btn.onclick = () => triggerPairInviteWithNearby();
       interactStackEl.appendChild(btn);
     }
@@ -709,12 +725,17 @@ async function enterCampusWorld(): Promise<void> {
       }
     }
 
-    if ((e.key === "e" || e.key === "E") && !typing && nearbySpot) {
+    if ((e.key === "e" || e.key === "E") && !e.repeat && !typing && nearbySpot) {
       e.preventDefault();
       triggerNearbySpot();
       return;
     }
-    if ((e.key === "f" || e.key === "F") && !typing && nearbyPeer) {
+    if ((e.key === "r" || e.key === "R") && !e.repeat && !typing && (nearbySeatSpot || world?.isPlayerSeated())) {
+      e.preventDefault();
+      triggerNearbySeatSpot();
+      return;
+    }
+    if ((e.key === "g" || e.key === "G") && !e.repeat && !typing && nearbyPeer) {
       e.preventDefault();
       triggerPairInviteWithNearby();
       return;
@@ -786,6 +807,10 @@ async function enterCampusWorld(): Promise<void> {
     },
     onNearbyInteractChange: (spot) => {
       nearbySpot = spot;
+      renderInteractPrompts();
+    },
+    onNearbySeatChange: (spot) => {
+      nearbySeatSpot = spot;
       renderInteractPrompts();
     },
     onNearbyPeerChange: (peer) => {

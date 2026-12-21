@@ -172,6 +172,7 @@ export interface RoomMeta {
   name: string;
   category: string;
   open: boolean;
+  decoratable?: boolean;
   bbox_grid: [number, number, number, number];
   bounds_three: {
     minX: number;
@@ -282,6 +283,16 @@ export interface ChairSpotMeta {
   pos: [number, number, number];
   standPos: [number, number, number];
   rotY: number;
+  seatAction?: ActionName;
+}
+
+export interface WcMirrorMeta {
+  floor: number;
+  roomName: string;
+  pos: [number, number, number];
+  rotY: number;
+  width: number;
+  height: number;
 }
 
 export interface CampusMeta {
@@ -319,6 +330,8 @@ export interface CampusMeta {
   furniture_colliders?: FurnitureColliderMeta[];
   chairs?: ChairSpotMeta[];
   lamps?: LampSpotMeta[];
+  broadcast_console_pos?: [number, number, number] | null;
+  wc_mirrors?: WcMirrorMeta[];
   landmarks: LandmarkMeta[];
   grid_b64: string;
   room_id_grid_b64: string;

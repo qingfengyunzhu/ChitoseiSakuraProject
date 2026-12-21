@@ -758,6 +758,7 @@ def convert_all_materials_to_gltf_native() -> int:
         "furn_white_ceramic": ((0.90, 0.89, 0.85, 1), 0.20, 0.0, None, (1.0, 1.0), 1.0, None, 0.0),
         "furn_book_accent": ((0.38, 0.15, 0.10, 1), 0.72, 0.0, None, (1.0, 1.0), 1.0, None, 0.0),
         "furn_screen_dark": ((0.07, 0.07, 0.09, 1), 0.25, 0.08, None, (1.0, 1.0), 1.0, None, 0.0),
+        "mirror_silver": ((0.84, 0.89, 0.92, 1), 0.04, 0.92, None, (1.0, 1.0), 1.0, None, 0.0),
     }
 
     converted = 0
@@ -809,12 +810,16 @@ def carve_openable_door_leaves(
 
 def extract_all_floors_furniture_chairs_and_lamps(
     layout: dict,
-) -> tuple[list[dict], list[dict], list[dict]]:
-    """Extract exact 1F/2F/3F furniture collision AABBs, interactive chair seats & ceiling lamp coordinates."""
+) -> tuple[list[dict], list[dict], list[dict], list[dict], list[float] | None, list[dict]]:
+    """Extract 1F/2F/3F furniture collision AABBs, seats/beds, WC stall doors, ceiling lamps, broadcast desk & WC mirrors."""
     colliders: list[dict] = []
     chairs: list[dict] = []
     lamps: list[dict] = []
+    extra_doors: list[dict] = []
+    wc_mirrors: list[dict] = []
+    broadcast_console_pos: list[float] | None = None
     chair_idx = 0
+    stall_door_idx = 0
 
     def local_box_to_three_aabb(obj: bpy.types.Object, lx0: float, ly0: float, lx1: float, ly1: float) -> dict:
         mw = obj.matrix_world
@@ -837,6 +842,9 @@ def extract_all_floors_furniture_chairs_and_lamps(
         p = obj.matrix_world @ mathutils.Vector((lx, ly, 0.0))
         return [round(p.x, 3), round(z_floor, 3), round(-p.y, 3)]
 
+    def seat_rot_three(obj: bpy.types.Object, local_facing_rad: float = 0.0) -> float:
+        return round(math.pi * 0.5 + float(obj.rotation_euler.z) + local_facing_rad, 3)
+
     for fnum in (1, 2, 3):
         fd = layout["floors"][fnum]
         rid_grid = fd["room_id_grid"]
@@ -853,7 +861,6 @@ def extract_all_floors_furniture_chairs_and_lamps(
                 loc = obj.location
 
                 if "_Lamp_" in obj.name or "_RoomLamp_" in obj.name or "_CorrLamp_" in obj.name:
-                    # Place light source at the EXACT geometric center of Asset_TaishoPendantLamp's milk-glass globe (z - 0.76)
                     lkind = "corridor" if "_CorrLamp_" in obj.name else "room"
                     lamps.append(
                         {
@@ -872,53 +879,67 @@ def extract_all_floors_furniture_chairs_and_lamps(
                 rid = int(rid_grid[row, col])
                 rname = room_name_by_id.get(rid, f"{fnum}F走廊")
                 mesh_name = obj.data.name if obj.data else ""
-                rot_y_three = round(math.pi * 0.5 + float(obj.rotation_euler.z), 3)
 
-                if "StudentDesk" in mesh_name:
-                    box_d = local_box_to_three_aabb(obj, -0.23, -0.34, 0.23, 0.34)
-                    colliders.append({**box_d, "floor": fnum, "name": f"{rname}课桌"})
+                if "TeacherPodium" in mesh_name:
+                    # Only the lectern blocks walking; chalkboard is flush on wall with 0.98m walkable gap behind lectern!
+                    box_p = local_box_to_three_aabb(obj, -1.66, -0.62, -1.02, 0.62)
+                    colliders.append({**box_p, "floor": fnum, "name": f"{rname}讲桌"})
+
+                elif "OfficeDesk6" in mesh_name:
+                    box_d = local_box_to_three_aabb(obj, -1.50, -0.70, 1.50, 0.70)
+                    colliders.append({**box_d, "floor": fnum, "name": f"{rname}六人办公桌"})
+                    for cx_l in (-1.00, 0.0, 1.00):
+                        for cy_l, stand_y, face_ang in ((-0.98, -1.52, math.pi * 0.5), (0.98, 1.52, -math.pi * 0.5)):
+                            chair_idx += 1
+                            cid_str = f"chair_{fnum}f_{chair_idx}"
+                            box_c = local_box_to_three_aabb(obj, cx_l - 0.22, cy_l - 0.22, cx_l + 0.22, cy_l + 0.22)
+                            colliders.append({**box_c, "floor": fnum, "name": f"{rname}座椅", "chairId": cid_str})
+                            chairs.append(
+                                {
+                                    "id": cid_str,
+                                    "floor": fnum,
+                                    "roomName": rname,
+                                    "label": f"坐在「{rname}」座椅上",
+                                    "pos": local_pt_to_three(obj, cx_l, cy_l, zf),
+                                    "standPos": local_pt_to_three(obj, cx_l, stand_y, zf),
+                                    "rotY": seat_rot_three(obj, face_ang),
+                                    "seatAction": "Act_Sit",
+                                }
+                            )
+
+                elif "MeetingTable12" in mesh_name:
+                    box_t = local_box_to_three_aabb(obj, -2.80, -0.80, 2.80, 0.80)
+                    colliders.append({**box_t, "floor": fnum, "name": f"{rname}会议桌"})
+                    seat_defs = []
+                    for cx_l in (-2.20, -1.10, 0.0, 1.10, 2.20):
+                        seat_defs.append((cx_l, -1.08, cx_l, -1.62, math.pi * 0.5))
+                        seat_defs.append((cx_l, 1.08, cx_l, 1.62, -math.pi * 0.5))
+                    seat_defs.append((-3.08, 0.0, -3.62, 0.0, 0.0))
+                    seat_defs.append((3.08, 0.0, 3.62, 0.0, math.pi))
+                    for sx_l, sy_l, stx_l, sty_l, face_ang in seat_defs:
+                        chair_idx += 1
+                        cid_str = f"chair_{fnum}f_{chair_idx}"
+                        box_c = local_box_to_three_aabb(obj, sx_l - 0.22, sy_l - 0.22, sx_l + 0.22, sy_l + 0.22)
+                        colliders.append({**box_c, "floor": fnum, "name": f"{rname}会议椅", "chairId": cid_str})
+                        chairs.append(
+                            {
+                                "id": cid_str,
+                                "floor": fnum,
+                                "roomName": rname,
+                                "label": f"坐在「{rname}」会议椅上",
+                                "pos": local_pt_to_three(obj, sx_l, sy_l, zf),
+                                "standPos": local_pt_to_three(obj, stx_l, sty_l, zf),
+                                "rotY": seat_rot_three(obj, face_ang),
+                                "seatAction": "Act_Sit",
+                            }
+                        )
+
+                elif "BroadcastDesk" in mesh_name or "OfficeDesk" in mesh_name:
+                    box_od = local_box_to_three_aabb(obj, -0.40, -0.76, 0.40, 0.76)
+                    colliders.append({**box_od, "floor": fnum, "name": f"{rname}办公桌"})
                     chair_idx += 1
                     cid_str = f"chair_{fnum}f_{chair_idx}"
-                    box_c = local_box_to_three_aabb(obj, -0.66, -0.19, -0.31, 0.19)
-                    colliders.append({**box_c, "floor": fnum, "name": f"{rname}椅子", "chairId": cid_str})
-                    chairs.append(
-                        {
-                            "id": cid_str,
-                            "floor": fnum,
-                            "roomName": rname,
-                            "label": f"坐在「{rname}」课桌椅上",
-                            "pos": local_pt_to_three(obj, -0.49, 0.0, zf),
-                            "standPos": local_pt_to_three(obj, -0.50, 0.52, zf),
-                            "rotY": rot_y_three,
-                        }
-                    )
-                elif "TeacherPodium" in mesh_name:
-                    box_p = local_box_to_three_aabb(obj, -1.00, -0.74, 0.16, 0.74)
-                    colliders.append({**box_p, "floor": fnum, "name": f"{rname}讲台"})
-                elif "Piano" in mesh_name:
-                    box_pi = local_box_to_three_aabb(obj, -0.52, -0.78, 0.32, 0.78)
-                    colliders.append({**box_pi, "floor": fnum, "name": f"{rname}钢琴"})
-                    chair_idx += 1
-                    cid_str = f"chair_{fnum}f_{chair_idx}"
-                    box_b = local_box_to_three_aabb(obj, -0.94, -0.36, -0.62, 0.36)
-                    colliders.append({**box_b, "floor": fnum, "name": f"{rname}琴凳", "chairId": cid_str})
-                    chairs.append(
-                        {
-                            "id": cid_str,
-                            "floor": fnum,
-                            "roomName": rname,
-                            "label": f"坐在「{rname}」钢琴凳上",
-                            "pos": local_pt_to_three(obj, -0.78, 0.0, zf),
-                            "standPos": local_pt_to_three(obj, -1.25, 0.0, zf),
-                            "rotY": rot_y_three,
-                        }
-                    )
-                elif "OfficeDesk" in mesh_name or "ComputerDesk" in mesh_name:
-                    box_od = local_box_to_three_aabb(obj, -0.40, -0.72, 0.40, 0.72)
-                    colliders.append({**box_od, "floor": fnum, "name": f"{rname}书桌"})
-                    chair_idx += 1
-                    cid_str = f"chair_{fnum}f_{chair_idx}"
-                    box_oc = local_box_to_three_aabb(obj, -0.86, -0.24, -0.42, 0.24)
+                    box_oc = local_box_to_three_aabb(obj, -0.88, -0.24, -0.44, 0.24)
                     colliders.append({**box_oc, "floor": fnum, "name": f"{rname}座椅", "chairId": cid_str})
                     chairs.append(
                         {
@@ -926,11 +947,139 @@ def extract_all_floors_furniture_chairs_and_lamps(
                             "floor": fnum,
                             "roomName": rname,
                             "label": f"坐在「{rname}」座椅上",
-                            "pos": local_pt_to_three(obj, -0.64, 0.0, zf),
-                            "standPos": local_pt_to_three(obj, -0.64, 0.62, zf),
-                            "rotY": rot_y_three,
+                            "pos": local_pt_to_three(obj, -0.66, 0.0, zf),
+                            "standPos": local_pt_to_three(obj, -0.66, 0.65, zf),
+                            "rotY": seat_rot_three(obj, 0.0),
+                            "seatAction": "Act_Sit",
                         }
                     )
+                    if "BroadcastDesk" in mesh_name:
+                        broadcast_console_pos = local_pt_to_three(obj, 0.14, 0.0, zf)
+
+                elif "SingleSofa" in mesh_name:
+                    chair_idx += 1
+                    cid_str = f"chair_{fnum}f_{chair_idx}"
+                    box_s = local_box_to_three_aabb(obj, -0.42, -0.44, 0.40, 0.44)
+                    colliders.append({**box_s, "floor": fnum, "name": f"{rname}单人沙发", "chairId": cid_str})
+                    chairs.append(
+                        {
+                            "id": cid_str,
+                            "floor": fnum,
+                            "roomName": rname,
+                            "label": f"坐在「{rname}」单人沙发上",
+                            "pos": local_pt_to_three(obj, 0.02, 0.0, zf),
+                            "standPos": local_pt_to_three(obj, 0.88, 0.0, zf),
+                            "rotY": seat_rot_three(obj, 0.0),
+                            "seatAction": "Act_Sit",
+                        }
+                    )
+
+                elif "SingleBedCurtain" in mesh_name:
+                    chair_idx += 1
+                    cid_str = f"bed_{fnum}f_{chair_idx}"
+                    box_b = local_box_to_three_aabb(obj, -1.04, -0.54, 1.04, 0.54)
+                    colliders.append({**box_b, "floor": fnum, "name": f"{rname}单人床", "chairId": cid_str})
+                    # Act_Lie places feet at root origin and extends body ~1.48m along -forward;
+                    # placing root at local x=-0.80 (foot of bed) with rotY facing -X puts head squarely on pillow (+0.68)!
+                    chairs.append(
+                        {
+                            "id": cid_str,
+                            "floor": fnum,
+                            "roomName": rname,
+                            "label": f"躺在「{rname}」单人床上",
+                            "pos": local_pt_to_three(obj, -0.80, 0.0, zf + 0.42),
+                            "standPos": local_pt_to_three(obj, 0.0, -1.02, zf),
+                            "rotY": seat_rot_three(obj, math.pi),
+                            "seatAction": "Act_Lie",
+                        }
+                    )
+
+                elif "WCStallOpen" in mesh_name:
+                    # 1 openable stall per WC: side dividers + toilet collider + 1 animated stall door (NO toilet sit interaction)
+                    colliders.append({**local_box_to_three_aabb(obj, -0.60, -0.58, 0.60, -0.51), "floor": fnum, "name": f"{rname}隔间板"})
+                    colliders.append({**local_box_to_three_aabb(obj, -0.60, 0.51, 0.60, 0.58), "floor": fnum, "name": f"{rname}隔间板"})
+                    colliders.append({**local_box_to_three_aabb(obj, 0.06, -0.22, 0.54, 0.22), "floor": fnum, "name": f"{rname}马桶"})
+                    stall_door_idx += 1
+                    pa = local_pt_to_three(obj, -0.57, -0.40, zf)
+                    pb = local_pt_to_three(obj, -0.57, 0.40, zf)
+                    if pa[2] <= pb[2]:
+                        p0_d, p1_d = pa, pb
+                    else:
+                        p0_d, p1_d = pb, pa
+                    extra_doors.append(
+                        {
+                            "id": f"door_wc_{fnum}f_{stall_door_idx}",
+                            "floor": fnum,
+                            "axis": "Z",
+                            "p0": p0_d,
+                            "p1": p1_d,
+                            "center": [round(0.5 * (p0_d[0] + p1_d[0]), 3), round(zf, 3), round(0.5 * (p0_d[2] + p1_d[2]), 3)],
+                            "width": round(abs(p1_d[2] - p0_d[2]), 3),
+                            "height": 1.80,
+                            "kind": "door_stall",
+                            "isDouble": False,
+                            "isGlass": False,
+                            "roomId": rid,
+                            "roomName": f"{rname}隔间",
+                            "openable": True,
+                        }
+                    )
+
+                elif "WCStallClosed" in mesh_name:
+                    colliders.append({**local_box_to_three_aabb(obj, -0.60, -0.58, 0.60, 0.58), "floor": fnum, "name": f"{rname}隔间"})
+
+                elif "WCSink" in mesh_name:
+                    colliders.append({**local_box_to_three_aabb(obj, -0.28, -1.22, 0.28, 1.22), "floor": fnum, "name": f"{rname}洗手池"})
+                    wc_mirrors.append(
+                        {
+                            "floor": fnum,
+                            "roomName": rname,
+                            "pos": local_pt_to_three(obj, -0.20, 0.0, zf + 1.50),
+                            "rotY": seat_rot_three(obj, 0.0),
+                            "width": 2.16,
+                            "height": 0.74,
+                        }
+                    )
+
+                elif "TatamiTeaTable" in mesh_name:
+                    colliders.append({**local_box_to_three_aabb(obj, -0.75, -0.50, 0.75, 0.50), "floor": fnum, "name": f"{rname}茶桌"})
+                    # Tea table sitting spot (front South cushion facing North toward table)
+                    chair_idx += 1
+                    chairs.append(
+                        {
+                            "id": f"chair_{fnum}f_tatami_tea_{chair_idx}",
+                            "floor": fnum,
+                            "roomName": rname,
+                            "label": "在 2F 和室茶桌前坐下",
+                            "pos": local_pt_to_three(obj, 0.0, -0.84, zf),
+                            "standPos": local_pt_to_three(obj, 0.0, -1.45, zf),
+                            "rotY": seat_rot_three(obj, math.pi * 0.5),
+                            "seatAction": "Act_Sit",
+                        }
+                    )
+                    # 3 open tatami lie-down spots cleanly clear of tea table & door
+                    for idx_lie, (lx_l, ly_l, stx_l, sty_l, label_tag) in enumerate(
+                        [
+                            (-3.4, -0.2, -2.5, -1.1, "西侧榻榻米"),
+                            (3.4, -0.2, 2.5, -1.1, "东侧榻榻米"),
+                            (-3.4, 2.2, -2.5, 1.3, "西北榻榻米"),
+                        ],
+                        1,
+                    ):
+                        chair_idx += 1
+                        chairs.append(
+                            {
+                                "id": f"tatami_lie_{fnum}f_{idx_lie}_{chair_idx}",
+                                "floor": fnum,
+                                "roomName": rname,
+                                "label": f"在「和室·{label_tag}」躺下休息",
+                                "pos": local_pt_to_three(obj, lx_l, ly_l, zf),
+                                "standPos": local_pt_to_three(obj, stx_l, sty_l, zf),
+                                "rotY": seat_rot_three(obj, -math.pi * 0.5),
+                                "seatAction": "Act_Lie",
+                            }
+                        )
+
                 else:
                     mw = obj.matrix_world
                     corners = [mw @ mathutils.Vector(c) for c in obj.bound_box]
@@ -1062,15 +1211,16 @@ def extract_all_floors_furniture_chairs_and_lamps(
             lamps.append({"floor": 1, "pos": [round(lx, 2), 11.65, round(-ly, 2)], "kind": "outdoor_flood"})
 
     print(
-        f"[Export] Extracted {len(colliders)} furniture colliders, {len(chairs)} chairs, and {len(lamps)} ceiling lamps across 1F-3F."
+        f"[Export] Extracted {len(colliders)} furniture colliders, {len(chairs)} seats/beds, "
+        f"{len(extra_doors)} WC stall doors, {len(wc_mirrors)} WC mirrors, and {len(lamps)} ceiling lamps across 1F-3F."
     )
-    return colliders, chairs, lamps
+    return colliders, chairs, lamps, extra_doors, broadcast_console_pos, wc_mirrors
 
 
 def export_campus_glb(
     carve_boxes_by_floor: dict[int, list[tuple[float, float, float, float, float, float]]],
     layout: dict,
-) -> tuple[Path, list[dict], list[dict], list[dict]]:
+) -> tuple[Path, list[dict], list[dict], list[dict], list[dict], list[float] | None, list[dict]]:
     blend_path = campus_cfg.BLEND_OUTPUT_PATH
     if not blend_path.exists():
         raise FileNotFoundError(f"Campus blend file not found: {blend_path}")
@@ -1081,7 +1231,9 @@ def export_campus_glb(
         if obj.type in ("CAMERA", "LIGHT"):
             bpy.data.objects.remove(obj, do_unlink=True)
 
-    furniture_colliders, chairs, lamps = extract_all_floors_furniture_chairs_and_lamps(layout)
+    furniture_colliders, chairs, lamps, extra_doors, broadcast_console_pos, wc_mirrors = (
+        extract_all_floors_furniture_chairs_and_lamps(layout)
+    )
     converted = convert_all_materials_to_gltf_native()
     carved = carve_openable_door_leaves(carve_boxes_by_floor)
     print(f"[Export] Converted {converted} materials to glTF PBR textures; carved {carved} static 1F-3F door faces.")
@@ -1103,7 +1255,7 @@ def export_campus_glb(
     )
     size_mb = out_glb.stat().st_size / (1024 * 1024)
     print(f"[Export] Exported {out_glb} ({size_mb:.2f} MB)")
-    return out_glb, furniture_colliders, chairs, lamps
+    return out_glb, furniture_colliders, chairs, lamps, extra_doors, broadcast_console_pos, wc_mirrors
 
 
 def find_corridor_anchor_near_room(grid: np.ndarray, room_bbox: list[int], z_floor: float) -> list[float]:
@@ -1132,6 +1284,8 @@ def export_campus_meta(
     furniture_colliders: list[dict],
     chairs: list[dict],
     lamps: list[dict],
+    broadcast_console_pos: list[float] | None = None,
+    wc_mirrors: list[dict] | None = None,
 ) -> Path:
     f1 = layout["floors"][1]
     grid1: np.ndarray = f1["grid"].astype(np.uint8)
@@ -1168,6 +1322,7 @@ def export_campus_meta(
                     "name": rm["name"],
                     "category": rm["category"],
                     "open": True,
+                    "decoratable": room_registry.is_decoratable_room(rm["name"]),
                     "bbox_grid": [int(c0), int(r0), int(c1), int(r1)],
                     "bounds_three": {
                         "minX": round(x0, 3),
@@ -1337,6 +1492,8 @@ def export_campus_meta(
         "furniture_colliders": furniture_colliders,
         "chairs": chairs,
         "lamps": lamps,
+        "broadcast_console_pos": broadcast_console_pos,
+        "wc_mirrors": wc_mirrors or [],
         "landmarks": landmarks,
         "grid_b64": base64.b64encode(grid1.tobytes()).decode("ascii"),
         "room_id_grid_b64": base64.b64encode(room_id_grid1.tobytes()).decode("ascii"),
@@ -1354,8 +1511,21 @@ def export_campus_meta(
 def main() -> None:
     layout = parse_all_floorplans(save_json=False)
     walls_three, doors_meta, stairs_meta, extra = extract_all_floors_walls_doors_stairs(layout)
-    _, furniture_colliders, chairs, lamps = export_campus_glb(extra["carve_boxes_by_floor"], layout)
-    export_campus_meta(layout, walls_three, doors_meta, stairs_meta, furniture_colliders, chairs, lamps)
+    _, furniture_colliders, chairs, lamps, extra_doors, broadcast_console_pos, wc_mirrors = export_campus_glb(
+        extra["carve_boxes_by_floor"], layout
+    )
+    doors_meta.extend(extra_doors)
+    export_campus_meta(
+        layout,
+        walls_three,
+        doors_meta,
+        stairs_meta,
+        furniture_colliders,
+        chairs,
+        lamps,
+        broadcast_console_pos,
+        wc_mirrors,
+    )
     print("[Export] Multi-floor 1F-3F campus + Tohoku surroundings export complete!")
 
 

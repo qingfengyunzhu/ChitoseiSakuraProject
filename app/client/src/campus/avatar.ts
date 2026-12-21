@@ -128,15 +128,18 @@ export class CharacterAvatar {
   private stickerExpiresAt = 0;
 
   private disposed = false;
+  private readonly onModelLoaded?: (root: THREE.Object3D) => void;
 
   constructor(
     snapshot: PlayerSnapshot,
     isLocal: boolean,
     loader: GLTFLoader,
     nameplateLayer: HTMLElement,
+    onModelLoaded?: (root: THREE.Object3D) => void,
   ) {
     this.qq = snapshot.qq;
     this.isLocal = isLocal;
+    this.onModelLoaded = onModelLoaded;
     this.nickname = snapshot.nickname;
     this.charId = snapshot.charId;
     this.charName = snapshot.charName;
@@ -232,6 +235,7 @@ export class CharacterAvatar {
 
       this.root.remove(this.placeholder);
       this.root.add(cloned);
+      this.onModelLoaded?.(cloned);
 
       this.mixer = new THREE.AnimationMixer(cloned);
 

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 
 import type { PhotoWallEntry } from "../bbs/api";
 import type {
@@ -11,11 +12,13 @@ import type {
   PairEmoteType,
   PlayerSnapshot,
   TimePreset,
+  WcMirrorMeta,
   WeatherType,
 } from "../types";
 import { CharacterAvatar } from "./avatar";
 import { CampusNavigation } from "./collision";
 import { CampusInteractables, type CampusInteractSpot } from "./interactables";
+import { CampusLightmapSystem } from "./lightmapSystem";
 import {
   TohokuAtmosphereController,
   computeTohokuSunState,
@@ -40,6 +43,7 @@ export interface WorldCallbacks {
     expr: ExpressionName,
   ) => void;
   onNearbyInteractChange?: (spot: CampusInteractSpot | null) => void;
+  onNearbySeatChange?: (spot: CampusInteractSpot | null) => void;
   onNearbyPeerChange?: (peer: NearbyPeerInfo | null) => void;
   onPointerLockChange?: (locked: boolean) => void;
   onLoadProgress: (text: string) => void;
@@ -66,6 +70,7 @@ export class CampusWorld {
   private hemiLight!: THREE.HemisphereLight;
   private ambientLight!: THREE.AmbientLight;
   private atmosphere!: TohokuAtmosphereController;
+  private readonly lightmaps = new CampusLightmapSystem();
 
   private rainLines: THREE.LineSegments | null = null;
   private snowPoints: THREE.Points | null = null;
@@ -79,6 +84,9 @@ export class CampusWorld {
   private interactables: CampusInteractables | null = null;
   private avatars = new Map<string, CharacterAvatar>();
   private localQq = "";
+  private wcMirrorsMeta: WcMirrorMeta[] = [];
+  private wcMirrorReflector: Reflector | null = null;
+  private activeWcMirrorKey = "";
 
   // First-person controls state
   private keys = new Set<string>();
@@ -99,15 +107,19 @@ export class CampusWorld {
   private currentAction: ActionName = "Act_Idle";
   private manualPose: ActionName | null = null;
   private currentExpr: ExpressionName = "Neutral";
+  private isSeated = false;
   private seatedChairId: string | null = null;
   private seatedStandPos: THREE.Vector3 | null = null;
   private seatedY: number | null = null;
+  private seatedBodyRotY: number | null = null;
   private isPointerLocked = false;
 
   private lastZone = "";
   private lastBlockedToastAt = 0;
   private lastSpotId = "";
   private lastSpotLabel = "";
+  private lastSeatId = "";
+  private lastSeatLabel = "";
   private lastPeerQq = "";
   private syncAccumulator = 0;
   private clock = new THREE.Clock();
@@ -180,7 +192,7 @@ export class CampusWorld {
     this.gltfLoader.setDRACOLoader(draco);
 
     this.setupLights();
-    this.atmosphere = new TohokuAtmosphereController(this.scene);
+    this.atmosphere = new TohokuAtmosphereController(this.scene, this.renderer);
     this.setupRainSystem();
     this.setupSnowSystem();
     this.startLiveWeatherSync();
@@ -299,8 +311,11 @@ export class CampusWorld {
     const meta = (await metaRes.json()) as CampusMeta;
     this.nav = new CampusNavigation(meta);
 
-    this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园...");
-    const gltf = await this.gltfLoader.loadAsync("/assets/campus.glb?v=p10");
+    this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园与烘焙光场...");
+    const [gltf] = await Promise.all([
+      this.gltfLoader.loadAsync("/assets/campus.glb?v=p12"),
+      this.lightmaps.preloadVolumes(),
+    ]);
     if (this.disposed) return meta;
 
     gltf.scene.traverse((obj) => {
@@ -324,11 +339,36 @@ export class CampusWorld {
         }
       }
     });
+    this.lightmaps.attachToObject(gltf.scene);
     this.scene.add(gltf.scene);
 
     this.atmosphere.registerCampusLamps(meta.lamps || [], gltf.scene);
     this.interactables = new CampusInteractables(meta);
+    this.lightmaps.attachToObject(this.interactables.group);
+    this.atmosphere.registerReflectiveObject(this.interactables.group);
     this.scene.add(this.interactables.group);
+
+    // Single proximity-gated real planar mirror for WC sinks (0 ms cost outside WC!)
+    this.wcMirrorsMeta = meta.wc_mirrors || [];
+    if (this.wcMirrorsMeta.length > 0 && !this.wcMirrorReflector) {
+      const refl = new Reflector(new THREE.PlaneGeometry(2.16, 0.74), {
+        clipBias: 0.003,
+        textureWidth: 512,
+        textureHeight: 512,
+        color: 0xc2ced6,
+      });
+      refl.visible = false;
+      const origBeforeRender = refl.onBeforeRender.bind(refl);
+      refl.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+        const localAv = this.avatars.get(this.localQq);
+        const wasHidden = Boolean(localAv && !localAv.root.visible);
+        if (wasHidden && localAv) localAv.root.visible = true;
+        origBeforeRender(renderer, scene, camera, geometry, material, group);
+        if (wasHidden && localAv) localAv.root.visible = false;
+      };
+      this.wcMirrorReflector = refl;
+      this.scene.add(refl);
+    }
 
     this.localPos.set(
       meta.default_spawn[0],
@@ -374,30 +414,57 @@ export class CampusWorld {
     return this.interactables?.getPhotoWallEntries() || [];
   }
 
+  isPlayerSeated(): boolean {
+    return this.isSeated;
+  }
+
   sitAtSpot(spot: CampusInteractSpot): void {
+    const fallbackStand = this.localPos.clone();
     this.localPos.set(spot.pos.x, spot.pos.y, spot.pos.z);
     if (spot.seatRotY !== undefined) this.localRotY = spot.seatRotY;
     this.verticalVel = 0;
     this.isGrounded = true;
     const act = spot.seatAction || "Act_Sit";
     this.manualPose = act;
+    this.isSeated = true;
     this.seatedChairId = spot.chairId || null;
-    this.seatedStandPos = spot.standPos ? spot.standPos.clone() : null;
+    this.seatedStandPos = spot.standPos ? spot.standPos.clone() : fallbackStand;
     this.seatedY = spot.pos.y;
+    this.seatedBodyRotY = spot.seatRotY !== undefined ? spot.seatRotY : this.localRotY;
+    if (act === "Act_Lie") {
+      this.fpPitch = 0.28;
+    }
     this.nav?.setSeatedChairId(this.seatedChairId);
     this.setLocalAction(act);
+    // Force seat prompt to immediately switch to "[R] 起身"
+    this.lastSeatId = "";
+    this.lastSeatLabel = "";
+    this.forceEmitState();
+  }
+
+  standUp(): void {
+    if (!this.isSeated && !this.seatedChairId && !this.seatedStandPos) return;
+    if (this.seatedStandPos) {
+      this.localPos.copy(this.seatedStandPos);
+    }
+    this.isSeated = false;
+    this.seatedChairId = null;
+    this.seatedStandPos = null;
+    this.seatedY = null;
+    this.seatedBodyRotY = null;
+    this.nav?.setSeatedChairId(null);
+    if (this.manualPose === "Act_Sit" || this.manualPose === "Act_Lie") {
+      this.manualPose = null;
+    }
+    this.setLocalAction("Act_Idle");
+    this.lastSeatId = "";
+    this.lastSeatLabel = "";
+    this.emitCurrentZone();
     this.forceEmitState();
   }
 
   private standUpFromChair(): void {
-    if (!this.seatedChairId && !this.seatedStandPos) return;
-    if (this.seatedStandPos) {
-      this.localPos.copy(this.seatedStandPos);
-    }
-    this.seatedChairId = null;
-    this.seatedStandPos = null;
-    this.seatedY = null;
-    this.nav?.setSeatedChairId(null);
+    this.standUp();
   }
 
   releasePointerLock(): void {
@@ -469,6 +536,7 @@ export class CampusWorld {
       isLocal,
       this.gltfLoader,
       this.nameplateLayer,
+      (modelRoot) => this.lightmaps.attachToObject(modelRoot),
     );
     // Pure First-Person: always hide local character body except during camera photo mode
     if (isLocal && this.photoMode === "off") {
@@ -537,7 +605,7 @@ export class CampusWorld {
   setVirtualKey(code: string, down: boolean): void {
     if (down) {
       this.keys.add(code);
-      if (code === "Space" && this.isGrounded && !this.modalOpen && !this.map3DMode) {
+      if (code === "Space" && this.isGrounded && !this.isSeated && !this.modalOpen && !this.map3DMode) {
         this.triggerLocalAction("Act_Jump");
       }
     } else {
@@ -558,8 +626,8 @@ export class CampusWorld {
       clearTimeout(this.actionRevertTimer);
       this.actionRevertTimer = null;
     }
-    if (this.seatedChairId && action === "Act_Lie") {
-      this.standUpFromChair();
+    if (this.isSeated && action === "Act_Lie") {
+      this.standUp();
     }
     this.manualPose = action;
     this.setLocalAction(action);
@@ -568,8 +636,13 @@ export class CampusWorld {
     this.actionRevertTimer = window.setTimeout(() => {
       this.actionRevertTimer = null;
       if (this.manualPose === action) {
-        this.manualPose = null;
-        this.setLocalAction("Act_Idle");
+        if (this.isSeated) {
+          this.manualPose = "Act_Sit";
+          this.setLocalAction("Act_Sit");
+        } else {
+          this.manualPose = null;
+          this.setLocalAction("Act_Idle");
+        }
         this.forceEmitState();
       }
     }, durationMs);
@@ -626,8 +699,7 @@ export class CampusWorld {
       return;
     }
     if (action === "Act_Jump") {
-      if (this.isGrounded) {
-        this.standUpFromChair();
+      if (this.isGrounded && !this.isSeated) {
         this.verticalVel = 4.6;
         this.isGrounded = false;
         this.manualPose = null;
@@ -814,9 +886,10 @@ export class CampusWorld {
   }
 
   private forceEmitState(): void {
+    const bodyRot = this.isSeated && this.seatedBodyRotY !== null ? this.seatedBodyRotY : this.localRotY;
     this.callbacks.onLocalStateEmit(
       [this.localPos.x, this.localPos.y, this.localPos.z],
-      this.localRotY,
+      bodyRot,
       this.currentAction,
       this.currentExpr,
     );
@@ -846,7 +919,7 @@ export class CampusWorld {
     if (this.isTypingInInput() || this.modalOpen) return;
     const code = e.code;
     this.keys.add(code);
-    if (code === "Space" && this.isGrounded) {
+    if (code === "Space" && this.isGrounded && !this.isSeated) {
       e.preventDefault();
       this.triggerLocalAction("Act_Jump");
     }
@@ -1019,6 +1092,7 @@ export class CampusWorld {
       !this.isTypingInInput() &&
       !this.modalOpen &&
       !this.map3DMode &&
+      !this.isSeated &&
       this.photoMode !== "selfie";
 
     // Both WASD and Arrow keys move relative to character's own facing (no arrow-key turning!)
@@ -1112,7 +1186,9 @@ export class CampusWorld {
     }
 
     localAv.root.position.copy(this.localPos);
-    localAv.root.rotation.y = this.localRotY;
+    // Keep seated/lying body cleanly aligned with the chair or bed while camera looks around freely
+    localAv.root.rotation.y =
+      this.isSeated && this.seatedBodyRotY !== null ? this.seatedBodyRotY : this.localRotY;
 
     // Smooth smartphone pull-out focus ease
     this.phoneFocusLerp += (this.phoneOpenTarget - this.phoneFocusLerp) * Math.min(1, dt * 9);
@@ -1149,19 +1225,18 @@ export class CampusWorld {
       this.camera.lookAt(lookTarget);
     } else {
       // Pure First-Person View OR Rear Phone Camera (shoot forward!)
-      const baseEye =
-        this.currentAction === "Act_Lie"
-          ? 0.65
-          : this.currentAction === "Act_Sit"
-            ? 1.18
-            : 1.56;
+      const isLying = this.currentAction === "Act_Lie";
+      const baseEye = isLying ? 0.50 : this.currentAction === "Act_Sit" ? 1.18 : 1.56;
+      // When lying down, shift eye from feet origin toward pillow/head along -forward(bodyRot)
+      const lieRot = this.seatedBodyRotY ?? this.localRotY;
+      const lieHeadOffset = isLying ? 1.15 : 0;
       const eye = new THREE.Vector3(
-        this.localPos.x,
+        this.localPos.x - Math.sin(lieRot) * lieHeadOffset,
         this.localPos.y +
           baseEye +
           (this.photoMode === "rear" ? this.photoHeightOffset : 0) -
           this.phoneFocusLerp * 0.08,
-        this.localPos.z,
+        this.localPos.z - Math.cos(lieRot) * lieHeadOffset,
       );
       this.camera.position.copy(eye);
       const pitchWithPhone = this.fpPitch - this.phoneFocusLerp * 0.24;
@@ -1174,15 +1249,36 @@ export class CampusWorld {
       this.camera.lookAt(lookAt);
     }
 
-    // Detect nearest 3D interactable spot (doors, front blackboards, rear photo walls, radio, seats)
-    if (this.interactables && this.callbacks.onNearbyInteractChange) {
-      const spot = this.interactables.findNearestSpot(this.localPos);
-      const sid = spot?.id || "";
-      const slabel = spot?.label || "";
-      if (sid !== this.lastSpotId || slabel !== this.lastSpotLabel) {
-        this.lastSpotId = sid;
-        this.lastSpotLabel = slabel;
-        this.callbacks.onNearbyInteractChange(spot);
+    // Detect nearby non-seat action spot ([E]) AND seat/bed spot ([R]) independently so
+    // seated players can interact with desktop items via [E] OR stand up via [R]!
+    if (this.interactables) {
+      const { actionSpot, seatSpot } = this.interactables.findNearestSpots(this.localPos);
+      if (this.callbacks.onNearbyInteractChange) {
+        const aid = actionSpot?.id || "";
+        const alabel = actionSpot?.label || "";
+        if (aid !== this.lastSpotId || alabel !== this.lastSpotLabel) {
+          this.lastSpotId = aid;
+          this.lastSpotLabel = alabel;
+          this.callbacks.onNearbyInteractChange(actionSpot);
+        }
+      }
+      if (this.callbacks.onNearbySeatChange) {
+        const activeSeat: CampusInteractSpot | null = this.isSeated
+          ? {
+              id: "__stand_up__",
+              kind: "seat",
+              label: "起身",
+              pos: this.localPos.clone(),
+              radius: 1.5,
+            }
+          : seatSpot;
+        const sid = activeSeat?.id || "";
+        const slabel = activeSeat?.label || "";
+        if (sid !== this.lastSeatId || slabel !== this.lastSeatLabel) {
+          this.lastSeatId = sid;
+          this.lastSeatLabel = slabel;
+          this.callbacks.onNearbySeatChange(activeSeat);
+        }
       }
     }
 
@@ -1210,13 +1306,52 @@ export class CampusWorld {
     this.syncAccumulator += dt;
     if (this.syncAccumulator >= 1 / 15) {
       this.syncAccumulator = 0;
+      const bodyRot = this.isSeated && this.seatedBodyRotY !== null ? this.seatedBodyRotY : this.localRotY;
       this.callbacks.onLocalStateEmit(
         [this.localPos.x, this.localPos.y, this.localPos.z],
-        this.localRotY,
+        bodyRot,
         this.currentAction,
         this.currentExpr,
       );
     }
+  }
+
+  private updateWcMirror(): void {
+    const refl = this.wcMirrorReflector;
+    if (!refl || this.wcMirrorsMeta.length === 0) return;
+
+    // Only activate the single reusable planar Reflector when the player is inside a WC near a sink
+    if (this.map3DMode || !this.lastZone.includes("WC")) {
+      refl.visible = false;
+      return;
+    }
+
+    let best: WcMirrorMeta | null = null;
+    let bestDistSq = 6.5 * 6.5;
+    for (let i = 0; i < this.wcMirrorsMeta.length; i++) {
+      const m = this.wcMirrorsMeta[i];
+      if (m.floor !== this.currentFloor) continue;
+      const dx = m.pos[0] - this.localPos.x;
+      const dz = m.pos[2] - this.localPos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        best = m;
+      }
+    }
+
+    if (!best) {
+      refl.visible = false;
+      return;
+    }
+
+    const key = `${best.floor}_${best.pos[0]}_${best.pos[2]}`;
+    if (key !== this.activeWcMirrorKey) {
+      this.activeWcMirrorKey = key;
+      refl.position.set(best.pos[0], best.pos[1], best.pos[2]);
+      refl.rotation.set(0, best.rotY, 0);
+    }
+    refl.visible = true;
   }
 
   private updatePrecipitation(dt: number): void {
@@ -1263,8 +1398,10 @@ export class CampusWorld {
 
     this.updateLocalMovement(dt);
 
-    // Real-time Tohoku (UTC+9) atmospheric skybox, sun/moon trajectory & smart day/night interior lamps
+    // Real-time Tohoku (UTC+9) atmospheric skybox, sun/moon trajectory & baked night light volumes
     const sunState = computeTohokuSunState(new Date());
+    const lightmapsReady = this.lightmaps.isReady();
+    this.lightmaps.setNightFactor(sunState.nightFactor);
     this.baseExposure = this.atmosphere.update({
       elapsedSec: this.elapsedSec,
       sunState,
@@ -1278,10 +1415,12 @@ export class CampusWorld {
       hemiLight: this.hemiLight,
       ambientLight: this.ambientLight,
       scene: this.scene,
+      lightmapsReady,
     });
     this.renderer.toneMappingExposure = this.baseExposure * this.photoExposureScale;
 
     this.updatePrecipitation(dt);
+    this.updateWcMirror();
     this.interactables?.update(dt, this.elapsedSec);
 
     const w = window.innerWidth;
@@ -1297,6 +1436,12 @@ export class CampusWorld {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     if (this.weatherRefreshTimer !== null) clearInterval(this.weatherRefreshTimer);
+    this.lightmaps.dispose();
+    if (this.wcMirrorReflector) {
+      this.wcMirrorReflector.geometry.dispose();
+      this.wcMirrorReflector.dispose();
+      this.wcMirrorReflector = null;
+    }
     this.atmosphere.dispose();
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);

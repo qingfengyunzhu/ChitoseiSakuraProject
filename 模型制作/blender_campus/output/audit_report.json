@@ -1,8 +1,8 @@
 {
-  "mesh_objects": 2684,
-  "unique_mesh_datablocks": 38,
-  "total_polygons_instanced": 827255,
-  "furniture_instances": 2542,
+  "mesh_objects": 1127,
+  "unique_mesh_datablocks": 44,
+  "total_polygons_instanced": 682681,
+  "furniture_instances": 985,
   "main_building_floors": [
     {
       "floor": 1,
@@ -26,7 +26,7 @@
   "atrium_cells_2f": 36,
   "atrium_cells_3f": 36,
   "skybridge_cells_3f": 20,
-  "materials_created": 45,
+  "materials_created": 46,
   "status": "PASS",
   "standalone_buildings": [
     "第一体育馆",
@@ -36,5 +36,5 @@
     "校史馆",
     "天文台"
   ],
-  "elapsed_seconds": 7.76
+  "elapsed_seconds": 7.35
 }

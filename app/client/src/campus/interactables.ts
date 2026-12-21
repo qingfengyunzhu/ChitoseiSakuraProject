@@ -34,7 +34,7 @@ interface AnimatedDoorRig {
  * - Writable green chalkboards mounted on the FRONT wall behind the teacher's podium (+X wall facing -X)
  * - 3D Campus Photo Walls mounted on the REAR wall (-X wall facing +X) displaying BBS featured photos
  * - 2F-linked Broadcast Radio consoles
- * - Sittable chairs & Infirmary rest bed spots
+ * - Sittable chairs & 2F Tatami seat spot
  */
 export class CampusInteractables {
   readonly group = new THREE.Group();
@@ -53,6 +53,34 @@ export class CampusInteractables {
   private photoWallEntries: PhotoWallEntry[] = [];
   private beaconMeshes: THREE.Mesh[] = [];
 
+  // Shared PBR door materials (eliminates 200+ duplicate shaders & shares baked light volume + glass envMap)
+  private readonly doorWoodSolidMat = new THREE.MeshStandardMaterial({
+    name: "Mat_door_wood_solid",
+    color: 0x5c361d,
+    roughness: 0.45,
+  });
+  private readonly doorWoodGlassMat = new THREE.MeshStandardMaterial({
+    name: "Mat_door_wood_glass",
+    color: 0x3b2618,
+    roughness: 0.45,
+  });
+  private readonly doorGlassMat = new THREE.MeshStandardMaterial({
+    name: "Mat_door_glass",
+    color: 0xc6dce8,
+    roughness: 0.05,
+    metalness: 0.02,
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  private readonly doorBrassMat = new THREE.MeshStandardMaterial({
+    name: "Mat_door_brass",
+    color: 0xc29b48,
+    roughness: 0.35,
+    metalness: 0.8,
+  });
+
   constructor(meta: CampusMeta) {
     const roomMap = new Map<string, RoomMeta>();
     for (const rm of meta.rooms) roomMap.set(rm.name, rm);
@@ -65,82 +93,59 @@ export class CampusInteractables {
       this.createAnimatedDoor(door);
     }
 
-    // 2. Interactive 3D Blackboards on FRONT wall across 1F & 2F signature rooms
-    for (const rName of ["一年A班", "一年B班", "影研社", "轻音部", "二年A班", "三年A班"]) {
+    // 2. Interactive 3D Blackboards ONLY on fixed rooms with built-in chalkboards
+    // (Open decoratable classrooms will place their own blackboards dynamically in Phase 2!)
+    for (const rName of ["理科教室_1F", "理科教室_2F", "理科教室_3F西", "理科教室_3F南", "家政教室"]) {
       const rm = roomMap.get(rName);
       if (!rm) continue;
       this.createFrontBlackboardProp(rm, floorY(rm.floor || 1));
     }
 
-    // 3. 3D Campus Photo Walls on REAR wall
-    for (const rName of ["影研社", "一年A班"]) {
-      const rm = roomMap.get(rName);
-      if (!rm) continue;
-      this.createRearPhotoWallProp(rm, floorY(rm.floor || 1));
-    }
+    // 3. 3D Campus Photo Wall mounted on the prominent 1F Entrance Lobby corridor wall
+    // (Removed old hardcoded photo walls from 一年A班 & 影研社)
+    this.createLobbyPhotoWallProp(new THREE.Vector3(144.0, floorY(1), -31.34), 0, "1F 教学楼大厅");
 
-    // 4. Campus Broadcast Radio Console (2F 放送室 ONLY)
+    // 4. Campus Broadcast Radio Terminal (attached directly to the 3D PC desk in 2F 放送室)
     const broadcastRm = roomMap.get("放送室");
     if (broadcastRm) {
-      this.createRadioProp(
-        "radio_2f_broadcast",
-        "2F 放送室 · 校园广播站",
-        new THREE.Vector3(
-          broadcastRm.center[0],
-          floorY(broadcastRm.floor || 2),
-          broadcastRm.center[2],
-        ),
-        0,
-      );
+      const consolePos = meta.broadcast_console_pos
+        ? new THREE.Vector3(
+            meta.broadcast_console_pos[0],
+            meta.broadcast_console_pos[1],
+            meta.broadcast_console_pos[2],
+          )
+        : new THREE.Vector3(
+            broadcastRm.center[0],
+            floorY(broadcastRm.floor || 2),
+            broadcastRm.center[2],
+          );
+      this.addSpotBeacon(consolePos, 0x8ea9c4);
+      this.spots.push({
+        id: "radio_2f_broadcast",
+        kind: "radio",
+        label: "使用「2F 放送室 · 校园广播终端」",
+        pos: consolePos,
+        radius: 2.2,
+      });
     }
 
-    // 5. Exact Chair Interactive Spots across 1F / 2F / 3F (sitting is strictly chair-only!)
+    // 5. Exact Seat & Bed Interactive Spots across 1F / 2F / 3F (chairs, sofas, toilets, curtained beds, tatami)
     for (const ch of meta.chairs || []) {
       const pos = new THREE.Vector3(ch.pos[0], ch.pos[1], ch.pos[2]);
       const standPos = new THREE.Vector3(ch.standPos[0], ch.standPos[1], ch.standPos[2]);
+      const isBedOrTatami = ch.seatAction === "Act_Lie";
+      const isToilet = ch.id.startsWith("toilet_");
       this.spots.push({
         id: ch.id,
         kind: "seat",
         label: ch.label,
         pos,
         standPos,
-        radius: ch.roomName === "操场看台" ? 1.95 : 1.25,
+        radius: ch.roomName === "操场看台" ? 1.95 : isToilet ? 0.95 : isBedOrTatami ? 1.65 : 1.25,
         roomId: ch.roomName,
         chairId: ch.id,
-        seatAction: "Act_Sit",
+        seatAction: ch.seatAction || "Act_Sit",
         seatRotY: ch.rotY,
-      });
-    }
-
-    // Infirmary rest bed spot (1F) & Tatami rest spot (2F 和室)
-    const infirmary = roomMap.get("保健室");
-    if (infirmary) {
-      const pos = new THREE.Vector3(infirmary.center[0], floorY(1), infirmary.center[2]);
-      this.addSpotBeacon(pos, 0x6ba8c9);
-      this.spots.push({
-        id: "bed_保健室",
-        kind: "seat",
-        label: "在保健室躺平休息",
-        pos,
-        radius: 1.8,
-        roomId: "保健室",
-        seatAction: "Act_Lie",
-        seatRotY: Math.PI / 2,
-      });
-    }
-    const tatami = roomMap.get("和室");
-    if (tatami) {
-      const pos = new THREE.Vector3(tatami.center[0], floorY(2), tatami.center[2]);
-      this.addSpotBeacon(pos, 0x8bb082);
-      this.spots.push({
-        id: "seat_和室",
-        kind: "seat",
-        label: "在 2F 和室榻榻米坐下",
-        pos,
-        radius: 1.9,
-        roomId: "和室",
-        seatAction: "Act_Sit",
-        seatRotY: 0,
       });
     }
   }
@@ -150,25 +155,26 @@ export class CampusInteractables {
     height: number,
     isGlass: boolean,
     handleOnFarSide: boolean,
+    isStall = false,
   ): THREE.Group {
     const leaf = new THREE.Group();
-    const woodMat = new THREE.MeshStandardMaterial({
-      color: isGlass ? 0x3b2618 : 0x5c361d,
-      roughness: 0.45,
-    });
-    const glassMat = new THREE.MeshStandardMaterial({
-      color: 0xaad4e6,
-      roughness: 0.08,
-      metalness: 0.05,
-      transparent: true,
-      opacity: 0.36,
-      side: THREE.DoubleSide,
-    });
-    const brassMat = new THREE.MeshStandardMaterial({
-      color: 0xc29b48,
-      roughness: 0.35,
-      metalness: 0.8,
-    });
+    const woodMat = isGlass ? this.doorWoodGlassMat : this.doorWoodSolidMat;
+    const glassMat = this.doorGlassMat;
+    const brassMat = this.doorBrassMat;
+
+    if (isStall) {
+      // Solid wooden WC stall privacy door (raised 0.12m off floor, no glass window)
+      const panelH = Math.max(1.2, height - 0.12);
+      const panel = new THREE.Mesh(new THREE.BoxGeometry(width, panelH, 0.036), this.doorWoodGlassMat);
+      panel.position.set(width * 0.5, 0.12 + panelH * 0.5, 0);
+      panel.castShadow = true;
+      panel.receiveShadow = true;
+      const hx = handleOnFarSide ? width - 0.08 : 0.08;
+      const latch = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.08), brassMat);
+      latch.position.set(hx, 0.96, 0);
+      leaf.add(panel, latch);
+      return leaf;
+    }
 
     const thick = 0.052;
     const lowerH = isGlass ? height * 0.24 : height * 0.47;
@@ -234,10 +240,11 @@ export class CampusInteractables {
       this.group.add(pivotR);
       pivots.push({ pivot: pivotR, openSign: -1 });
     } else {
+      const isStall = door.kind === "door_stall";
       const pivot = new THREE.Group();
       pivot.position.set(door.p0[0], door.p0[1], door.p0[2]);
       pivot.rotation.y = baseRotY;
-      pivot.add(this.buildDoorLeafMesh(door.width - 0.01, door.height, door.isGlass, true));
+      pivot.add(this.buildDoorLeafMesh(door.width - 0.01, door.height, door.isGlass, true, isStall));
       this.group.add(pivot);
       pivots.push({ pivot, openSign: 1 });
     }
@@ -247,7 +254,7 @@ export class CampusInteractables {
       kind: "door",
       label: `打开「${door.roomName}」门`,
       pos: new THREE.Vector3(door.center[0], door.center[1], door.center[2]),
-      radius: 2.25,
+      radius: door.kind === "door_stall" ? 1.25 : 2.25,
       doorId: door.id,
       roomId: door.roomName,
     };
@@ -290,13 +297,12 @@ export class CampusInteractables {
   }
 
   /**
-   * Mount interactive chalkboard on the FRONT wall (East wall = maxX) right behind the teacher podium,
-   * facing West (-X) toward the student desks!
+   * Mount interactive chalkboard flush on the FRONT wall (East wall = maxX) right behind the walkthrough rostrum.
    */
   private createFrontBlackboardProp(rm: RoomMeta, floorY: number): void {
     const b = rm.bounds_three;
-    // Matches build_furniture.py: teacher_podium sits at (x1 - 0.55), static board surface at x1 - 0.45 facing -X
-    const x = b.maxX - 0.465;
+    // Matches updated Asset_TaishoTeacherPodium: board flush on East wall (x1 - 0.20), 0.98m walkway behind lectern
+    const x = b.maxX - 0.205;
     const z = (b.minZ + b.maxZ) * 0.5;
 
     const canvas = document.createElement("canvas");
@@ -307,7 +313,7 @@ export class CampusInteractables {
     this.blackboardCanvases.set(rm.name, { canvas, texture });
 
     const frame = new THREE.Group();
-    frame.position.set(x, floorY + 1.625, z);
+    frame.position.set(x, floorY + 1.63, z);
     frame.rotation.y = -Math.PI / 2; // Front faces -X (toward class desks)
 
     const boardMat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85 });
@@ -315,14 +321,14 @@ export class CampusInteractables {
     frame.add(surface);
     this.group.add(frame);
 
-    const interactPos = new THREE.Vector3(b.maxX - 1.65, floorY, z);
+    const interactPos = new THREE.Vector3(b.maxX - 0.72, floorY, z);
     this.addSpotBeacon(interactPos, 0x7aa3c4);
     this.spots.push({
       id: `bb_${rm.name}`,
       kind: "blackboard",
       label: `书写 / 涂鸦「${rm.name} 黑板」`,
       pos: interactPos,
-      radius: 2.8,
+      radius: 2.5,
       roomId: rm.name,
     });
 
@@ -337,13 +343,9 @@ export class CampusInteractables {
   }
 
   /**
-   * Mount Campus Photo Wall on the REAR wall (West wall = minX), facing East (+X) into the classroom.
+   * Mount Campus Photo Wall on a public teaching building lobby / corridor wall.
    */
-  private createRearPhotoWallProp(rm: RoomMeta, floorY: number): void {
-    const b = rm.bounds_three;
-    const x = b.minX + 0.16;
-    const z = (b.minZ + b.maxZ) * 0.5;
-
+  private createLobbyPhotoWallProp(basePos: THREE.Vector3, rotY: number, labelPrefix: string): void {
     const canvas = document.createElement("canvas");
     canvas.width = 1024;
     canvas.height = 512;
@@ -352,65 +354,31 @@ export class CampusInteractables {
     this.photoWallCanvases.push({ canvas, texture });
 
     const wallGroup = new THREE.Group();
-    wallGroup.position.set(x, floorY + 1.72, z);
-    wallGroup.rotation.y = Math.PI / 2; // Faces +X into room
+    wallGroup.position.set(basePos.x, basePos.y + 1.72, basePos.z);
+    wallGroup.rotation.y = rotY;
 
     const frameMat = new THREE.MeshStandardMaterial({ color: 0x3b2a20, roughness: 0.55 });
-    const backing = new THREE.Mesh(new THREE.BoxGeometry(3.45, 1.78, 0.08), frameMat);
+    const backing = new THREE.Mesh(new THREE.BoxGeometry(3.6, 1.82, 0.08), frameMat);
     const surfMat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.6 });
-    const surf = new THREE.Mesh(new THREE.PlaneGeometry(3.28, 1.62), surfMat);
+    const surf = new THREE.Mesh(new THREE.PlaneGeometry(3.42, 1.66), surfMat);
     surf.position.z = 0.045;
 
     wallGroup.add(backing, surf);
     this.group.add(wallGroup);
 
-    const interactPos = new THREE.Vector3(x + 1.15, floorY, z);
+    const forward = new THREE.Vector3(Math.sin(rotY), 0, Math.cos(rotY));
+    const interactPos = basePos.clone().addScaledVector(forward, 1.15);
     this.addSpotBeacon(interactPos, 0xd4a96a);
     this.spots.push({
-      id: `photowall_${rm.name}`,
+      id: `photowall_${labelPrefix}`,
       kind: "photo_wall",
-      label: `浏览「${rm.name} · 校园精选照片墙」`,
+      label: `浏览「${labelPrefix} · 校园精选照片墙」`,
       pos: interactPos,
-      radius: 2.8,
-      roomId: rm.name,
+      radius: 2.9,
+      roomId: labelPrefix,
     });
 
     this.redrawPhotoWalls();
-  }
-
-  private createRadioProp(
-    id: string,
-    label: string,
-    pos: THREE.Vector3,
-    rotY: number,
-  ): void {
-    const g = new THREE.Group();
-    g.position.copy(pos);
-    g.rotation.y = rotY;
-
-    const standMat = new THREE.MeshStandardMaterial({ color: 0x3d2a1d, roughness: 0.55 });
-    const body = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.02, 0.42), standMat);
-    body.position.y = 0.51;
-
-    const screenMat = new THREE.MeshBasicMaterial({ color: 0x8ea9c4 });
-    const screen = new THREE.Mesh(new THREE.PlaneGeometry(0.44, 0.22), screenMat);
-    screen.position.set(0, 0.84, 0.215);
-
-    const speakerMat = new THREE.MeshStandardMaterial({ color: 0x22201d, roughness: 0.8 });
-    const spk = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.36, 0.04), speakerMat);
-    spk.position.set(0, 0.42, 0.21);
-
-    g.add(body, screen, spk);
-    this.group.add(g);
-
-    this.addSpotBeacon(pos, 0x8ea9c4);
-    this.spots.push({
-      id,
-      kind: "radio",
-      label,
-      pos: pos.clone(),
-      radius: 2.5,
-    });
   }
 
   updateBlackboard(data: BlackboardData): void {
@@ -559,27 +527,47 @@ export class CampusInteractables {
   }
 
   findNearestSpot(pos: THREE.Vector3): CampusInteractSpot | null {
-    let best: CampusInteractSpot | null = null;
-    let bestScore = Infinity;
+    const { actionSpot, seatSpot } = this.findNearestSpots(pos);
+    return actionSpot || seatSpot;
+  }
+
+  /**
+   * Splits nearby interactables into:
+   * - actionSpot ([E] key): doors, broadcast console, blackboards, photo walls
+   * - seatSpot   ([R] key): chairs, sofas, beds, tatami
+   * so seated players can still press [E] to interact with desktop items (e.g. 2F broadcast PC)
+   * OR press [R] to stand up!
+   */
+  findNearestSpots(pos: THREE.Vector3): {
+    actionSpot: CampusInteractSpot | null;
+    seatSpot: CampusInteractSpot | null;
+  } {
+    let bestAction: CampusInteractSpot | null = null;
+    let bestActionScore = Infinity;
+    let bestSeat: CampusInteractSpot | null = null;
+    let bestSeatScore = Infinity;
+
     for (const s of this.spots) {
       // Strictly check vertical floor separation so 1F/2F/3F spots never bleed across floors!
       if (Math.abs(pos.y - s.pos.y) > 1.75) continue;
       const d = Math.hypot(pos.x - s.pos.x, pos.z - s.pos.z);
-      if (d <= s.radius) {
-        const weight =
-          s.kind === "door"
-            ? 0.72
-            : s.kind === "blackboard" || s.kind === "photo_wall" || s.kind === "radio"
-              ? 0.85
-              : 1.0;
+      if (d > s.radius) continue;
+
+      if (s.kind === "seat") {
+        if (d < bestSeatScore) {
+          bestSeat = s;
+          bestSeatScore = d;
+        }
+      } else {
+        const weight = s.kind === "door" ? 0.78 : 0.85;
         const score = d * weight;
-        if (score < bestScore) {
-          best = s;
-          bestScore = score;
+        if (score < bestActionScore) {
+          bestAction = s;
+          bestActionScore = score;
         }
       }
     }
-    return best;
+    return { actionSpot: bestAction, seatSpot: bestSeat };
   }
 
   update(dt: number, elapsedSec: number): void {

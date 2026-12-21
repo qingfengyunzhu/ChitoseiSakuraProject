@@ -271,10 +271,20 @@ export class TohokuAtmosphereController {
   readonly interiorLightsGroup = new THREE.Group();
 
   private readonly skyMat: THREE.ShaderMaterial;
+  private readonly envScene: THREE.Scene;
+  private readonly envSkyMat: THREE.ShaderMaterial;
+  private readonly envSkyMesh: THREE.Mesh;
+  private pmremGenerator: THREE.PMREMGenerator | null = null;
+  private skyEnvRT: THREE.WebGLRenderTarget | null = null;
+  private lastEnvUpdateSec = -999;
+  private lastEnvAltDeg = 999;
+  private lastEnvOvercast = -1;
+
   private readonly lampPool: THREE.PointLight[] = [];
   private readonly indoorFillLight: THREE.PointLight;
   private lampSpots: LampSpotMeta[] = [];
   private lampMaterials: THREE.MeshStandardMaterial[] = [];
+  private reflectiveMaterials: THREE.MeshStandardMaterial[] = [];
 
   private readonly cZenithDay = new THREE.Color(0x3a76b8);
   private readonly cMidDay = new THREE.Color(0x7fb4e2);
@@ -296,7 +306,7 @@ export class TohokuAtmosphereController {
   private readonly tmpHor = new THREE.Color();
   private readonly tmpSun = new THREE.Color();
 
-  constructor(scene: THREE.Scene) {
+  constructor(scene: THREE.Scene, renderer?: THREE.WebGLRenderer) {
     this.skyMat = new THREE.ShaderMaterial({
       vertexShader: SKY_VERT,
       fragmentShader: SKY_FRAG,
@@ -323,6 +333,17 @@ export class TohokuAtmosphereController {
     this.skyMesh.renderOrder = -10;
     scene.add(this.skyMesh);
 
+    // Lightweight offscreen sky dome for low-frequency PMREM glass & ocean reflections
+    this.envScene = new THREE.Scene();
+    this.envSkyMat = this.skyMat.clone();
+    this.envSkyMat.uniforms = this.skyMat.uniforms;
+    this.envSkyMesh = new THREE.Mesh(new THREE.SphereGeometry(20, 24, 14), this.envSkyMat);
+    this.envScene.add(this.envSkyMesh);
+    if (renderer) {
+      this.pmremGenerator = new THREE.PMREMGenerator(renderer);
+      this.pmremGenerator.compileCubemapShader();
+    }
+
     // 14 proximity-pooled warm interior PointLights (calibrated decay for dense 600-lamp campus)
     const poolSize = 14;
     for (let i = 0; i < poolSize; i++) {
@@ -343,8 +364,17 @@ export class TohokuAtmosphereController {
   registerCampusLamps(lamps: LampSpotMeta[], campusRoot: THREE.Object3D): void {
     this.lampSpots = lamps;
     this.lampMaterials = [];
-    const seen = new Set<THREE.Material>();
-    campusRoot.traverse((obj) => {
+    this.reflectiveMaterials = [];
+    this.registerReflectiveObject(campusRoot, true);
+  }
+
+  /**
+   * Registers architectural glass & water materials to receive the live PMREM sky envMap
+   * (zero fake yellow glass emissive — pure physical Fresnel sky reflection).
+   */
+  registerReflectiveObject(root: THREE.Object3D, collectLamps = false): void {
+    const seen = new Set<THREE.Material>([...this.lampMaterials, ...this.reflectiveMaterials]);
+    root.traverse((obj) => {
       if (!(obj as THREE.Mesh).isMesh) return;
       const mats = Array.isArray((obj as THREE.Mesh).material)
         ? ((obj as THREE.Mesh).material as THREE.Material[])
@@ -352,14 +382,57 @@ export class TohokuAtmosphereController {
       for (const m of mats) {
         if (!m || seen.has(m)) continue;
         seen.add(m);
-        if (m.name.includes("lamp_milk_glass")) {
+        const lower = (m.name || "").toLowerCase();
+        if (collectLamps && lower.includes("lamp_milk_glass")) {
           const std = m as THREE.MeshStandardMaterial;
           std.emissive = new THREE.Color(0xffe2a6);
           std.emissiveIntensity = 0;
           this.lampMaterials.push(std);
+        } else if (
+          (lower.includes("glass_window") ||
+            lower.includes("door_glass") ||
+            lower.includes("mirror_silver") ||
+            lower.includes("ocean")) &&
+          (m as THREE.MeshStandardMaterial).isMeshStandardMaterial
+        ) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (this.skyEnvRT) {
+            std.envMap = this.skyEnvRT.texture;
+            std.needsUpdate = true;
+          }
+          this.reflectiveMaterials.push(std);
         }
       }
     });
+  }
+
+  private refreshSkyEnvMapIfNeeded(
+    elapsedSec: number,
+    altitudeDeg: number,
+    weatherOvercast: number,
+  ): void {
+    if (!this.pmremGenerator) return;
+    const needUpdate =
+      !this.skyEnvRT ||
+      Math.abs(altitudeDeg - this.lastEnvAltDeg) > 0.6 ||
+      Math.abs(weatherOvercast - this.lastEnvOvercast) > 0.08 ||
+      elapsedSec - this.lastEnvUpdateSec > 30;
+    if (!needUpdate) return;
+
+    this.lastEnvUpdateSec = elapsedSec;
+    this.lastEnvAltDeg = altitudeDeg;
+    this.lastEnvOvercast = weatherOvercast;
+
+    const prevRT = this.skyEnvRT;
+    this.skyEnvRT = this.pmremGenerator.fromScene(this.envScene, 0.02);
+    const tex = this.skyEnvRT.texture;
+    for (let i = 0; i < this.reflectiveMaterials.length; i++) {
+      const mat = this.reflectiveMaterials[i];
+      const firstAttach = mat.envMap === null;
+      mat.envMap = tex;
+      if (firstAttach) mat.needsUpdate = true;
+    }
+    if (prevRT) prevRT.dispose();
   }
 
   update(params: {
@@ -375,6 +448,7 @@ export class TohokuAtmosphereController {
     hemiLight: THREE.HemisphereLight;
     ambientLight: THREE.AmbientLight;
     scene: THREE.Scene;
+    lightmapsReady?: boolean;
   }): number {
     const {
       elapsedSec,
@@ -389,6 +463,7 @@ export class TohokuAtmosphereController {
       hemiLight,
       ambientLight,
       scene,
+      lightmapsReady = false,
     } = params;
 
     // Keep sky dome centered around camera so player never approaches dome wall
@@ -427,6 +502,9 @@ export class TohokuAtmosphereController {
     u.uStarAlpha.value = nightFactor;
     u.uSunsetFactor.value = sunsetFactor;
 
+    // Update low-frequency PMREM sky cubemap for realistic Fresnel glass & ocean reflections
+    this.refreshSkyEnvMapIfNeeded(elapsedSec, sunState.altitudeDeg, weatherOvercast);
+
     // Matching exponential distance haze (subtle so Tohoku bay & hills stay crisp)
     const fogDensity =
       weather === "rain" || weather === "snow"
@@ -463,20 +541,22 @@ export class TohokuAtmosphereController {
       sunLight.intensity = (0.35 + 1.85 * dayFactor) * cloudSunDamp;
     }
 
-    // Hemisphere & Ambient bounce
+    // Hemisphere & Ambient bounce (slightly deeper night base when baked light volumes illuminate rooms)
     hemiLight.color.copy(this.tmpMid).lerp(new THREE.Color(0xffffff), 0.3 * dayFactor);
     hemiLight.groundColor.setHex(0x8e7c6a).lerp(new THREE.Color(0x232533), nightFactor);
-    hemiLight.intensity = 0.42 + 0.68 * dayFactor * (1 - weatherOvercast * 0.18);
-    ambientLight.intensity = 0.24 + 0.16 * dayFactor;
+    const nightHemiBase = lightmapsReady ? 0.24 : 0.42;
+    const nightAmbBase = lightmapsReady ? 0.13 : 0.24;
+    hemiLight.intensity = nightHemiBase + (1.10 - nightHemiBase) * dayFactor * (1 - weatherOvercast * 0.18);
+    ambientLight.intensity = nightAmbBase + (0.40 - nightAmbBase) * dayFactor;
 
-    // ==================== Interior Lighting (OFF in Daytime, Warm & Glare-Free at Night) ====================
+    // ==================== Interior Lighting (OFF in Daytime; Baked Volume at Night -> 0 PointLights!) ====================
     const lampOn = nightFactor > 0.04;
-    const lampGlow = lampOn ? 1.65 * nightFactor : 0;
+    const lampGlow = lampOn ? 1.75 * nightFactor : 0;
     for (const mat of this.lampMaterials) {
       mat.emissiveIntensity = lampGlow;
     }
 
-    if (!lampOn || this.lampSpots.length === 0) {
+    if (lightmapsReady || !lampOn || this.lampSpots.length === 0) {
       for (const pl of this.lampPool) {
         pl.visible = false;
         pl.intensity = 0;
@@ -538,5 +618,15 @@ export class TohokuAtmosphereController {
   dispose(): void {
     this.skyMesh.geometry.dispose();
     this.skyMat.dispose();
+    this.envSkyMesh.geometry.dispose();
+    this.envSkyMat.dispose();
+    if (this.skyEnvRT) {
+      this.skyEnvRT.dispose();
+      this.skyEnvRT = null;
+    }
+    if (this.pmremGenerator) {
+      this.pmremGenerator.dispose();
+      this.pmremGenerator = null;
+    }
   }
 }
