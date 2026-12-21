@@ -1,7 +1,13 @@
 import * as THREE from "three";
-import { IrradianceNode, MeshStandardNodeMaterial } from "three/webgpu";
+import {
+  IrradianceNode,
+  MeshStandardNodeMaterial,
+  type Node,
+  type TextureNode,
+} from "three/webgpu";
 import {
   Fn,
+  If,
   clamp,
   float,
   frontFacing,
@@ -45,7 +51,7 @@ interface LightVolumeManifest {
 }
 
 // Type-safe helper for Three.js NodeMaterial subclassing
-type VolumeIrradianceNode = ReturnType<ReturnType<typeof Fn>>;
+type VolumeIrradianceNode = Node;
 
 /**
  * Custom MeshStandardNodeMaterial subclass that injects the whole-map 6-slice
@@ -110,7 +116,7 @@ class CampusLightVolumeMaterial extends MeshStandardNodeMaterial {
   }
 
   override setupLightMap(): IrradianceNode {
-    return new IrradianceNode(this.volumeIrrNode as never);
+    return new IrradianceNode(this.volumeIrrNode);
   }
 }
 
@@ -119,7 +125,8 @@ class CampusLightVolumeMaterial extends MeshStandardNodeMaterial {
  *
  * Samples 3 seamless 2048x2048 whole-campus light-volume textures (6 vertical slices
  * at 15cm x 18cm resolution covering the entire 315.0m x 187.5m campus, 1F/2F/3F low+high)
- * directly in world space using 100% WGSL-uniform-control-flow TSL nodes:
+ * directly in world space using WGSL-spec compliant TSL nodes (uniform-branching daytime
+ * skip + explicit-LOD0 floor-band gating at night):
  *  - Compiles natively to WGSL on WebGPU AND GLSL 300 es on WebGL2 fallback
  *  - ZERO UV island fragmentation, ZERO seams, ZERO mipmap bleeding
  *  - Uses flipY=false + explicit V-inversion so WebGPU and WebGL2 sample identically
@@ -177,87 +184,108 @@ export class CampusLightmapSystem {
     const uBnd = this.uBounds;
 
     const sampleFloorAtlas = (
-      texNode: typeof vol1f,
-      uCoord: ReturnType<typeof clamp>,
-      vFloor: ReturnType<typeof clamp>,
-      upperWeight: ReturnType<typeof clamp>,
-      halfV: ReturnType<typeof float>,
+      texNode: TextureNode,
+      uCoord: Node<"float">,
+      vFloor: Node<"float">,
+      upperWeight: Node<"float">,
+      halfV: Node<"float">,
     ) => {
       // With tex.flipY = false on BOTH WebGPU & WebGL2:
       //   image top half [0.0 .. 0.5] = high slice (Y_max at row 0 -> v=0, Y_min -> v=0.5)
       //   image bottom half [0.5 .. 1.0] = low slice (Y_max -> v=0.5, Y_min at row H-1 -> v=1.0)
       // Explicitly inverting GL V gives identical sampling on WGSL & GLSL with zero GPU flip pass.
+      // Explicit .level(float(0)) (all 3 volume textures have generateMipmaps=false) compiles to
+      // textureSampleLevel / textureLod, which is 100% WGSL-legal inside non-uniform branches.
       const vLowGL = clamp(vFloor.mul(0.5), halfV, float(0.5).sub(halfV));
       const vHighGL = clamp(vFloor.mul(0.5).add(0.5), float(0.5).add(halfV), float(1.0).sub(halfV));
       const vLow = float(1.0).sub(vLowGL);
       const vHigh = float(1.0).sub(vHighGL);
 
-      const cLow = texNode.sample(vec2(uCoord, vLow)).rgb;
-      const cHigh = texNode.sample(vec2(uCoord, vHigh)).rgb;
+      const cLow = texNode.sample(vec2(uCoord, vLow)).level(float(0)).rgb;
+      const cHigh = texNode.sample(vec2(uCoord, vHigh)).level(float(0)).rgb;
       return mix(cLow, cHigh, upperWeight);
     };
 
     const evalIrradiance = Fn(() => {
-      // Geometric world normal flipped cleanly for double-sided interior faces
-      const faceSign = select(frontFacing, float(1.0), float(-1.0));
-      const cWN = normalWorld.normalize().mul(faceSign);
+      const outIrr = vec3(0.0, 0.0, 0.0).toVar();
 
-      // Horizontal normal offset pushes interior walls cleanly into their room
-      // and exterior faces cleanly outdoors (prevents indoor light leaking outside).
-      const cHorizX = cWN.x.mul(0.28);
-      const cHorizZ = cWN.z.mul(0.28);
+      // Uniform-branching daytime skip: uInt is a uniform (100% WGSL uniform control flow),
+      // cutting daytime lightmap ALU and texture fetches from 6x 2K/px down to 0/px.
+      If(uInt.greaterThan(0.0005), () => {
+        // Geometric world normal flipped cleanly for double-sided interior faces
+        const faceSign = select(frontFacing, float(1.0), float(-1.0));
+        const cWN = normalWorld.normalize().mul(faceSign).toVar();
 
-      const cHalfU = float(0.5).div(uBnd.z);
-      const cHalfV = float(0.5).div(uBnd.w.mul(2.0));
+        // Horizontal normal offset pushes interior walls cleanly into their room
+        // and exterior faces cleanly outdoors (prevents indoor light leaking outside).
+        const cHorizX = cWN.x.mul(0.28);
+        const cHorizZ = cWN.z.mul(0.28);
 
-      const cU = clamp(
-        positionWorld.x.add(cHorizX).div(uBnd.x),
-        cHalfU,
-        float(1.0).sub(cHalfU),
-      );
-      const cV = clamp(
-        positionWorld.z.add(cHorizZ).negate().div(uBnd.y),
-        float(0.0),
-        float(1.0),
-      );
+        const cHalfU = float(0.5).div(uBnd.z);
+        const cHalfV = float(0.5).div(uBnd.w.mul(2.0)).toVar();
 
-      // Smooth fade outside campus bounds so distant harbor/ocean stays naturally moonlit
-      const cInX = smoothstep(float(-1.0), float(1.5), positionWorld.x).mul(
-        float(1.0).sub(smoothstep(uBnd.x.sub(1.5), uBnd.x.add(1.0), positionWorld.x)),
-      );
-      const negZ = positionWorld.z.negate();
-      const cInZ = smoothstep(float(-1.0), float(1.5), negZ).mul(
-        float(1.0).sub(smoothstep(uBnd.y.sub(1.5), uBnd.y.add(1.0), negZ)),
-      );
+        const cU = clamp(
+          positionWorld.x.add(cHorizX).div(uBnd.x),
+          cHalfU,
+          float(1.0).sub(cHalfU),
+        ).toVar();
+        const cV = clamp(
+          positionWorld.z.add(cHorizZ).negate().div(uBnd.y),
+          float(0.0),
+          float(1.0),
+        ).toVar();
 
-      // Vertical normal offset separates 1F ceiling from 2F floor across the 25cm concrete slab
-      const cY = positionWorld.y.add(cWN.y.mul(0.26));
+        // Smooth fade outside campus bounds so distant harbor/ocean stays naturally moonlit
+        const cInX = smoothstep(float(-1.0), float(1.5), positionWorld.x).mul(
+          float(1.0).sub(smoothstep(uBnd.x.sub(1.5), uBnd.x.add(1.0), positionWorld.x)),
+        );
+        const negZ = positionWorld.z.negate();
+        const cInZ = smoothstep(float(-1.0), float(1.5), negZ).mul(
+          float(1.0).sub(smoothstep(uBnd.y.sub(1.5), uBnd.y.add(1.0), negZ)),
+        );
 
-      // All 3 floor atlas samples stay in 100% uniform control flow (WGSL-spec compliant!)
-      const t1 = clamp(cY.sub(0.55).div(1.6), float(0.0), float(1.0));
-      const t2 = clamp(cY.sub(4.15).div(1.6), float(0.0), float(1.0));
-      const t3 = clamp(cY.sub(7.75).div(1.6), float(0.0), float(1.0));
+        // Vertical normal offset separates 1F ceiling from 2F floor across the 25cm concrete slab
+        const cY = positionWorld.y.add(cWN.y.mul(0.26)).toVar();
 
-      const irr1 = sampleFloorAtlas(vol1f, cU, cV, t1, cHalfV);
-      const irr2 = sampleFloorAtlas(vol2f, cU, cV, t2, cHalfV);
-      const irr3 = sampleFloorAtlas(vol3f, cU, cV, t3, cHalfV);
+        // Floor-band gated explicit-LOD0 sampling cuts nighttime texture fetches from 6 -> 2
+        // on ~95% of pixels while keeping exact smoothstep slab transitions pixel-identical.
+        const irr1 = vec3(0.0, 0.0, 0.0).toVar();
+        If(cY.lessThan(4.0), () => {
+          const t1 = clamp(cY.sub(0.55).div(1.6), float(0.0), float(1.0));
+          irr1.assign(sampleFloorAtlas(vol1f, cU, cV, t1, cHalfV));
+        });
 
-      const b12 = smoothstep(float(3.55), float(3.95), cY);
-      const b23 = smoothstep(float(7.15), float(7.55), cY);
-      const irr12 = mix(irr1, irr2, b12);
-      const cVolIrr = mix(irr12, irr3, b23);
+        const irr2 = vec3(0.0, 0.0, 0.0).toVar();
+        If(cY.greaterThan(3.5).and(cY.lessThan(7.6)), () => {
+          const t2 = clamp(cY.sub(4.15).div(1.6), float(0.0), float(1.0));
+          irr2.assign(sampleFloorAtlas(vol2f, cU, cV, t2, cHalfV));
+        });
 
-      // Upward-facing roofs above the 3F ceiling slab stay cleanly moonlit outdoors
-      const cRoofMask = float(1.0).sub(
-        smoothstep(float(10.6), float(11.05), positionWorld.y).mul(
-          smoothstep(float(0.25), float(0.65), cWN.y),
-        ),
-      );
-      // Subtle directional bounce weighting (floors/desks 100%, walls 95%, ceilings 84%)
-      const cDirWeight = mix(float(0.84), float(1.0), smoothstep(float(-0.8), float(0.2), cWN.y));
+        const irr3 = vec3(0.0, 0.0, 0.0).toVar();
+        If(cY.greaterThan(7.1), () => {
+          const t3 = clamp(cY.sub(7.75).div(1.6), float(0.0), float(1.0));
+          irr3.assign(sampleFloorAtlas(vol3f, cU, cV, t3, cHalfV));
+        });
 
-      const scale = uInt.mul(cInX).mul(cInZ).mul(cRoofMask).mul(cDirWeight);
-      return select(uInt.greaterThan(0.0005), cVolIrr.mul(scale), vec3(0.0, 0.0, 0.0));
+        const b12 = smoothstep(float(3.55), float(3.95), cY);
+        const b23 = smoothstep(float(7.15), float(7.55), cY);
+        const irr12 = mix(irr1, irr2, b12);
+        const cVolIrr = mix(irr12, irr3, b23);
+
+        // Upward-facing roofs above the 3F ceiling slab stay cleanly moonlit outdoors
+        const cRoofMask = float(1.0).sub(
+          smoothstep(float(10.6), float(11.05), positionWorld.y).mul(
+            smoothstep(float(0.25), float(0.65), cWN.y),
+          ),
+        );
+        // Subtle directional bounce weighting (floors/desks 100%, walls 95%, ceilings 84%)
+        const cDirWeight = mix(float(0.84), float(1.0), smoothstep(float(-0.8), float(0.2), cWN.y));
+
+        const scale = uInt.mul(cInX).mul(cInZ).mul(cRoofMask).mul(cDirWeight);
+        outIrr.assign(cVolIrr.mul(scale));
+      });
+
+      return outIrr;
     });
 
     return evalIrradiance();

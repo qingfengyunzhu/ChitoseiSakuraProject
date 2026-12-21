@@ -13,12 +13,12 @@
     "tauri:build:exe": "node scripts/prepare-assets.mjs --copy-characters && tauri build --no-bundle"
   },
   "dependencies": {
-    "three": "^0.172.0"
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.2.7",
     "@types/node": "^22.10.0",
-    "@types/three": "^0.172.0",
+    "@types/three": "^0.187.0",
     "typescript": "^5.7.3",
     "vite": "^6.0.11"
   }

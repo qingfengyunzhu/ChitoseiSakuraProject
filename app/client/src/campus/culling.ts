@@ -60,9 +60,7 @@ interface InternalPool {
   id: number;
   name: string;
   mesh: THREE.InstancedMesh;
-  instancedGeo: THREE.InstancedBufferGeometry;
   lod1Mesh: THREE.InstancedMesh | null;
-  lod1Geo: THREE.InstancedBufferGeometry | null;
   lod1TrisPerInstance: number;
   lod1DistSq: number;
   kind: InstanceKind;
@@ -81,6 +79,10 @@ interface InternalPool {
   colors: Float32Array | null;
   visibleCount: number;
   lod1VisibleCount: number;
+  lastVisCount: number;
+  lastVisHash: number;
+  lastLod1Count: number;
+  lastLod1Hash: number;
 }
 
 interface InternalChunk {
@@ -411,34 +413,6 @@ export function spatialChunkStaticMesh(
 }
 
 /**
- * Wraps any BufferGeometry in a zero-copy InstancedBufferGeometry shell sharing
- * the underlying GPU BufferAttributes so each InstancedMesh pool can drive
- * `instanceCount` independently while keeping `mesh.count` fixed for WebGPU r172.
- */
-function wrapDynamicInstancedGeometry(
-  srcGeo: THREE.BufferGeometry,
-  capacity: number,
-): THREE.InstancedBufferGeometry {
-  const ibg = new THREE.InstancedBufferGeometry();
-  ibg.name = srcGeo.name;
-  ibg.index = srcGeo.index;
-  for (const key of Object.keys(srcGeo.attributes)) {
-    ibg.setAttribute(key, srcGeo.attributes[key]);
-  }
-  for (const key of Object.keys(srcGeo.morphAttributes)) {
-    ibg.morphAttributes[key] = srcGeo.morphAttributes[key];
-  }
-  ibg.morphTargetsRelative = srcGeo.morphTargetsRelative;
-  for (const g of srcGeo.groups) {
-    ibg.addGroup(g.start, g.count, g.materialIndex);
-  }
-  if (srcGeo.boundingBox) ibg.boundingBox = srcGeo.boundingBox.clone();
-  if (srcGeo.boundingSphere) ibg.boundingSphere = srcGeo.boundingSphere.clone();
-  ibg.instanceCount = capacity;
-  return ibg;
-}
-
-/**
  * Rossignac-Borrel spatial vertex-clustering mesh simplifier for automatic LOD1
  * generation on high-poly instanced props (tree crowns, pendant lamp glass shades).
  * Preserves silhouette, smooth normals, and UVs in < 2ms with zero external deps.
@@ -603,6 +577,12 @@ function buildClusteredLODGeometry(
  *      compaction (writes ONLY visible matrices into `instanceMatrix` and sets `visible = count > 0`
  *      for WebGPU compatibility).
  */
+const FRUSTUM_PAD = 1.25;
+const CAM_POS_HYSTERESIS_SQ = 0.0025; // 5cm squared
+const CAM_ROT_HYSTERESIS_RAD = 0.003; // ~0.17 deg
+const FNV1A_OFFSET_BASIS = 2166136261 | 0;
+const FNV1A_PRIME = 16777619;
+
 export class CampusVisibilityCuller {
   private readonly gridW: number;
   private readonly gridH: number;
@@ -624,7 +604,20 @@ export class CampusVisibilityCuller {
 
   private readonly frustumPlanes = new Float32Array(24);
   private readonly projScreenMat = new THREE.Matrix4();
-  private readonly lastCamElements = new Float32Array(16);
+  private readonly lastCamPos = new THREE.Vector3();
+  private readonly lastCamQuat = new THREE.Quaternion();
+  private readonly tmpCamPos = new THREE.Vector3();
+  private readonly tmpCamQuat = new THREE.Quaternion();
+  private lastProj0 = 0;
+  private lastProj5 = 0;
+  private lastPlayerX = 0;
+  private lastPlayerZ = 0;
+  private lastShadowHalfSize = -1;
+  private hasLastCam = false;
+
+  /** Pre-allocated scratch index buffers resized to max pool capacity for zero per-frame GC */
+  private tmpVisIdx = new Int32Array(0);
+  private tmpLod1Idx = new Int32Array(0);
 
   private lastPlayerFloor = -1;
   private lastIsIndoors = false;
@@ -787,26 +780,30 @@ export class CampusVisibilityCuller {
       nearVoid[i] = this.isNearVerticalVoid(reg.cx[i], reg.cz[i]) ? 1 : 0;
     }
 
-    // CRITICAL Three.js r172 WebGPURenderer invariant:
-    // InstancedMeshNode freezes UBO/attribute buffer capacity using `mesh.count` on first
-    // pipeline build (including lazy shadow passes). We keep `mesh.count = capacity` FIXED
-    // forever and drive per-frame GPU draw counts via a zero-copy InstancedBufferGeometry
-    // wrapper (`instancedGeo.instanceCount = visCount`), which WebGPURenderer's
-    // RenderObject.getDrawParameters() honors directly with zero VRAM duplication.
-    const srcGeo = reg.mesh.geometry;
-    const instancedGeo = wrapDynamicInstancedGeometry(srcGeo, capacity);
-    reg.mesh.geometry = instancedGeo;
-    reg.mesh.count = capacity;
+    if (capacity > this.tmpVisIdx.length) {
+      this.tmpVisIdx = new Int32Array(capacity);
+      this.tmpLod1Idx = new Int32Array(capacity);
+    }
 
-    // Dynamic instance matrix buffer is updated on camera move; frustumCulled=false
-    // because we compact exact visible instances ourselves and toggle mesh.visible cleanly.
+    // Three.js 0.187.0 WebGPURenderer + WebGLBackend native instancing:
+    //  - InstancedMesh binds instanceMatrix via referenceAttribute('instanceMatrix', 'mat4')
+    //    sized once to full `capacity` (instanceMatrix.array.byteLength), and RenderObject
+    //    getDrawParameters() honors `mesh.count` directly on BOTH WebGPU and WebGL2.
+    //  - We use StreamDrawUsage instead of DynamicDrawUsage because Three.js 0.187
+    //    Attributes.update() unconditionally re-uploads DynamicDrawUsage attributes every
+    //    frame even when needsUpdate is false; StreamDrawUsage uploads ONLY when version
+    //    increments and honors partial clearUpdateRanges()/addUpdateRange() ranges.
+    const srcGeo = reg.mesh.geometry;
+    reg.mesh.count = capacity;
     reg.mesh.frustumCulled = false;
-    reg.mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    reg.mesh.instanceMatrix.setUsage(THREE.StreamDrawUsage);
+    if (reg.mesh.instanceColor) {
+      reg.mesh.instanceColor.setUsage(THREE.StreamDrawUsage);
+    }
 
     // Automatic GPU-Instanced LOD1 for high-poly repeated assets (tree canopies >= 800 tris,
     // pendant lamp milk-glass shades >= 260 tris). Uses identical material & light volume.
     let lod1Mesh: THREE.InstancedMesh | null = null;
-    let lod1Geo: THREE.InstancedBufferGeometry | null = null;
     let lod1TrisPerInstance = 0;
     let lod1DistSq = 0;
 
@@ -820,22 +817,21 @@ export class CampusVisibilityCuller {
       if (rawLod1) {
         const l1Tris = getGeometryTriangles(rawLod1);
         if (l1Tris > 0 && l1Tris < trisPerInst * 0.65) {
-          lod1Geo = wrapDynamicInstancedGeometry(rawLod1, capacity);
-          lod1Mesh = new THREE.InstancedMesh(lod1Geo, reg.mesh.material, capacity);
+          lod1Mesh = new THREE.InstancedMesh(rawLod1, reg.mesh.material, capacity);
           lod1Mesh.name = `${reg.name}_LOD1`;
-          lod1Mesh.count = capacity;
+          lod1Mesh.count = 0;
           lod1Mesh.castShadow = reg.mesh.castShadow;
           lod1Mesh.receiveShadow = reg.mesh.receiveShadow;
           lod1Mesh.frustumCulled = false;
           lod1Mesh.visible = false;
           lod1Mesh.matrixAutoUpdate = false;
           lod1Mesh.updateMatrix();
-          lod1Mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          lod1Mesh.instanceMatrix.setUsage(THREE.StreamDrawUsage);
           if (reg.colors) {
             const tmpC = new THREE.Color(1, 1, 1);
             for (let i = 0; i < capacity; i++) lod1Mesh.setColorAt(i, tmpC);
             if (lod1Mesh.instanceColor) {
-              lod1Mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+              lod1Mesh.instanceColor.setUsage(THREE.StreamDrawUsage);
             }
           }
           reg.mesh.parent.add(lod1Mesh);
@@ -853,9 +849,7 @@ export class CampusVisibilityCuller {
       id,
       name: reg.name,
       mesh: reg.mesh,
-      instancedGeo,
       lod1Mesh,
-      lod1Geo,
       lod1TrisPerInstance,
       lod1DistSq,
       kind: reg.kind,
@@ -874,6 +868,10 @@ export class CampusVisibilityCuller {
       colors: reg.colors ?? null,
       visibleCount: capacity,
       lod1VisibleCount: 0,
+      lastVisCount: -1,
+      lastVisHash: -1,
+      lastLod1Count: -1,
+      lastLod1Hash: -1,
     });
 
     this.totalInstances += capacity;
@@ -937,6 +935,8 @@ export class CampusVisibilityCuller {
       pool.gridC[slotIndex] = this.clampCol(cx);
       pool.gridR[slotIndex] = this.clampRow(cz);
     }
+    pool.lastVisCount = -1;
+    pool.lastLod1Count = -1;
     this.dirty = true;
   }
 
@@ -1008,15 +1008,22 @@ export class CampusVisibilityCuller {
     maxX: number,
     maxY: number,
     maxZ: number,
+    pad = 0,
   ): boolean {
     const p = this.frustumPlanes;
+    const x0 = minX - pad;
+    const y0 = minY - pad;
+    const z0 = minZ - pad;
+    const x1 = maxX + pad;
+    const y1 = maxY + pad;
+    const z1 = maxZ + pad;
     for (let i = 0; i < 24; i += 4) {
       const a = p[i];
       const b = p[i + 1];
       const c = p[i + 2];
-      const px = a >= 0 ? maxX : minX;
-      const py = b >= 0 ? maxY : minY;
-      const pz = c >= 0 ? maxZ : minZ;
+      const px = a >= 0 ? x1 : x0;
+      const py = b >= 0 ? y1 : y0;
+      const pz = c >= 0 ? z1 : z0;
       if (a * px + b * py + c * pz + p[i + 3] < 0) return false;
     }
     return true;
@@ -1156,25 +1163,53 @@ export class CampusVisibilityCuller {
     } = params;
 
     camera.updateMatrixWorld();
-    this.projScreenMat.multiplyMatrices(
-      camera.projectionMatrix,
-      camera.matrixWorldInverse,
-    );
+    camera.getWorldPosition(this.tmpCamPos);
+    camera.getWorldQuaternion(this.tmpCamQuat);
+    const pme = camera.projectionMatrix.elements;
+    const proj0 = pme[0];
+    const proj5 = pme[5];
 
-    // Dirty check: if camera pose, floor, shadow pass state & door animations didn't change, 0.00ms work!
-    const me = this.projScreenMat.elements;
+    // Gentle camera-movement hysteresis: skip the full cull pass on sub-frame micro-jitters
+    // (<5cm position shift AND <0.003 rad rotation) while +1.25m frustum padding prevents pop-in.
     let camChanged =
       this.dirty ||
+      !this.hasLastCam ||
       playerFloor !== this.lastPlayerFloor ||
       isIndoors !== this.lastIsIndoors ||
       map3DMode !== this.lastMap3D ||
-      shadowPassActive !== this.lastShadowActive;
+      shadowPassActive !== this.lastShadowActive ||
+      shadowHalfSize !== this.lastShadowHalfSize ||
+      Math.abs(proj0 - this.lastProj0) > 1e-4 ||
+      Math.abs(proj5 - this.lastProj5) > 1e-4;
 
     if (!camChanged) {
-      for (let i = 0; i < 16; i++) {
-        if (Math.abs(me[i] - this.lastCamElements[i]) > 1e-5) {
+      const cdx = this.tmpCamPos.x - this.lastCamPos.x;
+      const cdy = this.tmpCamPos.y - this.lastCamPos.y;
+      const cdz = this.tmpCamPos.z - this.lastCamPos.z;
+      const posMoveSq = cdx * cdx + cdy * cdy + cdz * cdz;
+      if (posMoveSq >= CAM_POS_HYSTERESIS_SQ) {
+        camChanged = true;
+      } else {
+        const dot =
+          this.tmpCamQuat.x * this.lastCamQuat.x +
+          this.tmpCamQuat.y * this.lastCamQuat.y +
+          this.tmpCamQuat.z * this.lastCamQuat.z +
+          this.tmpCamQuat.w * this.lastCamQuat.w;
+        const sign = dot < 0 ? -1 : 1;
+        const qdx = this.tmpCamQuat.x - sign * this.lastCamQuat.x;
+        const qdy = this.tmpCamQuat.y - sign * this.lastCamQuat.y;
+        const qdz = this.tmpCamQuat.z - sign * this.lastCamQuat.z;
+        const qdw = this.tmpCamQuat.w - sign * this.lastCamQuat.w;
+        const chord = Math.hypot(qdx, qdy, qdz, qdw);
+        const rotDelta = 4 * Math.asin(Math.min(1, chord * 0.5));
+        if (rotDelta >= CAM_ROT_HYSTERESIS_RAD) {
           camChanged = true;
-          break;
+        } else if (shadowPassActive) {
+          const pdx = playerPos.x - this.lastPlayerX;
+          const pdz = playerPos.z - this.lastPlayerZ;
+          if (pdx * pdx + pdz * pdz >= CAM_POS_HYSTERESIS_SQ) {
+            camChanged = true;
+          }
         }
       }
     }
@@ -1182,19 +1217,25 @@ export class CampusVisibilityCuller {
 
     const t0 = performance.now();
 
-    for (let i = 0; i < 16; i++) this.lastCamElements[i] = me[i];
+    this.lastCamPos.copy(this.tmpCamPos);
+    this.lastCamQuat.copy(this.tmpCamQuat);
+    this.lastProj0 = proj0;
+    this.lastProj5 = proj5;
+    this.lastPlayerX = playerPos.x;
+    this.lastPlayerZ = playerPos.z;
     this.lastPlayerFloor = playerFloor;
     this.lastIsIndoors = isIndoors;
     this.lastMap3D = map3DMode;
     this.lastShadowActive = shadowPassActive;
+    this.lastShadowHalfSize = shadowHalfSize;
+    this.hasLastCam = true;
     this.dirty = false;
 
     this.extractFrustumPlanes(camera);
 
-    const camPos = camera.position;
-    const camX = camPos.x;
-    const camY = camPos.y;
-    const camZ = camPos.z;
+    const camX = this.tmpCamPos.x;
+    const camY = this.tmpCamPos.y;
+    const camZ = this.tmpCamPos.z;
     const camC = this.clampCol(camX);
     const camR = this.clampRow(camZ);
     const camNearVoid = this.isNearVerticalVoid(camX, camZ);
@@ -1220,8 +1261,8 @@ export class CampusVisibilityCuller {
     // 1. Architectural & site static chunks (walls, glass, mullions, slabs, roofs, site)
     //    INVARIANT: Architectural occluders (walls, glass, window frames, floors, roofs)
     //    are NEVER occlusion-culled behind rooms or floors! Only exact conservative 3D
-    //    AABB frustum culling (+ shadow-box guard) is applied so ZERO visible walls or
-    //    glass panes can ever disappear.
+    //    AABB frustum culling (+1.25m hysteresis margin & shadow-box guard) is applied
+    //    so ZERO visible walls or glass panes can ever disappear.
     // ------------------------------------------------------------------
     for (let i = 0; i < this.chunks.length; i++) {
       const ch = this.chunks[i];
@@ -1232,6 +1273,7 @@ export class CampusVisibilityCuller {
         ch.maxX,
         ch.maxY,
         ch.maxZ,
+        FRUSTUM_PAD,
       );
 
       // Keep shadow-casting chunks inside active local sun-shadow frustum alive
@@ -1257,30 +1299,21 @@ export class CampusVisibilityCuller {
     }
 
     const grid3F = this.zoneGrids.get(3);
+    const tmpVis = this.tmpVisIdx;
+    const tmpLod1 = this.tmpLod1Idx;
 
     // ------------------------------------------------------------------
     // 2. GPU-Instanced pools (desks, lamps, trees, doors, props)
+    //    Dirty-Hash Skip + Zero-Copy Unchanged Fast Path + Partial addUpdateRange()
     // ------------------------------------------------------------------
     for (let p = 0; p < this.pools.length; p++) {
       const pool = this.pools[p];
       const cap = pool.capacity;
       const srcMat = pool.matrices;
-      const dstMat = pool.mesh.instanceMatrix.array as Float32Array;
       const srcCol = pool.colors;
-      const dstCol = pool.mesh.instanceColor
-        ? (pool.mesh.instanceColor.array as Float32Array)
-        : null;
 
       const lod1Mesh = pool.lod1Mesh;
-      const lod1Geo = pool.lod1Geo;
       const lod1DistSq = pool.lod1DistSq;
-      const dstLod1Mat = lod1Mesh
-        ? (lod1Mesh.instanceMatrix.array as Float32Array)
-        : null;
-      const dstLod1Col =
-        lod1Mesh && lod1Mesh.instanceColor
-          ? (lod1Mesh.instanceColor.array as Float32Array)
-          : null;
 
       const kind = pool.kind;
       const castShadow = pool.castShadow;
@@ -1299,28 +1332,34 @@ export class CampusVisibilityCuller {
         map3DMode &&
         (kind === INST_KIND_INDOOR_FURN || kind === INST_KIND_INDOOR_LAMP)
       ) {
-        if (pool.visibleCount !== 0 || pool.mesh.visible) {
+        if (pool.visibleCount !== 0 || pool.mesh.visible || pool.mesh.count !== 0) {
           pool.visibleCount = 0;
-          pool.instancedGeo.instanceCount = 0;
+          pool.lastVisCount = 0;
+          pool.lastVisHash = FNV1A_OFFSET_BASIS;
+          pool.mesh.count = 0;
           pool.mesh.visible = false;
         }
-        if (lod1Mesh && lod1Geo && (pool.lod1VisibleCount !== 0 || lod1Mesh.visible)) {
+        if (lod1Mesh && (pool.lod1VisibleCount !== 0 || lod1Mesh.visible || lod1Mesh.count !== 0)) {
           pool.lod1VisibleCount = 0;
-          lod1Geo.instanceCount = 0;
+          pool.lastLod1Count = 0;
+          pool.lastLod1Hash = FNV1A_OFFSET_BASIS;
+          lod1Mesh.count = 0;
           lod1Mesh.visible = false;
         }
         continue;
       }
 
       let visCount = 0;
+      let visHash = FNV1A_OFFSET_BASIS;
       let lod1Count = 0;
+      let lod1Hash = FNV1A_OFFSET_BASIS;
       for (let i = 0; i < cap; i++) {
         const cx = cxArr[i];
         const cy = cyArr[i];
         const cz = czArr[i];
         const r = rArr[i];
 
-        const inView = this.sphereInFrustum(cx, cy, cz, r);
+        const inView = this.sphereInFrustum(cx, cy, cz, r + FRUSTUM_PAD);
 
         // Shadow-caster guard when sun shadow pass is active
         let keepForShadow = false;
@@ -1515,63 +1554,134 @@ export class CampusVisibilityCuller {
 
         // Route far high-poly instances (trees >= 46m / map3D, pendant lamps >= 16m) to LOD1
         const useLod1 =
-          dstLod1Mat !== null &&
+          lod1Mesh !== null &&
           (map3DMode || distSq >= lod1DistSq || (keepForShadow && !inView));
 
-        const sBase = i * 16;
-        if (useLod1 && dstLod1Mat) {
-          const dBase = lod1Count * 16;
-          for (let k = 0; k < 16; k++) {
-            dstLod1Mat[dBase + k] = srcMat[sBase + k];
-          }
-          if (srcCol && dstLod1Col) {
-            const sc = i * 3;
-            const dc = lod1Count * 3;
-            dstLod1Col[dc] = srcCol[sc];
-            dstLod1Col[dc + 1] = srcCol[sc + 1];
-            dstLod1Col[dc + 2] = srcCol[sc + 2];
-          }
-          lod1Count++;
+        if (useLod1) {
+          tmpLod1[lod1Count++] = i;
+          lod1Hash = Math.imul(lod1Hash ^ i, FNV1A_PRIME);
         } else {
-          const dBase = visCount * 16;
-          for (let k = 0; k < 16; k++) {
-            dstMat[dBase + k] = srcMat[sBase + k];
-          }
-          if (srcCol && dstCol) {
-            const sc = i * 3;
-            const dc = visCount * 3;
-            dstCol[dc] = srcCol[sc];
-            dstCol[dc + 1] = srcCol[sc + 1];
-            dstCol[dc + 2] = srcCol[sc + 2];
-          }
-          visCount++;
+          tmpVis[visCount++] = i;
+          visHash = Math.imul(visHash ^ i, FNV1A_PRIME);
         }
       }
 
+      // LOD0: Zero-copy unchanged fast path + partial addUpdateRange upload when changed
       pool.visibleCount = visCount;
-      pool.instancedGeo.instanceCount = visCount;
-      // Keep pool.mesh.count permanently at full capacity for Three.js r172 WebGPURenderer
-      // InstancedMeshNode safety; toggle mesh.visible = visCount > 0 to skip empty draw calls.
-      pool.mesh.visible = visCount > 0;
-      if (visCount > 0) {
-        pool.mesh.instanceMatrix.needsUpdate = true;
-        if (pool.mesh.instanceColor && srcCol) {
-          pool.mesh.instanceColor.needsUpdate = true;
+      if (visCount === 0) {
+        if (pool.mesh.visible || pool.mesh.count !== 0) {
+          pool.mesh.count = 0;
+          pool.mesh.visible = false;
         }
+        pool.lastVisCount = 0;
+        pool.lastVisHash = visHash;
+      } else {
+        if (visCount !== pool.lastVisCount || visHash !== pool.lastVisHash) {
+          const dstMat = pool.mesh.instanceMatrix.array as Float32Array;
+          for (let j = 0; j < visCount; j++) {
+            const sBase = tmpVis[j] * 16;
+            const dBase = j * 16;
+            dstMat[dBase] = srcMat[sBase];
+            dstMat[dBase + 1] = srcMat[sBase + 1];
+            dstMat[dBase + 2] = srcMat[sBase + 2];
+            dstMat[dBase + 3] = srcMat[sBase + 3];
+            dstMat[dBase + 4] = srcMat[sBase + 4];
+            dstMat[dBase + 5] = srcMat[sBase + 5];
+            dstMat[dBase + 6] = srcMat[sBase + 6];
+            dstMat[dBase + 7] = srcMat[sBase + 7];
+            dstMat[dBase + 8] = srcMat[sBase + 8];
+            dstMat[dBase + 9] = srcMat[sBase + 9];
+            dstMat[dBase + 10] = srcMat[sBase + 10];
+            dstMat[dBase + 11] = srcMat[sBase + 11];
+            dstMat[dBase + 12] = srcMat[sBase + 12];
+            dstMat[dBase + 13] = srcMat[sBase + 13];
+            dstMat[dBase + 14] = srcMat[sBase + 14];
+            dstMat[dBase + 15] = srcMat[sBase + 15];
+          }
+          pool.mesh.count = visCount;
+          pool.mesh.instanceMatrix.clearUpdateRanges();
+          pool.mesh.instanceMatrix.addUpdateRange(0, visCount * 16);
+          pool.mesh.instanceMatrix.needsUpdate = true;
+
+          if (srcCol && pool.mesh.instanceColor) {
+            const dstCol = pool.mesh.instanceColor.array as Float32Array;
+            for (let j = 0; j < visCount; j++) {
+              const sc = tmpVis[j] * 3;
+              const dc = j * 3;
+              dstCol[dc] = srcCol[sc];
+              dstCol[dc + 1] = srcCol[sc + 1];
+              dstCol[dc + 2] = srcCol[sc + 2];
+            }
+            pool.mesh.instanceColor.clearUpdateRanges();
+            pool.mesh.instanceColor.addUpdateRange(0, visCount * 3);
+            pool.mesh.instanceColor.needsUpdate = true;
+          }
+
+          pool.lastVisCount = visCount;
+          pool.lastVisHash = visHash;
+        }
+        pool.mesh.visible = true;
         activePools++;
         visibleInstTotal += visCount;
         visibleTrisTotal += visCount * pool.trianglesPerInstance;
       }
 
-      if (lod1Mesh && lod1Geo) {
+      // LOD1: Identical dirty-hash skip + partial addUpdateRange upload fast path
+      if (lod1Mesh) {
         pool.lod1VisibleCount = lod1Count;
-        lod1Geo.instanceCount = lod1Count;
-        lod1Mesh.visible = lod1Count > 0;
-        if (lod1Count > 0) {
-          lod1Mesh.instanceMatrix.needsUpdate = true;
-          if (lod1Mesh.instanceColor && srcCol) {
-            lod1Mesh.instanceColor.needsUpdate = true;
+        if (lod1Count === 0) {
+          if (lod1Mesh.visible || lod1Mesh.count !== 0) {
+            lod1Mesh.count = 0;
+            lod1Mesh.visible = false;
           }
+          pool.lastLod1Count = 0;
+          pool.lastLod1Hash = lod1Hash;
+        } else {
+          if (lod1Count !== pool.lastLod1Count || lod1Hash !== pool.lastLod1Hash) {
+            const dstLod1Mat = lod1Mesh.instanceMatrix.array as Float32Array;
+            for (let j = 0; j < lod1Count; j++) {
+              const sBase = tmpLod1[j] * 16;
+              const dBase = j * 16;
+              dstLod1Mat[dBase] = srcMat[sBase];
+              dstLod1Mat[dBase + 1] = srcMat[sBase + 1];
+              dstLod1Mat[dBase + 2] = srcMat[sBase + 2];
+              dstLod1Mat[dBase + 3] = srcMat[sBase + 3];
+              dstLod1Mat[dBase + 4] = srcMat[sBase + 4];
+              dstLod1Mat[dBase + 5] = srcMat[sBase + 5];
+              dstLod1Mat[dBase + 6] = srcMat[sBase + 6];
+              dstLod1Mat[dBase + 7] = srcMat[sBase + 7];
+              dstLod1Mat[dBase + 8] = srcMat[sBase + 8];
+              dstLod1Mat[dBase + 9] = srcMat[sBase + 9];
+              dstLod1Mat[dBase + 10] = srcMat[sBase + 10];
+              dstLod1Mat[dBase + 11] = srcMat[sBase + 11];
+              dstLod1Mat[dBase + 12] = srcMat[sBase + 12];
+              dstLod1Mat[dBase + 13] = srcMat[sBase + 13];
+              dstLod1Mat[dBase + 14] = srcMat[sBase + 14];
+              dstLod1Mat[dBase + 15] = srcMat[sBase + 15];
+            }
+            lod1Mesh.count = lod1Count;
+            lod1Mesh.instanceMatrix.clearUpdateRanges();
+            lod1Mesh.instanceMatrix.addUpdateRange(0, lod1Count * 16);
+            lod1Mesh.instanceMatrix.needsUpdate = true;
+
+            if (srcCol && lod1Mesh.instanceColor) {
+              const dstLod1Col = lod1Mesh.instanceColor.array as Float32Array;
+              for (let j = 0; j < lod1Count; j++) {
+                const sc = tmpLod1[j] * 3;
+                const dc = j * 3;
+                dstLod1Col[dc] = srcCol[sc];
+                dstLod1Col[dc + 1] = srcCol[sc + 1];
+                dstLod1Col[dc + 2] = srcCol[sc + 2];
+              }
+              lod1Mesh.instanceColor.clearUpdateRanges();
+              lod1Mesh.instanceColor.addUpdateRange(0, lod1Count * 3);
+              lod1Mesh.instanceColor.needsUpdate = true;
+            }
+
+            pool.lastLod1Count = lod1Count;
+            pool.lastLod1Hash = lod1Hash;
+          }
+          lod1Mesh.visible = true;
           activePools++;
           visibleInstTotal += lod1Count;
           visibleTrisTotal += lod1Count * pool.lod1TrisPerInstance;

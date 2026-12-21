@@ -82,20 +82,22 @@ function computeGeometryGroupKey(
 
 function chooseStaticChunkCellSize(rootName: string): number {
   const n = rootName.toLowerCase();
-  if (n.includes("openingspartitions")) return 32;
-  if (n.includes("slabswalls")) return 44;
-  if (n.includes("roof")) return 50;
-  if (n.includes("ground_roads") || n.includes("perimeter") || n.includes("plaza")) return 68;
-  if (n.includes("town_harbor") || n.includes("terrain")) return 76;
-  return 48;
+  if (n.includes("openingspartitions")) return 64;
+  if (n.includes("slabswalls")) return 80;
+  if (n.includes("roof")) return 96;
+  if (n.includes("ground_roads") || n.includes("perimeter") || n.includes("plaza")) return 128;
+  if (n.includes("town_harbor") || n.includes("terrain")) return 148;
+  return 80;
 }
 
 function chooseMinTrisToSplit(rootName: string): number {
   const n = rootName.toLowerCase();
-  // Split whole-floor wall, glass & window-frame groups (2k-34k tris) cleanly so exact
-  // conservative AABB frustum culling discards off-screen architectural segments.
-  if (n.includes("openingspartitions") || n.includes("slabswalls")) return 2000;
-  return 4500;
+  // Coarser sweet-spot chunking (~160-220 total chunks, ~120-165 steady-state DC):
+  // split only giant whole-floor wall, glass & window-frame groups (>=6.5k tris) so
+  // exact conservative AABB frustum culling discards off-screen architectural wings
+  // without fragmenting static meshes into hundreds of tiny draw calls.
+  if (n.includes("openingspartitions") || n.includes("slabswalls")) return 6500;
+  return 10000;
 }
 
 /**

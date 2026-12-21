@@ -86,6 +86,7 @@ export class CampusWorld {
   private nav: CampusNavigation | null = null;
   private interactables: CampusInteractables | null = null;
   private avatars = new Map<string, CharacterAvatar>();
+  private readonly remoteShadowPos = new Map<string, THREE.Vector3>();
   private localQq = "";
 
   // First-person controls state
@@ -193,13 +194,13 @@ export class CampusWorld {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.baseExposure;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     this.camera = new THREE.PerspectiveCamera(
       64,
       window.innerWidth / window.innerHeight,
       0.1,
-      1400,
+      2600,
     );
 
     const draco = new DRACOLoader();
@@ -231,18 +232,12 @@ export class CampusWorld {
 
   private getPerfSnapshot() {
     const cull = this.culler?.stats;
-    const rawTriangles = Math.round(this.renderer.info.render.triangles);
-    // Three.js r172 WebGLBufferRenderer passes `mode` (gl.TRIANGLES=4) as `instanceCount`
-    // to info.update(), inflating info.render.triangles on WebGL2 fallback even though
-    // the GPU draws the exact culled counts.
-    const triangles =
-      this.backendName === "WebGL2" && cull ? cull.visibleTrackedTris : rawTriangles;
     return {
       backend: this.backendName,
       fps: Math.round(this.fpsSmoothed * 10) / 10,
       frameMs: Math.round(this.frameMsSmoothed * 100) / 100,
       drawCalls: this.renderer.info.render.drawCalls,
-      triangles,
+      triangles: Math.round(this.renderer.info.render.triangles),
       geometries: this.renderer.info.memory.geometries,
       textures: this.renderer.info.memory.textures,
       instancedMeshes: this.optInstancedMeshes,
@@ -332,7 +327,10 @@ export class CampusWorld {
     const win = window as unknown as Record<string, unknown>;
     win.__campusPerf = () => this.getPerfSnapshot();
     win.__campusSetTimeOverride = (hour: number | null) => {
-      this.timeOverrideHour = hour;
+      if (this.timeOverrideHour !== hour) {
+        this.timeOverrideHour = hour;
+        this.atmosphere?.invalidateShadows();
+      }
     };
     win.__campusTeleport = (x: number, y: number, z: number, rotY?: number) => {
       this.teleportTo([x, y, z]);
@@ -352,17 +350,18 @@ export class CampusWorld {
     this.sunLight = new THREE.DirectionalLight(0xfff4e2, 2.05);
     this.sunLight.position.set(190, 150, -45);
     this.sunLight.castShadow = true;
-    // Tight texel-snapped local frustum (34m indoors / 58m outdoors) yields ~3.3cm/texel crispness at 2048px
+    // Tight texel-snapped local frustum (38m indoors / 64m outdoors) with 5-tap Vogel-disk PCFShadowMap
     this.sunLight.shadow.mapSize.set(2048, 2048);
     this.sunLight.shadow.camera.near = 10;
     this.sunLight.shadow.camera.far = 360;
-    const d = 58;
+    const d = 64;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.00035;
-    this.sunLight.shadow.normalBias = 0.025;
+    this.sunLight.shadow.radius = 2.0;
+    this.sunLight.shadow.bias = -0.0003;
+    this.sunLight.shadow.normalBias = 0.045;
     this.sunLight.shadow.autoUpdate = false;
     this.sunLight.shadow.needsUpdate = true;
     // Enable Layer 2 so the local player's first-person avatar STILL casts its real 3D shadow!
@@ -397,9 +396,14 @@ export class CampusWorld {
     const refresh = async () => {
       const live = await fetchTohokuLiveWeather();
       if (this.disposed) return;
+      const changed =
+        this.currentWeather !== live.weather || Math.abs(this.cloudCover - live.cloudCover) > 0.05;
       this.currentWeather = live.weather;
       this.cloudCover = live.cloudCover;
       this.syncPrecipitationVisibility();
+      if (changed) {
+        this.atmosphere?.invalidateShadows();
+      }
     };
     refresh();
     this.weatherRefreshTimer = window.setInterval(refresh, 15 * 60 * 1000);
@@ -442,8 +446,11 @@ export class CampusWorld {
   }
 
   setWeather(weather: WeatherType): void {
-    this.currentWeather = weather;
-    this.syncPrecipitationVisibility();
+    if (this.currentWeather !== weather) {
+      this.currentWeather = weather;
+      this.syncPrecipitationVisibility();
+      this.atmosphere?.invalidateShadows();
+    }
   }
 
   setTimePreset(_preset: TimePreset): void {
@@ -631,11 +638,13 @@ export class CampusWorld {
       av.dispose();
     }
     this.avatars.clear();
+    this.remoteShadowPos.clear();
 
     this.spawnAvatar(self, true);
     for (const peer of peers) {
       this.spawnAvatar(peer, false);
     }
+    this.atmosphere?.invalidateShadows();
     this.emitCurrentZone();
     this.callbacks.onLocalStateEmit(
       [this.localPos.x, this.localPos.y, this.localPos.z],
@@ -664,6 +673,10 @@ export class CampusWorld {
     }
     this.scene.add(avatar.root);
     this.avatars.set(snapshot.qq, avatar);
+    if (!isLocal) {
+      this.remoteShadowPos.delete(snapshot.qq);
+      this.atmosphere?.invalidateShadows();
+    }
   }
 
   removeAvatar(qq: string): void {
@@ -672,6 +685,8 @@ export class CampusWorld {
     this.scene.remove(av.root);
     av.dispose();
     this.avatars.delete(qq);
+    this.remoteShadowPos.delete(qq);
+    this.atmosphere?.invalidateShadows();
   }
 
   applyRemoteState(update: {
@@ -1464,6 +1479,24 @@ export class CampusWorld {
 
     const doorsMoved = this.interactables?.update(dt, this.elapsedSec) ?? false;
 
+    let remoteAvatarMoved = false;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (const [qq, av] of this.avatars.entries()) {
+      av.update(dt, this.camera, w, h);
+      if (!av.isLocal) {
+        let prev = this.remoteShadowPos.get(qq);
+        if (!prev) {
+          prev = av.root.position.clone();
+          this.remoteShadowPos.set(qq, prev);
+          remoteAvatarMoved = true;
+        } else if (prev.distanceToSquared(av.root.position) > 0.015 * 0.015) {
+          prev.copy(av.root.position);
+          remoteAvatarMoved = true;
+        }
+      }
+    }
+
     // Real-time Tohoku (UTC+9) atmospheric skybox, sun/moon trajectory & baked 600-lamp night lighting
     const sunState = computeTohokuSunState(new Date(), this.timeOverrideHour);
     this.lastNightFactor = sunState.nightFactor;
@@ -1481,7 +1514,7 @@ export class CampusWorld {
       isIndoors: this.isIndoors,
       map3DMode: this.map3DMode,
       lightmapsReady: this.lightmapSystem.isReady(),
-      forceShadowRefresh: doorsMoved,
+      forceShadowRefresh: doorsMoved || remoteAvatarMoved,
       cameraPos: this.camera.position,
       sunLight: this.sunLight,
       hemiLight: this.hemiLight,
@@ -1502,12 +1535,6 @@ export class CampusWorld {
       shadowPassActive: this.atmosphere.isShadowPassActive(),
       shadowHalfSize: this.atmosphere.getShadowHalfSize(),
     });
-
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    for (const av of this.avatars.values()) {
-      av.update(dt, this.camera, w, h);
-    }
 
     this.renderer.render(this.scene, this.camera);
 
@@ -1558,6 +1585,7 @@ export class CampusWorld {
     this.canvas.removeEventListener("touchcancel", this.onTouchEnd);
     for (const av of this.avatars.values()) av.dispose();
     this.avatars.clear();
+    this.remoteShadowPos.clear();
     if (this.rendererReady) {
       this.renderer.dispose();
     }

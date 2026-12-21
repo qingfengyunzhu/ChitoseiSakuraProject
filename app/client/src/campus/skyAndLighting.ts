@@ -1,16 +1,16 @@
 import * as THREE from "three";
 import { MeshBasicNodeMaterial } from "three/webgpu";
+import type { Node, UniformNode } from "three/webgpu";
 import {
   Fn,
+  If,
   abs,
-  asin,
-  atan2,
   clamp,
   dot,
   exp,
   float,
   floor,
-  fract,
+  int,
   length,
   max,
   mix,
@@ -20,6 +20,7 @@ import {
   select,
   sin,
   smoothstep,
+  uint,
   uniform,
   vec2,
   vec3,
@@ -32,6 +33,8 @@ interface FixedSpotAnchor {
   pos: THREE.Vector3;      // 100% FIXED world position (NEVER follows player!)
   target: THREE.Vector3;   // 100% FIXED world aim point (NEVER rotates toward player!)
   probePos: THREE.Vector3; // World point used for smooth distance fade weighting
+  colorHex: number;
+  decay: number;
   distance: number;
   angle: number;
   penumbra: number;
@@ -197,50 +200,68 @@ export async function fetchTohokuLiveWeather(): Promise<LiveWeatherState> {
   }
 }
 
+interface SkyUniforms {
+  uZenithColor: UniformNode<"color">;
+  uMidColor: UniformNode<"color">;
+  uHorizonColor: UniformNode<"color">;
+  uGroundColor: UniformNode<"color">;
+  uSunDir: UniformNode<"vec3">;
+  uMoonDir: UniformNode<"vec3">;
+  uSunColor: UniformNode<"color">;
+  uTime: UniformNode<"float">;
+  uCloudCover: UniformNode<"float">;
+  uStarAlpha: UniformNode<"float">;
+  uSunsetFactor: UniformNode<"float">;
+}
+
 /**
  * Builds the Tohoku Atmospheric Sky Dome color graph in native Three.js TSL
  * so it compiles identically to WGSL on WebGPU and GLSL 300 es on WebGL 2.
+ * Outputs linear HDR radiance designed for ACESFilmicToneMapping (`toneMapped = true`)
+ * so the horizon blends seamlessly with ACES-tonemapped `scene.fog`.
  */
-function buildTohokuSkyNode(uniforms: {
-  uZenithColor: ReturnType<typeof uniform<THREE.Color>>;
-  uMidColor: ReturnType<typeof uniform<THREE.Color>>;
-  uHorizonColor: ReturnType<typeof uniform<THREE.Color>>;
-  uGroundColor: ReturnType<typeof uniform<THREE.Color>>;
-  uSunDir: ReturnType<typeof uniform<THREE.Vector3>>;
-  uMoonDir: ReturnType<typeof uniform<THREE.Vector3>>;
-  uSunColor: ReturnType<typeof uniform<THREE.Color>>;
-  uTime: ReturnType<typeof uniform<number>>;
-  uCloudCover: ReturnType<typeof uniform<number>>;
-  uStarAlpha: ReturnType<typeof uniform<number>>;
-  uSunsetFactor: ReturnType<typeof uniform<number>>;
-}) {
-  const hash21 = (p: ReturnType<typeof vec2>) => {
-    const q = fract(p.mul(vec2(123.34, 456.21)));
-    const d = dot(q, q.add(45.32));
-    const r = q.add(d);
-    return fract(r.x.mul(r.y));
-  };
+function buildTohokuSkyNode(uniforms: SkyUniforms) {
+  // Exact 32-bit uint bitwise lattice hash (immune to Intel/FXC float fract/FMA reassociation bugs).
+  // Cast via i32 -> u32 (bit-preserving two's complement across the full 32-bit range in WGSL & GLSL 300 es).
+  const hash21i = Fn(([ix, iy]: [Node<"int">, Node<"int">]) => {
+    const x = uint(ix);
+    const y = uint(iy);
+    const n = x.mul(uint(374761393)).add(y.mul(uint(668265263))).toVar();
+    n.assign(n.bitXor(n.shiftRight(uint(13))).mul(uint(1274126177)));
+    n.assign(n.bitXor(n.shiftRight(uint(16))));
+    return float(n.bitAnd(uint(0xffff))).div(float(65535.0));
+  });
 
-  const noise2 = (p: ReturnType<typeof vec2>) => {
+  // Quintic value noise (C2 continuous — exact integer corners + consistent f = p - floor(p))
+  const noise2 = (p: Node<"vec2">) => {
     const i = floor(p);
-    const f = fract(p);
-    const u = f.mul(f).mul(vec2(3.0, 3.0).sub(f.mul(2.0)));
-    const a = hash21(i);
-    const b = hash21(i.add(vec2(1.0, 0.0)));
-    const c = hash21(i.add(vec2(0.0, 1.0)));
-    const d = hash21(i.add(vec2(1.0, 1.0)));
+    const f = p.sub(i);
+    const u = f.mul(f).mul(f).mul(f.mul(f.mul(6.0).sub(15.0)).add(10.0));
+    const ix = int(i.x);
+    const iy = int(i.y);
+    const a = hash21i(ix, iy);
+    const b = hash21i(ix.add(int(1)), iy);
+    const c = hash21i(ix, iy.add(int(1)));
+    const d = hash21i(ix.add(int(1)), iy.add(int(1)));
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
   };
 
-  // Unrolled 4-octave FBM (uniform WGSL & GLSL)
-  const fbm4 = (p: ReturnType<typeof vec2>) => {
-    const n0 = noise2(p).mul(0.5);
-    const p1 = p.mul(2.03).add(vec2(17.1, 31.7));
-    const n1 = noise2(p1).mul(0.25);
-    const p2 = p1.mul(2.03).add(vec2(17.1, 31.7));
-    const n2 = noise2(p2).mul(0.125);
-    const p3 = p2.mul(2.03).add(vec2(17.1, 31.7));
-    const n3 = noise2(p3).mul(0.0625);
+  // Orthonormal 2D octave rotation [[0.8, 0.6], [-0.6, 0.8]] eliminates axis-aligned cloud blocks
+  const rotOctave = (p: Node<"vec2">) =>
+    vec2(
+      p.x.mul(0.8).add(p.y.mul(0.6)),
+      p.x.mul(-0.6).add(p.y.mul(0.8)),
+    );
+
+  // Unrolled rotated-octave 4-octave FBM (uniform WGSL & GLSL; crisp multi-scale cumulus detail)
+  const fbm4 = (p: Node<"vec2">) => {
+    const n0 = noise2(p).mul(0.46);
+    const p1 = rotOctave(p).mul(2.07).add(vec2(17.3, 31.7));
+    const n1 = noise2(p1).mul(0.28);
+    const p2 = rotOctave(p1).mul(2.13).add(vec2(41.9, 13.1));
+    const n2 = noise2(p2).mul(0.16);
+    const p3 = rotOctave(p2).mul(2.19).add(vec2(11.7, 57.3));
+    const n3 = noise2(p3).mul(0.10);
     return n0.add(n1).add(n2).add(n3);
   };
 
@@ -249,106 +270,214 @@ function buildTohokuSkyNode(uniforms: {
     const h = dir.y;
     const hClamped = max(h, float(0.0));
 
-    // Smooth vertical Rayleigh/horizon gradient
-    const tMid = smoothstep(float(0.0), float(0.24), hClamped);
-    const tZen = smoothstep(float(0.18), float(0.82), hClamped);
+    // Smooth exponential Rayleigh gradient (h = 0 matches uHorizonColor / scene.fog identically)
+    const oneMinusH = max(float(0.0001), float(1.0).sub(hClamped));
+    const midBand = pow(oneMinusH, float(2.2));
+    const horizBand = pow(oneMinusH, float(7.5));
     const upperSky = mix(
-      mix(uniforms.uHorizonColor, uniforms.uMidColor, tMid),
-      uniforms.uZenithColor,
-      tZen,
+      mix(uniforms.uZenithColor, uniforms.uMidColor, midBand),
+      uniforms.uHorizonColor,
+      horizBand,
     );
+    // Smooth coastal aerial-haze transition below horizon (clean for 3D Map bird's-eye mode)
+    // Note: keep smoothstep edge0 < edge1 strictly for WGSL & GLSL 300 es spec compliance!
     const lowerSky = mix(
       uniforms.uHorizonColor,
       uniforms.uGroundColor,
-      smoothstep(float(0.0), float(-0.25), h),
+      smoothstep(float(0.0), float(0.35), h.negate()),
     );
-    const baseSky = select(h.greaterThanEqual(0.0), upperSky, lowerSky);
+    const skyCol = vec3(select(h.greaterThanEqual(0.0), upperSky, lowerSky)).toVar();
 
-    // Sun glow & crisp solar disc (pow base clamped >= 0.0001 for WGSL safety)
-    const sunCos = max(float(0.0001), dot(dir, normalize(uniforms.uSunDir)));
-    const sunHorizonBand = exp(abs(h).mul(-6.5))
-      .mul(pow(sunCos, float(3.0)))
-      .mul(float(0.32).add(uniforms.uSunsetFactor.mul(0.65)));
-    const withBand = baseSky.add(
-      uniforms.uSunColor.mul(sunHorizonBand).mul(float(1.0).sub(uniforms.uCloudCover.mul(0.55))),
-    );
+    const sunDirNorm = normalize(uniforms.uSunDir);
+    const sunCos = max(float(0.0001), dot(dir, sunDirNorm));
+    const sunHorizVis = smoothstep(float(-0.14), float(0.06), sunDirNorm.y);
 
-    const sunVisibility = smoothstep(float(-0.08), float(0.04), uniforms.uSunDir.y).mul(
-      float(1.0).sub(uniforms.uCloudCover.mul(0.72)),
-    );
-    const halo = pow(sunCos, float(42.0))
-      .mul(0.55)
-      .add(pow(sunCos, float(6.0)).mul(0.14));
-    const disc = smoothstep(float(0.99935), float(0.99982), sunCos).mul(2.2);
-    const withSun = withBand.add(
-      uniforms.uSunColor
-        .mul(halo.add(disc))
-        .mul(sunVisibility)
-        .mul(smoothstep(float(-0.02), float(0.02), h)),
-    );
+    // Sun horizon scatter + HDR Mie glow + crisp solar disc (uniform-gated: 0 cost & 0 glow at midnight!)
+    If(uniforms.uSunDir.y.greaterThan(-0.14), () => {
+      const clearFactor = float(1.0).sub(uniforms.uCloudCover.mul(0.65));
+      const sunHorizonBand = exp(hClamped.mul(-7.5))
+        .mul(pow(sunCos, float(4.0)))
+        .mul(float(0.18).add(uniforms.uSunsetFactor.mul(0.55)))
+        .mul(sunHorizVis)
+        .mul(smoothstep(float(-0.06), float(0.02), h))
+        .mul(clearFactor);
 
-    // Moon & crisp Tohoku starry sky at night
-    const moonCos = max(float(0.0001), dot(dir, normalize(uniforms.uMoonDir)));
-    const moonHalo = pow(moonCos, float(36.0)).mul(0.22);
-    const moonDisc = smoothstep(float(0.99955), float(0.99986), moonCos).mul(1.15);
-    const nightUpper = uniforms.uStarAlpha.mul(smoothstep(float(0.0), float(0.02), h));
-    const withMoon = withSun.add(
-      vec3(0.82, 0.89, 1.0)
-        .mul(moonHalo.add(moonDisc))
-        .mul(nightUpper)
-        .mul(float(1.0).sub(uniforms.uCloudCover.mul(0.75))),
-    );
+      const sunVis = smoothstep(float(-0.06), float(0.04), sunDirNorm.y)
+        .mul(float(1.0).sub(uniforms.uCloudCover.mul(0.76)))
+        .mul(smoothstep(float(-0.02), float(0.015), h));
+      const mieWide = pow(sunCos, float(10.0)).mul(0.14);
+      const mieTight = pow(sunCos, float(96.0)).mul(0.62);
+      const sunCore = pow(sunCos, float(720.0)).mul(1.85);
+      const sunDisc = smoothstep(float(0.99945), float(0.99978), sunCos).mul(6.5);
 
-    const starUv = vec2(
-      atan2(dir.z, dir.x),
-      asin(clamp(dir.y, float(-1.0), float(1.0))),
-    ).mul(78.0);
-    const cell = floor(starUv);
-    const frac = fract(starUv).sub(0.5);
-    const rnd = hash21(cell);
-    const dStar = length(frac);
-    const twinkle = float(0.72).add(
-      sin(uniforms.uTime.mul(1.8).add(rnd.mul(90.0))).mul(0.28),
-    );
-    const starSpark = select(
-      rnd.greaterThan(0.968),
-      smoothstep(float(0.22), float(0.02), dStar).mul(twinkle),
-      float(0.0),
-    );
-    const starMask = uniforms.uStarAlpha
-      .mul(smoothstep(float(0.05), float(0.28), h))
-      .mul(float(1.0).sub(uniforms.uCloudCover.mul(0.85)));
-    const withStars = withMoon.add(vec3(0.9, 0.94, 1.0).mul(starSpark).mul(starMask));
+      const discTint = mix(uniforms.uSunColor, vec3(1.0, 0.98, 0.94), float(0.55));
+      const sunGlow = uniforms.uSunColor
+        .mul(sunHorizonBand.add(mieWide.add(mieTight).mul(sunVis)))
+        .add(discTint.mul(sunCore.add(sunDisc).mul(sunVis)));
+      skyCol.assign(skyCol.add(sunGlow));
+    });
 
-    // Soft layered Tohoku coastal clouds
-    const cloudUv = dir.xz
-      .div(hClamped.add(0.16))
-      .mul(0.95)
-      .add(vec2(uniforms.uTime.mul(0.0045), uniforms.uTime.mul(0.002)));
-    const nCloud = fbm4(cloudUv);
-    const thresh = mix(float(0.68), float(0.34), uniforms.uCloudCover);
-    const cloudMask = smoothstep(thresh, thresh.add(0.28), nCloud)
-      .mul(smoothstep(float(0.02), float(0.18), h))
-      .mul(smoothstep(float(0.04), float(0.08), uniforms.uCloudCover));
-    const cloudDay = mix(
-      vec3(0.95, 0.96, 0.98),
-      vec3(0.66, 0.7, 0.76),
-      uniforms.uCloudCover.mul(0.7),
-    );
-    const cloudSunset = mix(vec3(1.0, 0.62, 0.42), vec3(0.75, 0.42, 0.46), nCloud);
-    const cloudNight = vec3(0.11, 0.14, 0.2);
-    const cloudBase = mix(cloudNight, cloudDay, float(1.0).sub(uniforms.uStarAlpha));
-    const cloudCol = mix(
-      cloudBase,
-      cloudSunset,
-      uniforms.uSunsetFactor.mul(float(0.55).add(pow(sunCos, float(2.0)).mul(0.45))),
-    );
+    const moonDirNorm = normalize(uniforms.uMoonDir);
+    const moonCos = max(float(0.0001), dot(dir, moonDirNorm));
 
-    return mix(
-      withStars,
-      cloudCol,
-      cloudMask.mul(float(0.35).add(uniforms.uCloudCover.mul(0.52))),
-    );
+    // Refined night moon & seamless 3D cube-face starfield (uniform-gated: 0 GPU cycles in daytime!)
+    If(uniforms.uStarAlpha.greaterThan(0.01).and(h.greaterThan(0.01)), () => {
+      const nightClear = float(1.0).sub(uniforms.uCloudCover.mul(0.75));
+      const moonVis = uniforms.uStarAlpha
+        .mul(smoothstep(float(0.01), float(0.04), h))
+        .mul(nightClear);
+
+      // Subtle cool moonlight halo + crisp limb-darkened lunar disc with faint maria shading
+      const moonHalo = pow(moonCos, float(24.0))
+        .mul(0.045)
+        .add(pow(moonCos, float(220.0)).mul(0.22));
+      const moonDiscMask = smoothstep(float(0.99978), float(0.99990), moonCos);
+      const moonLimb = smoothstep(float(0.99978), float(0.99996), moonCos);
+      const moonLocal = dir.sub(moonDirNorm);
+      const maria = float(0.84).add(
+        sin(moonLocal.x.mul(220.0).add(moonLocal.y.mul(160.0)))
+          .mul(sin(moonLocal.z.mul(240.0).sub(moonLocal.y.mul(140.0))))
+          .mul(0.14),
+      );
+      const moonDisc = moonDiscMask
+        .mul(float(0.76).add(moonLimb.mul(0.74)))
+        .mul(maria)
+        .mul(1.75);
+      const moonContribution = vec3(0.76, 0.84, 1.0)
+        .mul(moonHalo)
+        .add(vec3(0.88, 0.92, 0.98).mul(moonDisc))
+        .mul(moonVis);
+
+      // Dominant cube-face projection (zero atan2 seam, zero zenith pinching)
+      const ad = abs(dir);
+      const isX = ad.x.greaterThanEqual(ad.y).and(ad.x.greaterThanEqual(ad.z));
+      const isY = ad.y.greaterThanEqual(ad.x).and(ad.y.greaterThanEqual(ad.z));
+      const faceUvX = dir.yz.div(max(ad.x, float(0.0001)));
+      const faceUvY = dir.xz.div(max(ad.y, float(0.0001)));
+      const faceUvZ = dir.xy.div(max(ad.z, float(0.0001)));
+      const faceUv = select(isX, faceUvX, select(isY, faceUvY, faceUvZ));
+      const faceId = select(
+        isX,
+        select(dir.x.greaterThan(0.0), float(0.0), float(1.0)),
+        select(
+          isY,
+          select(dir.y.greaterThan(0.0), float(2.0), float(3.0)),
+          select(dir.z.greaterThan(0.0), float(4.0), float(5.0)),
+        ),
+      );
+
+      // Integer scale 135 aligns cube edges with cell borders; jitter + radius strictly inside cell
+      const starGrid = faceUv.mul(135.0);
+      const cell = floor(starGrid);
+      const fCell = starGrid.sub(cell);
+      const faceInt = int(faceId);
+      const cx = int(cell.x).add(faceInt.mul(int(1024)));
+      const cy = int(cell.y).add(faceInt.mul(int(2048)));
+
+      const r0 = hash21i(cx, cy);
+      const r1 = hash21i(cx.add(int(10007)), cy.add(int(20011)));
+      const r2 = hash21i(cx.add(int(30013)), cy.add(int(40009)));
+      const r3 = hash21i(cx.add(int(50021)), cy.add(int(60013)));
+
+      const starCenter = vec2(0.24, 0.24).add(vec2(r1, r2).mul(0.52));
+      const dStar = length(fCell.sub(starCenter));
+      const starChance = smoothstep(float(0.980), float(0.9995), r0);
+      const starMag = pow(max(starChance, float(0.0001)), float(2.2));
+      const starRad = mix(float(0.14), float(0.21), starChance);
+      const spark = float(1.0).sub(smoothstep(float(0.02), starRad, dStar));
+      const starShape = spark.mul(spark);
+
+      const twinkle = float(0.76).add(
+        sin(uniforms.uTime.mul(float(1.6).add(r3.mul(2.2))).add(r3.mul(62.83))).mul(0.24),
+      );
+      const blueWhite = vec3(0.68, 0.82, 1.0);
+      const pureWhite = vec3(0.98, 0.97, 0.95);
+      const warmGold = vec3(1.0, 0.80, 0.52);
+      const starHue = mix(
+        mix(blueWhite, pureWhite, smoothstep(float(0.0), float(0.55), r3)),
+        warmGold,
+        smoothstep(float(0.55), float(1.0), r3),
+      );
+
+      // Hide stars behind the lunar disc and dim smoothly near horizon haze
+      const outsideMoon = float(1.0).sub(smoothstep(float(0.9985), float(0.99985), moonCos));
+      const starMask = uniforms.uStarAlpha
+        .mul(smoothstep(float(0.03), float(0.24), h))
+        .mul(float(1.0).sub(uniforms.uCloudCover.mul(0.82)))
+        .mul(outsideMoon);
+      const starEnergy = starMag.mul(2.8).add(starChance.mul(0.28)).mul(starShape).mul(twinkle);
+
+      skyCol.assign(skyCol.add(moonContribution).add(starHue.mul(starEnergy).mul(starMask)));
+    });
+
+    // Natural Tohoku coastal clouds (rotated-octave 4-octave FBM, crisp cumulus wisps & decks, linear space, guarded!)
+    If(h.greaterThan(0.015).and(uniforms.uCloudCover.greaterThan(0.02)), () => {
+      const cloudUv = dir.xz
+        .div(hClamped.add(0.28))
+        .mul(1.85)
+        .add(vec2(uniforms.uTime.mul(0.0085), uniforms.uTime.mul(0.0036)));
+      const nCloud = fbm4(cloudUv);
+
+      // Two-octave directional offset toward active celestial light for crisp volumetric cloud billows
+      const lightDirXZ = select(
+        uniforms.uStarAlpha.greaterThan(0.72),
+        moonDirNorm.xz,
+        sunDirNorm.xz,
+      );
+      const litUv = cloudUv.add(lightDirXZ.mul(0.22));
+      const nTowardLight = noise2(litUv)
+        .mul(0.65)
+        .add(noise2(rotOctave(litUv).mul(2.07).add(vec2(17.3, 31.7))).mul(0.35));
+
+      const thresh = mix(float(0.60), float(0.36), uniforms.uCloudCover);
+      const edgeWidth = mix(float(0.10), float(0.14), uniforms.uCloudCover);
+      const rawDensity = smoothstep(thresh, thresh.add(edgeWidth), nCloud);
+      const horizonFade = smoothstep(float(0.025), float(0.22), h);
+      const coverFade = smoothstep(float(0.02), float(0.08), uniforms.uCloudCover);
+      const cloudMask = rawDensity.mul(horizonFade).mul(coverFade);
+
+      const densityShade = float(1.0).sub(rawDensity.mul(0.28));
+      const sunLit = clamp(
+        float(0.56).add(nCloud.sub(nTowardLight).mul(2.25)).mul(densityShade),
+        float(0.0),
+        float(1.0),
+      );
+
+      // TRUE LINEAR SPACE cloud lighting palettes (ACES-ready, zero grey-mud night smudges)
+      const overcastMix = uniforms.uCloudCover.mul(0.72);
+      const dayLitTop = mix(vec3(0.96, 0.94, 0.89), vec3(0.46, 0.50, 0.56), overcastMix);
+      const dayShadowUnder = mix(vec3(0.34, 0.43, 0.56), vec3(0.20, 0.23, 0.28), overcastMix);
+      const cloudDay = mix(dayShadowUnder, dayLitTop, sunLit);
+
+      const sunsetLit = clamp(
+        sunLit.mul(0.78).add(pow(sunCos, float(2.5)).mul(0.52)),
+        float(0.0),
+        float(1.0),
+      );
+      const cloudSunset = mix(vec3(0.16, 0.08, 0.13), vec3(1.15, 0.44, 0.14), sunsetLit);
+
+      const moonRim = pow(moonCos, float(10.0))
+        .mul(0.42)
+        .add(pow(moonCos, float(36.0)).mul(0.82));
+      const cloudNight = vec3(0.006, 0.011, 0.024).add(
+        vec3(0.045, 0.068, 0.115).mul(moonRim.mul(float(0.35).add(sunLit.mul(0.65)))),
+      );
+
+      const dayWeight = float(1.0).sub(uniforms.uStarAlpha);
+      const cloudBase = mix(cloudNight, cloudDay, dayWeight);
+      const silverLining = pow(sunCos, float(10.0))
+        .mul(float(1.0).sub(rawDensity.mul(0.55)))
+        .mul(sunHorizVis)
+        .mul(float(1.0).sub(uniforms.uCloudCover.mul(0.45)));
+      const cloudCol = mix(cloudBase, cloudSunset, uniforms.uSunsetFactor.mul(0.92)).add(
+        uniforms.uSunColor.mul(silverLining).mul(0.85),
+      );
+
+      const cloudOpacity = cloudMask.mul(mix(float(0.68), float(0.92), uniforms.uCloudCover));
+      skyCol.assign(mix(skyCol, cloudCol, cloudOpacity));
+    });
+
+    return skyCol;
   });
 
   return skyFn();
@@ -363,11 +492,11 @@ export class TohokuAtmosphereController {
   readonly interiorLightsGroup = new THREE.Group();
 
   private readonly skyMat: MeshBasicNodeMaterial;
-  private readonly skyUniforms = {
-    uZenithColor: uniform(new THREE.Color(0x3a76b8)),
-    uMidColor: uniform(new THREE.Color(0x7fb4e2)),
+  private readonly skyUniforms: SkyUniforms = {
+    uZenithColor: uniform(new THREE.Color(0x2864b4)),
+    uMidColor: uniform(new THREE.Color(0x74b0e4)),
     uHorizonColor: uniform(new THREE.Color(0xd2e6f5)),
-    uGroundColor: uniform(new THREE.Color(0x283340)),
+    uGroundColor: uniform(new THREE.Color(0x5b7c96)),
     uSunDir: uniform(new THREE.Vector3(0.4, 0.5, 0.6).normalize()),
     uMoonDir: uniform(new THREE.Vector3(-0.4, 0.6, -0.5).normalize()),
     uSunColor: uniform(new THREE.Color(0xfff1d6)),
@@ -376,7 +505,7 @@ export class TohokuAtmosphereController {
     uStarAlpha: uniform(0),
     uSunsetFactor: uniform(0),
   };
-  // 2 always-on smooth close-range specular accent lights (NEVER toggle .visible -> zero shader recompile!)
+  // Lazy fallback PointLights: created & attached ONLY if !lightmapsReady fallback is entered at night
   private readonly accentLights: THREE.PointLight[] = [];
   private readonly accentTargets: THREE.Vector3[] = [];
   private readonly accentTargetIntensity: number[] = [];
@@ -384,8 +513,11 @@ export class TohokuAtmosphereController {
   private lampMaterials: THREE.MeshStandardMaterial[] = [];
   private windowMaterials: Array<{ mat: THREE.MeshStandardMaterial; baseOpacity: number }> = [];
   private lastShadowHalfSize = -1;
+  private lastShadowMap3D = false;
   private lastShadowCenter = new THREE.Vector3(1e9, 1e9, 1e9);
   private lastShadowDir = new THREE.Vector3(0, 1, 0);
+  private lastShadowPlayerPos = new THREE.Vector3(NaN, NaN, NaN);
+  private lastShadowRefreshTime = -1;
   private shadowPassActive = true;
   private shadowInvalidated = true;
 
@@ -393,28 +525,33 @@ export class TohokuAtmosphereController {
     this.shadowInvalidated = true;
   }
 
-  // World-anchored stationary shadow spotlight pools (NEVER move or rotate with playerPos!).
-  // Inactive slots set shadow.autoUpdate = false (0ms GPU shadow cost, 0 shader recompiles).
-  private readonly indoorSlots: StationarySpotSlot[] = [];
-  private readonly windowSlots: StationarySpotSlot[] = [];
+  // Unified 2-slot world-anchored stationary shadow spotlight pool (1 active + 1 cross-fade spare;
+  // picks from indoorAnchors indoors and windowAnchors outdoors; visible=false all daytime!).
+  private readonly spotSlots: StationarySpotSlot[] = [];
+  private spotsEnabled = false;
   private indoorAnchors: FixedSpotAnchor[] = [];
   private windowAnchors: FixedSpotAnchor[] = [];
   private readonly lastSpotShadowPos = new THREE.Vector3(NaN, NaN, NaN);
+  private lastSpotShadowTime = -1;
+  private pendingSpotInvalidation = false;
 
-  private readonly cZenithDay = new THREE.Color(0x3a76b8);
-  private readonly cMidDay = new THREE.Color(0x7fb4e2);
+  private readonly cZenithDay = new THREE.Color(0x2864b4);
+  private readonly cMidDay = new THREE.Color(0x74b0e4);
   private readonly cHorizDay = new THREE.Color(0xd2e6f5);
 
-  private readonly cZenithSunset = new THREE.Color(0x2d4374);
-  private readonly cMidSunset = new THREE.Color(0xb86d6a);
-  private readonly cHorizSunset = new THREE.Color(0xf69a5c);
+  private readonly cZenithSunset = new THREE.Color(0x253b6e);
+  private readonly cMidSunset = new THREE.Color(0xb86a6b);
+  private readonly cHorizSunset = new THREE.Color(0xf79958);
 
-  private readonly cZenithNight = new THREE.Color(0x070d1c);
-  private readonly cMidNight = new THREE.Color(0x101c33);
-  private readonly cHorizNight = new THREE.Color(0x1c2b47);
+  private readonly cZenithNight = new THREE.Color(0x050a18);
+  private readonly cMidNight = new THREE.Color(0x0c172d);
+  private readonly cHorizNight = new THREE.Color(0x182640);
 
-  private readonly cOvercastSky = new THREE.Color(0x8894a1);
-  private readonly cOvercastHoriz = new THREE.Color(0xb3bcc4);
+  private readonly cOvercastSky = new THREE.Color(0x8693a2);
+  private readonly cOvercastHoriz = new THREE.Color(0xb8c1ca);
+
+  private readonly cGroundDay = new THREE.Color(0x5b7c96);
+  private readonly cGroundNight = new THREE.Color(0x09101e);
 
   private readonly cSunsetTint = new THREE.Color(0xff8e47);
   private readonly cWhite = new THREE.Color(0xffffff);
@@ -422,6 +559,7 @@ export class TohokuAtmosphereController {
   private readonly tmpZen = new THREE.Color();
   private readonly tmpMid = new THREE.Color();
   private readonly tmpHor = new THREE.Color();
+  private readonly tmpGround = new THREE.Color();
   private readonly tmpSun = new THREE.Color();
   private readonly tmpSunDirNorm = new THREE.Vector3();
   private readonly tmpSunRight = new THREE.Vector3();
@@ -433,18 +571,48 @@ export class TohokuAtmosphereController {
     this.skyMat = new MeshBasicNodeMaterial();
     this.skyMat.colorNode = buildTohokuSkyNode(this.skyUniforms);
     this.skyMat.side = THREE.BackSide;
+    this.skyMat.depthTest = true;
     this.skyMat.depthWrite = false;
+    this.skyMat.transparent = false;
     this.skyMat.fog = false;
-    this.skyMat.toneMapped = false;
+    this.skyMat.toneMapped = true;
 
-    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(860, 32, 20), this.skyMat);
+    // Radius 2200m sits safely behind 1150m bay ocean and inside camera.far = 2600m.
+    // renderOrder = 10000 renders sky LAST among opaque objects (BEFORE transparent glass)
+    // so hardware Early-Z skips sky shading on all occluded indoor/terrain/building pixels!
+    this.skyMesh = new THREE.Mesh(new THREE.SphereGeometry(2200, 48, 28), this.skyMat);
     this.skyMesh.frustumCulled = false;
-    this.skyMesh.renderOrder = -10;
+    this.skyMesh.castShadow = false;
+    this.skyMesh.receiveShadow = false;
+    this.skyMesh.renderOrder = 10000;
     scene.add(this.skyMesh);
 
-    // 2 always-on gentle close-range specular accent lights (kept visible=true permanently
-    // so Three.js NEVER recompiles shaders on dusk/night/room transitions; all 600 campus
-    // lamps are illuminated campus-wide via Cycles-baked lightmaps + 3-floor probe grid).
+    // 2 unified world-anchored stationary shadow spotlights (1 active + 1 cross-fade spare).
+    // Starts visible = false in daytime (0 SpotLight fragment cost until nightFactor > 0.02).
+    for (let i = 0; i < 2; i++) {
+      const sp = new THREE.SpotLight(0xffe7c2, 0, 19.0, Math.PI * 0.44, 0.88, 1.55);
+      sp.visible = false;
+      sp.castShadow = true;
+      sp.shadow.mapSize.set(1024, 1024);
+      sp.shadow.radius = 2.0;
+      sp.shadow.camera.near = 0.45;
+      sp.shadow.camera.far = 21.0;
+      sp.shadow.camera.layers.enable(2); // Include local first-person avatar shadow!
+      sp.shadow.bias = -0.00055;
+      sp.shadow.normalBias = 0.025;
+      sp.shadow.autoUpdate = false; // Zero GPU shadow cost while idle or intensity === 0
+      sp.position.set(114, 3.0, -50);
+      sp.target.position.set(114, 0.0, -50);
+      this.interiorLightsGroup.add(sp);
+      this.interiorLightsGroup.add(sp.target);
+      this.spotSlots.push({ light: sp, lockedKey: null, intensity: 0, shadowBaked: false });
+    }
+
+    scene.add(this.interiorLightsGroup);
+  }
+
+  private ensureFallbackAccentLights(): void {
+    if (this.accentLights.length > 0) return;
     for (let i = 0; i < 2; i++) {
       const pl = new THREE.PointLight(0xffe6bc, 0, 14, 2.0);
       pl.visible = true;
@@ -453,41 +621,19 @@ export class TohokuAtmosphereController {
       this.accentTargets.push(new THREE.Vector3(96, 2.8, -50));
       this.accentTargetIntensity.push(0);
     }
+  }
 
-    const createStationarySlot = (
-      colorHex: number,
-      distance: number,
-      angle: number,
-      penumbra: number,
-      decay: number,
-    ): StationarySpotSlot => {
-      const sp = new THREE.SpotLight(colorHex, 0, distance, angle, penumbra, decay);
-      sp.visible = true;
-      sp.castShadow = true;
-      sp.shadow.mapSize.set(1024, 1024);
-      sp.shadow.camera.near = 0.45;
-      sp.shadow.camera.far = distance + 2;
-      sp.shadow.camera.layers.enable(2); // Include local first-person avatar shadow!
-      sp.shadow.bias = -0.00055;
-      sp.shadow.normalBias = 0.025;
-      sp.shadow.autoUpdate = false; // Zero GPU cost while intensity === 0
-      sp.position.set(114, 3.0, -50);
-      sp.target.position.set(114, 0.0, -50);
-      this.interiorLightsGroup.add(sp);
-      this.interiorLightsGroup.add(sp.target);
-      return { light: sp, lockedKey: null, intensity: 0, shadowBaked: false };
-    };
-
-    // 2 fixed indoor room/corridor ceiling shadow slots
-    for (let i = 0; i < 2; i++) {
-      this.indoorSlots.push(createStationarySlot(0xffe7c2, 13.5, Math.PI * 0.44, 0.88, 1.55));
+  private detachFallbackAccentLights(): void {
+    if (this.accentLights.length === 0) return;
+    for (let i = 0; i < this.accentLights.length; i++) {
+      const pl = this.accentLights[i];
+      pl.intensity = 0;
+      pl.visible = false;
+      this.interiorLightsGroup.remove(pl);
     }
-    // 2 fixed exterior classroom window-spill shadow slots
-    for (let i = 0; i < 2; i++) {
-      this.windowSlots.push(createStationarySlot(0xffdba0, 19.0, Math.PI * 0.42, 0.80, 1.50));
-    }
-
-    scene.add(this.interiorLightsGroup);
+    this.accentLights.length = 0;
+    this.accentTargets.length = 0;
+    this.accentTargetIntensity.length = 0;
   }
 
   registerCampusLamps(
@@ -538,6 +684,8 @@ export class TohokuAtmosphereController {
         pos: new THREE.Vector3(cx, floorBaseY + 3.05, cz),
         target: new THREE.Vector3(cx, floorBaseY, cz),
         probePos: new THREE.Vector3(cx, floorBaseY + 0.5, cz),
+        colorHex: 0xffe7c2,
+        decay: 1.55,
         distance: 14.0,
         angle: Math.PI * 0.44,
         penumbra: 0.88,
@@ -573,6 +721,8 @@ export class TohokuAtmosphereController {
         pos: new THREE.Vector3(lp.pos[0], isGym ? lp.pos[1] : floorBaseY + 3.0, lp.pos[2]),
         target: new THREE.Vector3(lp.pos[0], floorBaseY, lp.pos[2]),
         probePos: new THREE.Vector3(lp.pos[0], floorBaseY + 0.5, lp.pos[2]),
+        colorHex: 0xffe7c2,
+        decay: 1.55,
         distance: isGym ? 19.0 : 13.5,
         angle: Math.PI * 0.44,
         penumbra: 0.88,
@@ -624,6 +774,8 @@ export class TohokuAtmosphereController {
             pos: new THREE.Vector3(lp.pos[0], lp.pos[1] - 0.15, lp.pos[2]),
             target: new THREE.Vector3(lp.pos[0] + nx * 6.8, 0.0, lp.pos[2] + nz * 6.8),
             probePos: new THREE.Vector3(lp.pos[0] + nx * 4.6, 0.5, lp.pos[2] + nz * 4.6),
+            colorHex: 0xffdba0,
+            decay: 1.50,
             distance: 19.0,
             angle: Math.PI * 0.42,
             penumbra: 0.80,
@@ -642,7 +794,7 @@ export class TohokuAtmosphereController {
   }
 
   getShadowHalfSize(): number {
-    return this.lastShadowHalfSize > 0 ? this.lastShadowHalfSize : 58;
+    return this.lastShadowHalfSize > 0 ? this.lastShadowHalfSize : 64;
   }
 
   update(params: {
@@ -682,8 +834,8 @@ export class TohokuAtmosphereController {
       scene,
     } = params;
 
-    // Keep sky dome centered around camera so player never approaches dome wall
-    this.skyMesh.position.set(cameraPos.x, 0, cameraPos.z);
+    // Keep sky dome centered on full camera position so horizon stays at eye-level on 2F/3F & 3D Map
+    this.skyMesh.position.copy(cameraPos);
 
     const { dayFactor, sunsetFactor, nightFactor, sunDir, moonDir } = sunState;
     const weatherOvercast =
@@ -703,19 +855,29 @@ export class TohokuAtmosphereController {
     this.tmpMid.lerp(this.cOvercastSky, cloudTint);
     this.tmpHor.lerp(this.cOvercastHoriz, cloudTint);
 
+    // Below-horizon coastal sea-haze tone blended toward horizon fog for seamless 3D Map backdrops
+    this.tmpGround
+      .copy(this.cGroundNight)
+      .lerp(this.cGroundDay, dayFactor)
+      .lerp(this.tmpHor, 0.38);
+
     this.tmpSun.setHex(0xfff5e4).lerp(this.cSunsetTint, sunsetFactor);
+
+    // Decouple star/moon sky visibility from indoor nightFactor using civil/nautical twilight
+    // so golden-hour sunset (alt > -1°) never renders stars or moon above a visible sun!
+    const starAlpha = 1 - smoothstepScalar(-6.5, -1.0, sunState.altitudeDeg);
 
     const u = this.skyUniforms;
     u.uZenithColor.value.copy(this.tmpZen);
     u.uMidColor.value.copy(this.tmpMid);
     u.uHorizonColor.value.copy(this.tmpHor);
-    u.uGroundColor.value.copy(this.tmpHor).multiplyScalar(0.32);
+    u.uGroundColor.value.copy(this.tmpGround);
     u.uSunDir.value.copy(sunDir);
     u.uMoonDir.value.copy(moonDir);
     u.uSunColor.value.copy(this.tmpSun);
     u.uTime.value = elapsedSec;
     u.uCloudCover.value = weatherOvercast;
-    u.uStarAlpha.value = nightFactor;
+    u.uStarAlpha.value = starAlpha;
     u.uSunsetFactor.value = sunsetFactor;
 
     // Matching exponential distance haze (subtle so Tohoku bay & hills stay crisp)
@@ -732,80 +894,108 @@ export class TohokuAtmosphereController {
       scene.fog.density = fogDensity;
     }
 
-    // Texel-Snapped Local Directional Sun/Moon Shadow Frustum + Smart Dirty Updates:
-    // - Indoors: d=34m -> ~3.3cm/texel crisp window/desk/door/character shadows (~85% fewer shadow tris!)
-    // - Outdoors: d=58m -> ~5.6cm/texel crisp courtyard/wing/tree shadows
-    // - 3D Map: d=155m -> whole-campus bird's-eye coverage
-    // Light-space texel snapping guarantees ZERO shadow edge crawling while walking,
-    // and autoUpdate=false avoids re-rendering shadows on frames where nothing moved!
+    // Coarse Texel-Quantized Sun/Moon Shadow Frustum with Hysteresis + 30 Hz Movement Throttling:
+    // - Indoors: d=38m (9m hysteresis margin before recenter)
+    // - Outdoors: d=64m (15m hysteresis margin before recenter)
+    // - 3D Map: d=155m whole-campus bird's-eye coverage
+    // Light-space texel snapping guarantees ZERO shadow edge swim on recenter;
+    // stationary frames perform 0 shadow passes, walking refreshes player shadow at <= 30 Hz.
     const activeDir = nightFactor > 0.72 ? moonDir : sunDir;
     const lightElevY = Math.max(0.24, activeDir.y);
     this.tmpSunDirNorm.set(activeDir.x, lightElevY, activeDir.z).normalize();
 
-    const desiredHalfSize = map3DMode ? 155 : isIndoors ? 34 : 58;
+    const desiredHalfSize = map3DMode ? 155 : isIndoors ? 38 : 64;
     const wasInvalidated = Boolean(forceShadowRefresh) || this.shadowInvalidated;
-    let shadowDirty = wasInvalidated;
     this.shadowInvalidated = false;
 
-    if (desiredHalfSize !== this.lastShadowHalfSize) {
+    const frustumChanged =
+      desiredHalfSize !== this.lastShadowHalfSize || map3DMode !== this.lastShadowMap3D;
+    if (frustumChanged) {
       this.lastShadowHalfSize = desiredHalfSize;
+      this.lastShadowMap3D = map3DMode;
       sunLight.shadow.camera.left = -desiredHalfSize;
       sunLight.shadow.camera.right = desiredHalfSize;
       sunLight.shadow.camera.top = desiredHalfSize;
       sunLight.shadow.camera.bottom = -desiredHalfSize;
       sunLight.shadow.camera.updateProjectionMatrix();
-      shadowDirty = true;
     }
 
-    if (map3DMode) {
-      this.tmpSnapCenter.set(140, 0, -58);
-    } else {
-      // Snap focus center in light-space (right, up) to exact shadow-texel increments
-      this.tmpSunRight.crossVectors(this.tmpWorldUp, this.tmpSunDirNorm);
-      if (this.tmpSunRight.lengthSq() < 1e-4) {
-        this.tmpSunRight.set(1, 0, 0);
-      } else {
-        this.tmpSunRight.normalize();
-      }
-      this.tmpSunUp.crossVectors(this.tmpSunDirNorm, this.tmpSunRight).normalize();
+    const sunDirChanged =
+      !Number.isFinite(this.lastShadowCenter.x) ||
+      this.lastShadowCenter.x > 1e8 ||
+      this.tmpSunDirNorm.distanceToSquared(this.lastShadowDir) > 0.003 * 0.003;
+    const recenterRadius = isIndoors ? 9.0 : 15.0;
+    const playerDrifted =
+      !map3DMode &&
+      playerPos.distanceToSquared(this.lastShadowCenter) > recenterRadius * recenterRadius;
+    const recentered = frustumChanged || sunDirChanged || playerDrifted;
 
-      const shadowRes = Math.max(512, sunLight.shadow.mapSize.x || 2048);
-      const texelWorld = (desiredHalfSize * 2) / shadowRes;
-      const uProj = playerPos.dot(this.tmpSunRight);
-      const vProj = playerPos.dot(this.tmpSunUp);
-      const dProj = playerPos.dot(this.tmpSunDirNorm);
-      const uSnap = Math.round(uProj / texelWorld) * texelWorld;
-      const vSnap = Math.round(vProj / texelWorld) * texelWorld;
-
-      this.tmpSnapCenter
-        .set(0, 0, 0)
-        .addScaledVector(this.tmpSunRight, uSnap)
-        .addScaledVector(this.tmpSunUp, vSnap)
-        .addScaledVector(this.tmpSunDirNorm, dProj);
-    }
-
-    if (
-      this.tmpSnapCenter.distanceToSquared(this.lastShadowCenter) > 1e-4 ||
-      this.tmpSunDirNorm.distanceToSquared(this.lastShadowDir) > 1e-6
-    ) {
-      this.lastShadowCenter.copy(this.tmpSnapCenter);
+    if (recentered) {
       this.lastShadowDir.copy(this.tmpSunDirNorm);
-      shadowDirty = true;
+      if (map3DMode) {
+        this.tmpSnapCenter.set(140, 0, -58);
+      } else {
+        // Snap focus center in light-space (right, up) to exact shadow-texel increments
+        this.tmpSunRight.crossVectors(this.tmpWorldUp, this.lastShadowDir);
+        if (this.tmpSunRight.lengthSq() < 1e-4) {
+          this.tmpSunRight.set(1, 0, 0);
+        } else {
+          this.tmpSunRight.normalize();
+        }
+        this.tmpSunUp.crossVectors(this.lastShadowDir, this.tmpSunRight).normalize();
+
+        const shadowRes = Math.max(512, sunLight.shadow.mapSize.x || 2048);
+        const texelWorld = (desiredHalfSize * 2) / shadowRes;
+        const uProj = playerPos.dot(this.tmpSunRight);
+        const vProj = playerPos.dot(this.tmpSunUp);
+        const dProj = playerPos.dot(this.lastShadowDir);
+        const uSnap = Math.round(uProj / texelWorld) * texelWorld;
+        const vSnap = Math.round(vProj / texelWorld) * texelWorld;
+        const dSnap = Math.round(dProj / texelWorld) * texelWorld;
+
+        this.tmpSnapCenter
+          .set(0, 0, 0)
+          .addScaledVector(this.tmpSunRight, uSnap)
+          .addScaledVector(this.tmpSunUp, vSnap)
+          .addScaledVector(this.lastShadowDir, dSnap);
+      }
+      this.lastShadowCenter.copy(this.tmpSnapCenter);
+
+      // Keep sunLight locked to the exact shadow-baked center & dir (zero shadow matrix drift!)
+      sunLight.position.set(
+        this.lastShadowCenter.x + this.lastShadowDir.x * 190,
+        this.lastShadowCenter.y + this.lastShadowDir.y * 190,
+        this.lastShadowCenter.z + this.lastShadowDir.z * 190,
+      );
+      sunLight.target.position.copy(this.lastShadowCenter);
+      sunLight.target.updateMatrixWorld();
     }
 
-    sunLight.position.set(
-      this.tmpSnapCenter.x + this.tmpSunDirNorm.x * 190,
-      this.tmpSnapCenter.y + this.tmpSunDirNorm.y * 190,
-      this.tmpSnapCenter.z + this.tmpSunDirNorm.z * 190,
-    );
-    sunLight.target.position.copy(this.tmpSnapCenter);
-    sunLight.target.updateMatrixWorld();
+    const isMoonShadow = nightFactor > 0.72;
+    const sunMoveThreshSq = isMoonShadow ? 0.05 * 0.05 : 0.015 * 0.015;
+    const playerMovedForSun =
+      !Number.isFinite(this.lastShadowPlayerPos.x) ||
+      playerPos.distanceToSquared(this.lastShadowPlayerPos) > sunMoveThreshSq;
+    const immediateSunRefresh = wasInvalidated || recentered;
+    // Indoors at night, ceiling SpotLight + baked lightmap dominate: skip nocturnal moonlight walk
+    // shadow passes completely; outdoors at night, throttle moonlight walk shadow refresh to ~8 Hz (0.12s).
+    const sunWalkInterval = isMoonShadow ? (isIndoors ? Infinity : 0.12) : 0.033;
+    const throttledSunRefresh =
+      playerMovedForSun &&
+      Number.isFinite(sunWalkInterval) &&
+      (this.lastShadowRefreshTime < 0 || elapsedSec - this.lastShadowRefreshTime >= sunWalkInterval);
+    const shadowDirty = immediateSunRefresh || throttledSunRefresh;
+    if (shadowDirty) {
+      this.lastShadowRefreshTime = elapsedSec;
+      this.lastShadowPlayerPos.copy(playerPos);
+    }
 
     sunLight.shadow.autoUpdate = false;
-    if (shadowDirty && sunLight.castShadow) {
+    const sunShadowUpdated = shadowDirty && sunLight.castShadow;
+    if (sunShadowUpdated) {
       sunLight.shadow.needsUpdate = true;
     }
-    this.shadowPassActive = shadowDirty && sunLight.castShadow;
+    this.shadowPassActive = sunShadowUpdated;
 
     const cloudSunDamp = 1 - weatherOvercast * 0.45;
     if (nightFactor > 0.72) {
@@ -838,15 +1028,19 @@ export class TohokuAtmosphereController {
       entry.mat.opacity = Math.min(0.62, entry.baseOpacity + 0.14 * nightFactor);
     }
 
-    // When whole-map baked light volumes are active, keep dynamic PointLights strictly at 0
-    // so walking anywhere across the campus NEVER triggers light-source jumps or wall bleed!
-    if (lightmapsReady || !lampOn || this.lampSpots.length === 0) {
+    // When whole-map baked light volumes are active, keep ZERO dynamic PointLights attached
+    // (0 PointLight fragment cost; lazy-create only if !lightmapsReady fallback is actually entered).
+    if (lightmapsReady) {
+      this.detachFallbackAccentLights();
+    } else if (!lampOn || this.lampSpots.length === 0) {
       for (let i = 0; i < this.accentLights.length; i++) {
         this.accentLights[i].intensity = 0;
+        this.accentLights[i].visible = false;
         this.accentTargetIntensity[i] = 0;
       }
     } else {
-      // Graceful fallback ONLY if baked volume textures failed to load
+      // Graceful fallback ONLY if baked volume textures are not loaded
+      this.ensureFallbackAccentLights();
       let best1: LampSpotMeta | null = null;
       let best2: LampSpotMeta | null = null;
       let score1 = Infinity;
@@ -875,6 +1069,7 @@ export class TohokuAtmosphereController {
       const smoothK = 1 - Math.exp(-6 * Math.max(0.001, dt));
       for (let i = 0; i < this.accentLights.length; i++) {
         const pl = this.accentLights[i];
+        pl.visible = true;
         const pick = picks[i];
         if (pick) {
           this.accentTargets[i].set(pick.pos[0], pick.pos[1], pick.pos[2]);
@@ -888,24 +1083,70 @@ export class TohokuAtmosphereController {
       }
     }
 
-    // ==================== Additive Dynamic Shadows on Top of Baked Whole-Map Volume ====================
-    const spotShadowDirty =
-      wasInvalidated ||
-      !Number.isFinite(this.lastSpotShadowPos.x) ||
-      playerPos.distanceToSquared(this.lastSpotShadowPos) > 0.0012;
-    if (spotShadowDirty) {
-      this.lastSpotShadowPos.copy(playerPos);
+    // ==================== Unified Stationary Night Shadow Spotlights (Day/Night Visibility Gated) ====================
+    const isNight = nightFactor > 0.02;
+    if (isNight && !this.spotsEnabled) {
+      this.spotsEnabled = true;
+      for (let s = 0; s < this.spotSlots.length; s++) {
+        this.spotSlots[s].light.visible = true;
+      }
     }
 
-    this.updateDynamicShadowSpotlights({
-      dt,
-      nightFactor,
-      playerPos,
-      playerFloor,
-      isIndoors,
-      map3DMode,
-      spotShadowDirty,
-    });
+    if (this.spotsEnabled) {
+      if (wasInvalidated) {
+        this.pendingSpotInvalidation = true;
+      }
+
+      // Stagger against sunLight so at most 1 shadow pass fires per frame (prevents night walk DC spikes!).
+      let spotShadowDirty = false;
+      if (!sunShadowUpdated) {
+        const playerMovedForSpot =
+          !Number.isFinite(this.lastSpotShadowPos.x) ||
+          playerPos.distanceToSquared(this.lastSpotShadowPos) > 0.08 * 0.08;
+        const spotCooldownReady =
+          this.lastSpotShadowTime < 0 || elapsedSec - this.lastSpotShadowTime >= 0.033;
+        if (this.pendingSpotInvalidation || (playerMovedForSpot && spotCooldownReady)) {
+          spotShadowDirty = true;
+          this.pendingSpotInvalidation = false;
+          this.lastSpotShadowPos.copy(playerPos);
+          this.lastSpotShadowTime = elapsedSec;
+        }
+      }
+
+      this.updateDynamicShadowSpotlights({
+        dt,
+        nightFactor,
+        playerPos,
+        playerFloor,
+        isIndoors,
+        map3DMode,
+        spotShadowDirty,
+        sunShadowUpdated,
+      });
+
+      // Turn SpotLights completely invisible once daytime arrives and both slots finish fading to 0
+      if (!isNight) {
+        let anyLit = false;
+        for (let s = 0; s < this.spotSlots.length; s++) {
+          if (this.spotSlots[s].intensity > 0.02) {
+            anyLit = true;
+            break;
+          }
+        }
+        if (!anyLit) {
+          this.spotsEnabled = false;
+          this.pendingSpotInvalidation = false;
+          for (let s = 0; s < this.spotSlots.length; s++) {
+            const slot = this.spotSlots[s];
+            slot.intensity = 0;
+            slot.lockedKey = null;
+            slot.shadowBaked = false;
+            slot.light.intensity = 0;
+            slot.light.visible = false;
+          }
+        }
+      }
+    }
 
     return 0.98 + 0.14 * dayFactor;
   }
@@ -916,13 +1157,14 @@ export class TohokuAtmosphereController {
    * - If an anchor remains in the active set, it stays locked to the exact same slot.
    * - A slot only snaps to a new world anchor AFTER smoothly fading down to ~0.
    * - All stationary slots keep shadow.autoUpdate = false and ONLY refresh on anchor change,
-   *   player movement, or door/scene invalidation (0 extra shadow passes while idle at night).
+   *   throttled player movement (> 8cm @ <= 30 Hz), or door/scene invalidation.
    */
   private updateStationaryPool(
     slots: StationarySpotSlot[],
     desired: Array<{ anchor: FixedSpotAnchor; targetIntensity: number }>,
     dt: number,
     spotShadowDirty: boolean,
+    sunShadowUpdated: boolean,
   ): boolean {
     const smoothK = 1 - Math.exp(-6.5 * Math.max(0.001, dt));
     const matchedSlot = new Array<boolean>(slots.length).fill(false);
@@ -962,6 +1204,8 @@ export class TohokuAtmosphereController {
           matchedDesired[d] = true;
           slot.lockedKey = next.anchor.key;
           const sp = slot.light;
+          sp.color.setHex(next.anchor.colorHex);
+          sp.decay = next.anchor.decay;
           sp.position.copy(next.anchor.pos);
           sp.target.position.copy(next.anchor.target);
           sp.target.updateMatrixWorld();
@@ -976,7 +1220,9 @@ export class TohokuAtmosphereController {
       }
     }
 
-    // Apply intensity & dirty-driven shadow gating (autoUpdate ALWAYS false)
+    // Apply intensity & dirty-driven shadow gating (autoUpdate ALWAYS false).
+    // Fading-out slots (!matchedSlot[s]) reuse their already-baked shadow map (0 extra shadow passes),
+    // and walk refreshes are staggered against sunLight so at most 1 shadow pass fires per frame.
     let anyShadowUpdated = false;
     for (let s = 0; s < slots.length; s++) {
       const slot = slots[s];
@@ -985,7 +1231,10 @@ export class TohokuAtmosphereController {
       sp.intensity = active ? slot.intensity : 0;
       sp.shadow.autoUpdate = false;
       if (active) {
-        if (reassigned[s] || spotShadowDirty || !slot.shadowBaked) {
+        const needsInitialBake = reassigned[s] || !slot.shadowBaked;
+        const needsWalkRefresh =
+          matchedSlot[s] && spotShadowDirty && !sunShadowUpdated && !anyShadowUpdated;
+        if (needsInitialBake || needsWalkRefresh) {
           sp.shadow.needsUpdate = true;
           slot.shadowBaked = true;
           anyShadowUpdated = true;
@@ -998,10 +1247,9 @@ export class TohokuAtmosphereController {
   }
 
   /**
-   * Drives 2 strictly world-anchored stationary shadow spotlight pools on top of the seamless baked volume:
-   *  1. indoorSlots (1 active + 1 cross-fade spare): fixed room-center & corridor ceiling anchors.
-   *  2. windowSlots (1 active + 1 cross-fade spare): fixed outward-facing 1F classroom windows.
-   * Steady state activates at most 1 spotlight with dirty-only shadow updates.
+   * Drives the unified 2-slot world-anchored stationary shadow spotlight pool (1 active + 1 cross-fade spare):
+   * selects the nearest indoor ceiling anchor when indoors or nearest exterior 1F window-spill anchor outdoors.
+   * Steady state activates at most 1 spotlight with staggered dirty-only shadow updates.
    */
   private updateDynamicShadowSpotlights(opts: {
     dt: number;
@@ -1011,16 +1259,26 @@ export class TohokuAtmosphereController {
     isIndoors: boolean;
     map3DMode: boolean;
     spotShadowDirty: boolean;
+    sunShadowUpdated: boolean;
   }): void {
-    const { dt, nightFactor, playerPos, playerFloor, isIndoors, map3DMode, spotShadowDirty } = opts;
+    const {
+      dt,
+      nightFactor,
+      playerPos,
+      playerFloor,
+      isIndoors,
+      map3DMode,
+      spotShadowDirty,
+      sunShadowUpdated,
+    } = opts;
     const nightActive = nightFactor > 0.03 && !map3DMode;
 
-    // ---- 1. Stationary Indoor Ceiling Anchors (1 nearest active; 2nd slot reserved for fade-out) ----
-    const desiredIndoor: Array<{ anchor: FixedSpotAnchor; targetIntensity: number; distSq: number }> = [];
-    if (nightActive && isIndoors && this.indoorAnchors.length > 0) {
-      for (let i = 0; i < this.indoorAnchors.length; i++) {
-        const a = this.indoorAnchors[i];
-        if (a.floor !== playerFloor) continue;
+    const desired: Array<{ anchor: FixedSpotAnchor; targetIntensity: number; distSq: number }> = [];
+    if (nightActive) {
+      const anchors = isIndoors ? this.indoorAnchors : this.windowAnchors;
+      for (let i = 0; i < anchors.length; i++) {
+        const a = anchors[i];
+        if (isIndoors && a.floor !== playerFloor) continue;
         const dx = a.probePos.x - playerPos.x;
         const dz = a.probePos.z - playerPos.z;
         const distSq = dx * dx + dz * dz;
@@ -1029,40 +1287,23 @@ export class TohokuAtmosphereController {
         const fade = 1 - smoothstepScalar(a.fadeInner, a.fadeOuter, dist);
         const inten = a.baseIntensity * nightFactor * fade;
         if (inten > 0.05) {
-          desiredIndoor.push({ anchor: a, targetIntensity: inten, distSq });
+          desired.push({ anchor: a, targetIntensity: inten, distSq });
         }
       }
-      desiredIndoor.sort((a, b) => a.distSq - b.distSq);
-      if (desiredIndoor.length > 1) {
-        desiredIndoor.length = 1;
+      desired.sort((a, b) => a.distSq - b.distSq);
+      if (desired.length > 1) {
+        desired.length = 1;
       }
     }
-    const indoorUpdated = this.updateStationaryPool(this.indoorSlots, desiredIndoor, dt, spotShadowDirty);
 
-    // ---- 2. Stationary Exterior Window-Spill Anchors (1 nearest active; 2nd slot reserved for fade-out) ----
-    const desiredWindows: Array<{ anchor: FixedSpotAnchor; targetIntensity: number; distSq: number }> = [];
-    if (nightActive && !isIndoors && this.windowAnchors.length > 0) {
-      for (let i = 0; i < this.windowAnchors.length; i++) {
-        const a = this.windowAnchors[i];
-        const dx = a.probePos.x - playerPos.x;
-        const dz = a.probePos.z - playerPos.z;
-        const distSq = dx * dx + dz * dz;
-        if (distSq >= a.fadeOuter * a.fadeOuter) continue;
-        const dist = Math.sqrt(distSq);
-        const fade = 1 - smoothstepScalar(a.fadeInner, a.fadeOuter, dist);
-        const inten = a.baseIntensity * nightFactor * fade;
-        if (inten > 0.05) {
-          desiredWindows.push({ anchor: a, targetIntensity: inten, distSq });
-        }
-      }
-      desiredWindows.sort((a, b) => a.distSq - b.distSq);
-      if (desiredWindows.length > 1) {
-        desiredWindows.length = 1;
-      }
-    }
-    const windowUpdated = this.updateStationaryPool(this.windowSlots, desiredWindows, dt, spotShadowDirty);
-
-    if (indoorUpdated || windowUpdated) {
+    const spotUpdated = this.updateStationaryPool(
+      this.spotSlots,
+      desired,
+      dt,
+      spotShadowDirty,
+      sunShadowUpdated,
+    );
+    if (spotUpdated) {
       this.shadowPassActive = true;
     }
   }
