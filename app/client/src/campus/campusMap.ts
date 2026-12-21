@@ -131,7 +131,7 @@ export class CampusFloorplanSurface {
     this.worldMaxX = meta.grid_w * meta.cell_m;
     this.worldMaxY = meta.grid_h * meta.cell_m;
 
-    for (const fnum of [1, 2, 3]) {
+    for (const fnum of [1, 2, 3, 4]) {
       const c = document.createElement("canvas");
       c.width = meta.grid_w * this.scale;
       c.height = meta.grid_h * this.scale;
@@ -170,26 +170,28 @@ export class CampusFloorplanSurface {
       const rp = this.worldToPixel(rm.center[0], rm.center[2]);
       drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, 6.8, 3.6);
     }
-    if (fnum === 1 && this.meta.open_standalone_bounds) {
-      ctx.font = "600 7.4px system-ui, sans-serif";
+    if (this.meta.open_standalone_bounds) {
+      ctx.font = "600 7.2px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillStyle = "#2f4258";
-      const g1 = this.meta.open_standalone_bounds.gym_1;
-      if (g1) {
-        const gp = this.worldToPixel(
-          0.5 * (g1.minX + g1.maxX),
-          0.5 * (g1.minZ + g1.maxZ),
+      const labelMap: Record<string, string> = {
+        gym_1: "第一体育馆",
+        playground: "操场",
+        canteen: "食堂",
+        museum: "校史馆",
+        observatory: fnum === 4 ? "天文台穹顶" : "天文台",
+        rooftop_terrace: "观海天台",
+      };
+      for (const [key, zone] of Object.entries(this.meta.open_standalone_bounds)) {
+        if (!zone) continue;
+        const allowed = zone.floors && zone.floors.length > 0 ? zone.floors : [1];
+        if (!allowed.includes(fnum)) continue;
+        const p = this.worldToPixel(
+          0.5 * (zone.minX + zone.maxX),
+          0.5 * (zone.minZ + zone.maxZ),
         );
-        ctx.fillText("第一体育馆", gp.px, gp.py);
-      }
-      const pg = this.meta.open_standalone_bounds.playground;
-      if (pg) {
-        const pp = this.worldToPixel(
-          0.5 * (pg.minX + pg.maxX),
-          0.5 * (pg.minZ + pg.maxZ),
-        );
-        ctx.fillText("操场", pp.px, pp.py);
+        ctx.fillText(labelMap[key] || zone.label || key, p.px, p.py);
       }
     }
   }
@@ -214,71 +216,70 @@ export class CampusFloorplanSurface {
     ctx.fillStyle = fnum === 1 ? "#ecebe4" : "#e3e5e8";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    for (let r = 0; r < grid_h; r++) {
-      for (let c = 0; c < grid_w; c++) {
-        const idx = r * grid_w + c;
-        const cid = grid[idx];
-        const rid = roomGrid[idx];
+    if (fg || fnum === 1) {
+      for (let r = 0; r < grid_h; r++) {
+        for (let c = 0; c < grid_w; c++) {
+          const idx = r * grid_w + c;
+          const cid = grid[idx];
+          const rid = roomGrid[idx];
 
-        let fill = "";
-        if (rid > 0) {
-          fill = "#d3e2ef";
-        } else if (
-          cid === ct.corridor ||
-          (ct.skybridge !== undefined && cid === ct.skybridge)
-        ) {
-          fill = "#faf9f5";
-        } else if (cid === ct.stair) {
-          fill = "#b8cbe0";
-        } else if (ct.atrium !== undefined && cid === ct.atrium) {
-          fill = "#d8dce2";
-        } else if (fnum === 1) {
-          if (cid === ct.courtyard) fill = "#dfe8df";
-          else if (cid === ct.road) fill = "#e3e1d8";
-          else if (cid === ct.parking) fill = "#d8d8d2";
-          else if (cid === ct.orange_l || cid === ct.orange_d) fill = "#d6d3c9";
-        }
+          let fill = "";
+          if (rid > 0) {
+            fill = "#d3e2ef";
+          } else if (
+            cid === ct.corridor ||
+            (ct.skybridge !== undefined && cid === ct.skybridge)
+          ) {
+            fill = "#faf9f5";
+          } else if (cid === ct.stair) {
+            fill = "#b8cbe0";
+          } else if (ct.atrium !== undefined && cid === ct.atrium) {
+            fill = "#d8dce2";
+          } else if (fnum === 1) {
+            if (cid === ct.courtyard) fill = "#dfe8df";
+            else if (cid === ct.road) fill = "#e3e1d8";
+            else if (cid === ct.parking) fill = "#d8d8d2";
+            else if (cid === ct.orange_l || cid === ct.orange_d) fill = "#d6d3c9";
+          }
 
-        if (fill) {
-          ctx.fillStyle = fill;
-          ctx.fillRect(c * s, r * s, s, s);
+          if (fill) {
+            ctx.fillStyle = fill;
+            ctx.fillRect(c * s, r * s, s, s);
+          }
         }
       }
     }
 
-    // Highlight open 1F Playground (操场) & First Gymnasium (第一体育馆) cleanly
-    if (fnum === 1 && this.meta.open_standalone_bounds) {
-      const pg = this.meta.open_standalone_bounds.playground;
-      if (pg) {
-        const tl = this.worldToPixel(pg.minX, pg.minZ);
-        const br = this.worldToPixel(pg.maxX, pg.maxZ);
+    // Highlight open standalone venues & 4F rooftop terrace cleanly across their active floors
+    if (this.meta.open_standalone_bounds) {
+      for (const [key, zone] of Object.entries(this.meta.open_standalone_bounds)) {
+        if (!zone) continue;
+        const allowed = zone.floors && zone.floors.length > 0 ? zone.floors : [1];
+        if (!allowed.includes(fnum)) continue;
+        const tl = this.worldToPixel(zone.minX, zone.minZ);
+        const br = this.worldToPixel(zone.maxX, zone.maxZ);
         const x = Math.min(tl.px, br.px);
         const y = Math.min(tl.py, br.py);
         const w = Math.abs(br.px - tl.px);
         const h = Math.abs(br.py - tl.py);
-        ctx.fillStyle = "#d5e4cf";
-        ctx.fillRect(x, y, w, h);
-        ctx.strokeStyle = "#d4a595";
-        ctx.lineWidth = Math.max(4, s * 2.2);
-        const padX = w * 0.14;
-        const padY = h * 0.13;
-        const rw = Math.max(4, w - padX * 2);
-        const rh = Math.max(4, h - padY * 2);
-        const rad = Math.min(rw, rh) * 0.45;
-        ctx.beginPath();
-        ctx.roundRect(x + padX, y + padY, rw, rh, rad);
-        ctx.stroke();
-      }
-      const g1 = this.meta.open_standalone_bounds.gym_1;
-      if (g1) {
-        const tl = this.worldToPixel(g1.minX, g1.minZ);
-        const br = this.worldToPixel(g1.maxX, g1.maxZ);
-        const x = Math.min(tl.px, br.px);
-        const y = Math.min(tl.py, br.py);
-        const w = Math.abs(br.px - tl.px);
-        const h = Math.abs(br.py - tl.py);
-        ctx.fillStyle = "#d3e2ef";
-        ctx.fillRect(x, y, w, h);
+
+        if (key === "playground") {
+          ctx.fillStyle = "#d5e4cf";
+          ctx.fillRect(x, y, w, h);
+          ctx.strokeStyle = "#d4a595";
+          ctx.lineWidth = Math.max(4, s * 2.2);
+          const padX = w * 0.14;
+          const padY = h * 0.13;
+          const rw = Math.max(4, w - padX * 2);
+          const rh = Math.max(4, h - padY * 2);
+          const rad = Math.min(rw, rh) * 0.45;
+          ctx.beginPath();
+          ctx.roundRect(x + padX, y + padY, rw, rh, rad);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = key === "rooftop_terrace" ? "#dbe7ec" : "#d3e2ef";
+          ctx.fillRect(x, y, w, h);
+        }
       }
     }
 
@@ -713,7 +714,7 @@ export class CampusFullMapOverlay {
     const is3D = this.viewMode === "3d";
     const modeTitle = is3D
       ? "千歳桜学園 · 3D 立体地图"
-      : `千歳桜学園 · 2D 平面视图 · ${this.viewFloor}F`;
+      : `千歳桜学園 · 2D 平面视图 · ${this.viewFloor === 4 ? "RF 屋上" : `${this.viewFloor}F`}`;
 
     this.opts.rootEl.innerHTML = `
       <div class="fullmap-overlay ${is3D ? "mode-3d" : "mode-2d"}" role="dialog" aria-label="千歳桜学園地图">
@@ -744,6 +745,7 @@ export class CampusFullMapOverlay {
               ${LOCATE_ARROW_SVG}
             </button>
             <div class="cmap-cap-divider" aria-hidden="true"></div>
+            <button type="button" class="cmap-cap-btn ${!is3D && this.viewFloor === 4 ? "active" : ""}" data-map-floor="4" title="屋上天台 / 4F">RF</button>
             <button type="button" class="cmap-cap-btn ${!is3D && this.viewFloor === 3 ? "active" : ""}" data-map-floor="3" title="三层 3F">3F</button>
             <button type="button" class="cmap-cap-btn ${!is3D && this.viewFloor === 2 ? "active" : ""}" data-map-floor="2" title="二层 2F">2F</button>
             <button type="button" class="cmap-cap-btn ${!is3D && this.viewFloor === 1 ? "active" : ""}" data-map-floor="1" title="一层 1F">1F</button>

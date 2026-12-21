@@ -151,10 +151,10 @@ export class CampusInteractables {
     const floorY = (f: number) =>
       meta.floors?.[String(f)]?.floor_y ?? meta.floor1_y + (f - 1) * (meta.floor_height ?? 3.6);
 
-    // 1. Animated 3D Doors for ALL openable 1F / 2F / 3F doorways (GPU-Instanced!)
+    // 1. Animated 3D Doors for ALL openable 1F / 2F / 3F / 4F & standalone doorways (GPU-Instanced!)
     for (const door of meta.doors || []) {
       if (!door.openable) continue;
-      this.createAnimatedDoor(door);
+      this.createAnimatedDoor(door, floorY);
     }
     this.finalizeDoorInstancedPools();
 
@@ -187,7 +187,7 @@ export class CampusInteractables {
       );
     }
 
-    // 5. Exact Chair Interactive Spots across 1F / 2F / 3F (sitting is strictly chair-only!)
+    // 5. Exact Chair Interactive Spots across 1F / 2F / 3F / 4F & standalone venues (sitting is strictly chair-only!)
     for (const ch of meta.chairs || []) {
       const pos = new THREE.Vector3(ch.pos[0], ch.pos[1], ch.pos[2]);
       const standPos = new THREE.Vector3(ch.standPos[0], ch.standPos[1], ch.standPos[2]);
@@ -514,9 +514,20 @@ export class CampusInteractables {
     );
   }
 
-  private createAnimatedDoor(door: DoorMeta): void {
+  private createAnimatedDoor(door: DoorMeta, floorY: (f: number) => number): void {
     const baseRotY = door.axis === "X" ? 0 : -Math.PI / 2;
-    const fl = door.floor || inferFloorFromNameAndY(door.id, door.center[1]);
+    const fl =
+      door.floor !== undefined && Number.isFinite(door.floor)
+        ? door.floor
+        : inferFloorFromNameAndY(door.id, door.center[1]);
+    const fallbackY = floorY(fl > 0 ? fl : 1);
+    const hingeY0 = Number.isFinite(door.p0[1])
+      ? door.p0[1]
+      : Number.isFinite(door.center[1])
+        ? door.center[1]
+        : fallbackY;
+    const hingeY1 = Number.isFinite(door.p1[1]) ? door.p1[1] : hingeY0;
+    const spotY = Number.isFinite(door.center[1]) ? door.center[1] : hingeY0;
     const leaves: InstancedDoorLeafRef[] = [];
 
     if (door.isDouble) {
@@ -528,7 +539,7 @@ export class CampusInteractables {
           door.height,
           door.isGlass,
           door.p0[0],
-          door.p0[1],
+          hingeY0,
           door.p0[2],
           baseRotY,
           1,
@@ -542,7 +553,7 @@ export class CampusInteractables {
           door.height,
           door.isGlass,
           door.p1[0],
-          door.p1[1],
+          hingeY1,
           door.p1[2],
           baseRotY + Math.PI,
           -1,
@@ -556,7 +567,7 @@ export class CampusInteractables {
           door.height,
           door.isGlass,
           door.p0[0],
-          door.p0[1],
+          hingeY0,
           door.p0[2],
           baseRotY,
           1,
@@ -569,7 +580,7 @@ export class CampusInteractables {
       id: door.id,
       kind: "door",
       label: `打开「${door.roomName}」门`,
-      pos: new THREE.Vector3(door.center[0], door.center[1], door.center[2]),
+      pos: new THREE.Vector3(door.center[0], spotY, door.center[2]),
       radius: 2.25,
       doorId: door.id,
       roomId: door.roomName,
@@ -914,7 +925,7 @@ export class CampusInteractables {
         if (!bucket) continue;
         for (let i = 0; i < bucket.length; i++) {
           const s = bucket[i];
-          // Strictly check vertical floor separation so 1F/2F/3F spots never bleed across floors!
+          // Strictly check vertical floor separation so 1F/2F/3F/4F spots never bleed across floors!
           if (Math.abs(pos.y - s.pos.y) > 1.75) continue;
           const d = Math.hypot(pos.x - s.pos.x, pos.z - s.pos.z);
           if (d <= s.radius) {

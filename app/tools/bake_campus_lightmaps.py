@@ -160,13 +160,23 @@ def build_carve_boxes_from_meta(meta: dict) -> list[tuple[float, float, float, f
 
 def carve_static_door_panels(carve_boxes: list) -> int:
     carved_faces = 0
+    standalone_targets = {
+        "Standalone_第一体育馆",
+        "Standalone_食堂",
+        "Standalone_校史馆",
+        "Standalone_天文台",
+    }
     for obj in list(bpy.data.objects):
-        if obj.type != "MESH" or not (obj.name.startswith("MainBuilding_") or obj.name == "Standalone_第一体育馆"):
+        if obj.type != "MESH" or not (
+            obj.name.startswith("MainBuilding_")
+            or obj.name == "MainBuilding_Roofs_Skylight"
+            or obj.name in standalone_targets
+        ):
             continue
         door_slot_indices = {
             idx
             for idx, m in enumerate(obj.data.materials)
-            if m and ("door_wood" in m.name or "door_glass" in m.name or "door_frame" in m.name)
+            if m and ("door_wood" in m.name or "door_glass" in m.name or "door_frame" in m.name or "glass_window" in m.name)
         }
         if not door_slot_indices:
             continue
@@ -233,6 +243,10 @@ def prepare_materials_for_clean_gi() -> None:
                 col = (0.20, 0.30, 0.16, 1.0)
             elif "asphalt" in name or "road" in name:
                 col = (0.16, 0.16, 0.18, 1.0)
+            elif "court_blue" in name:
+                col = (0.20, 0.28, 0.36, 1.0)
+            elif "pond_water" in name:
+                col = (0.08, 0.16, 0.18, 1.0)
             else:
                 col = (0.50, 0.48, 0.45, 1.0)
             diff.inputs["Color"].default_value = col
@@ -241,29 +255,53 @@ def prepare_materials_for_clean_gi() -> None:
 
 def hide_furniture_and_trees_for_volume_bake() -> int:
     """
-    Hide repeated furniture/lamp/tree/prop assets during volume baking so ONLY clean
-    architectural walls, slabs, ceilings, stairs, gym walls, and perimeter fences occlude
-    the light field. Eliminates dark desk-footprint blotches and speckled tree-shadow spots.
+    Hide repeated furniture/lamp/tree/prop assets across 1F-4F, standalone venues & outdoor props
+    during volume baking so ONLY clean architectural walls, slabs, ceilings, roofs, stairs, and
+    perimeter fences occlude the light field.
     """
     hidden = 0
+    hidden_collections = {
+        "Furniture_1F",
+        "Furniture_2F",
+        "Furniture_3F",
+        "Furniture_4F",
+        "Site_Outdoor_Props",
+        "Site_Trees",
+    }
+    hidden_prefixes = (
+        "Decor_",
+        "WallProp_",
+        "Curtain_",
+        "Sign_",
+        "Lamp_",
+        "Canteen_",
+        "Museum_",
+        "Observatory_",
+        "Rooftop_",
+        "TieredHall_",
+    )
     for obj in bpy.data.objects:
         if obj.type != "MESH":
             continue
         n = obj.name
         me_n = obj.data.name if obj.data else ""
-        # Keep MainBuilding_*, Standalone_*, Site_* architectural shells; hide repeated Asset_* props/trees/lamps
+        in_hidden_col = any(c.name in hidden_collections for c in obj.users_collection)
+        # Keep MainBuilding_*, Standalone_*, Site_* architectural shells; hide all props/decor/trees/lamps/Asset_*
         is_arch = (
             n.startswith("MainBuilding_")
             or n.startswith("Standalone_")
             or n.startswith("Site_")
         )
         is_lamp_or_asset = (
-            not is_arch
+            in_hidden_col
+            or n.startswith(hidden_prefixes)
+            or not is_arch
             or "Asset_" in me_n
             or "Lamp" in n
             or "Tree" in n
             or "Pine" in n
             or "Zelkova" in n
+            or "Sakura" in n
         )
         if is_lamp_or_asset:
             obj.hide_render = True
@@ -278,8 +316,8 @@ def hide_furniture_and_trees_for_volume_bake() -> int:
 def spawn_campus_lights(meta: dict) -> int:
     """
     Remove all preexisting blend lights (e.g. daytime Campus_Sun / Campus_SkyFill) and spawn
-    all 600 campus night lamps with generous soft diffuser radii for silky-smooth, spot-free,
-    physically accurate Taisho warm interior lighting + soft stadium floodlights.
+    all exported campus night lamps (MainBuilding, Canteen, Museum, Observatory, Gym 1 & Playground)
+    with generous soft diffuser radii for silky-smooth, spot-free Taisho warm interior lighting.
     """
     removed = 0
     for obj in list(bpy.data.objects):
@@ -301,27 +339,29 @@ def spawn_campus_lights(meta: dict) -> int:
         by = float(-pz_three)
         bz = float(py_three)
         kind = lamp.get("kind", "room")
+        watt_raw = lamp.get("watt")
+        watt = float(watt_raw) if isinstance(watt_raw, (int, float)) and watt_raw > 0 else None
 
         ldata = bpy.data.lights.new(name=f"CampLight_{idx:03d}_{kind}", type="POINT")
         if kind == "room":
-            ldata.energy = 148.0
+            ldata.energy = watt if watt is not None else 148.0
             ldata.color = (1.0, 0.87, 0.67)
             ldata.shadow_soft_size = 0.65
         elif kind == "corridor":
-            ldata.energy = 105.0
+            ldata.energy = watt if watt is not None else 105.0
             ldata.color = (1.0, 0.84, 0.62)
             ldata.shadow_soft_size = 0.60
         elif kind == "gym":
-            ldata.energy = 1350.0
+            ldata.energy = watt if watt is not None else 1350.0
             ldata.color = (1.0, 0.94, 0.84)
             ldata.shadow_soft_size = 1.80
         elif kind == "outdoor_flood":
             # Large soft stadium diffuser: gentle smooth coverage without harsh bright blobs
-            ldata.energy = 3200.0
+            ldata.energy = watt if watt is not None else 3200.0
             ldata.color = (0.94, 0.96, 1.0)
             ldata.shadow_soft_size = 5.50
         else:
-            ldata.energy = 115.0
+            ldata.energy = watt if watt is not None else 115.0
             ldata.color = (1.0, 0.86, 0.66)
             ldata.shadow_soft_size = 0.55
 

@@ -518,6 +518,23 @@ ALL_MATERIAL_KEYS = [
     "furn_white_ceramic",
     "furn_book_accent",
     "furn_screen_dark",
+    # Tiers 1-3 Expansion PBR Materials
+    "sakura_blossom",
+    "curtain_white",
+    "stainless_steel",
+    "brass_gold",
+    "vending_red",
+    "vending_blue",
+    "green_felt",
+    "velvet_purple",
+    "leather_brown",
+    "cork_board",
+    "mirror_chrome",
+    "screen_glow",
+    "pond_water",
+    "plant_leaf",
+    "terracotta_pot",
+    "court_blue",
 ]
 
 
@@ -783,6 +800,74 @@ def get_or_create_material(key: str) -> bpy.types.Material:
         _build_plaster_material(mat, (0.32, 0.13, 0.09, 1.0), (0.18, 0.14, 0.08, 1.0), (0.65, 0.82), 0.08, 0.25)
     elif key == "furn_screen_dark":
         _build_simple_pbr(mat, (0.05, 0.05, 0.06, 1.0), roughness=0.22)
+    elif key == "sakura_blossom":
+        # Soft spring Somei-Yoshino cherry blossom petals (染井吉野桜)
+        _build_coastal_landscape_material(
+            mat,
+            (0.95, 0.68, 0.77, 1.0),
+            (0.99, 0.84, 0.89, 1.0),
+            (0.84, 0.52, 0.64, 1.0),
+            scale=2.4,
+            bump_str=0.24,
+        )
+    elif key == "curtain_white":
+        # Warm semi-sheer ivory linen classroom & infirmary privacy curtains
+        _build_plaster_material(mat, (0.92, 0.90, 0.85, 1.0), (0.85, 0.82, 0.77, 1.0), (0.84, 0.94), 0.05, 0.18)
+    elif key == "stainless_steel":
+        # Brushed stainless steel for Home-Ec kitchens, canteen counters, sinks & appliances
+        _build_simple_pbr(mat, (0.74, 0.76, 0.78, 1.0), roughness=0.28, metallic=0.86, noise_bump=(24.0, 0.03))
+    elif key == "brass_gold":
+        # Polished antique brass for gate plaques, instruments, trophies & observatory fittings
+        _build_simple_pbr(mat, (0.78, 0.60, 0.24, 1.0), roughness=0.28, metallic=0.88, noise_bump=(18.0, 0.03))
+    elif key == "vending_red":
+        # Lacquered red enamel for vending machines, fire hydrants, guitars & retro bikes
+        _build_simple_pbr(mat, (0.64, 0.11, 0.10, 1.0), roughness=0.30, metallic=0.14)
+    elif key == "vending_blue":
+        # Cool enamel blue for beverage machines, lockers & sports equipment
+        _build_simple_pbr(mat, (0.15, 0.34, 0.54, 1.0), roughness=0.34, metallic=0.12)
+    elif key == "green_felt":
+        # Emerald felt / banker lamp shade / sand-table terrain / ping-pong tabletop
+        _build_plaster_material(mat, (0.10, 0.34, 0.19, 1.0), (0.07, 0.26, 0.14, 1.0), (0.70, 0.86), 0.06, 0.20)
+    elif key == "velvet_purple":
+        # Deep plum-indigo drapery for Magic Research Club & vintage rugs
+        _build_plaster_material(mat, (0.24, 0.11, 0.28, 1.0), (0.16, 0.07, 0.20, 1.0), (0.82, 0.94), 0.09, 0.24)
+    elif key == "leather_brown":
+        # Warm chestnut leather for principal's chair, jazz lounge seating & bicycle saddles
+        _build_plaster_material(mat, (0.28, 0.13, 0.06, 1.0), (0.20, 0.09, 0.04, 1.0), (0.38, 0.54), 0.08, 0.22)
+    elif key == "cork_board":
+        # Warm cork bulletin / confession wall pinboard
+        _build_plaster_material(mat, (0.56, 0.40, 0.24, 1.0), (0.46, 0.32, 0.18, 1.0), (0.80, 0.92), 0.14, 0.22)
+    elif key == "mirror_chrome":
+        # Restroom mirrors & drama studio practice wall mirror
+        _build_simple_pbr(mat, (0.86, 0.90, 0.92, 1.0), roughness=0.06, metallic=0.95)
+    elif key == "screen_glow":
+        # Soft backlit PC monitors, CRT screens, vending displays & ON AIR signs
+        _build_simple_pbr(
+            mat,
+            (0.50, 0.74, 0.90, 1.0),
+            roughness=0.20,
+            emission=(0.48, 0.72, 0.92, 1.0),
+            emission_strength=0.45,
+        )
+    elif key == "pond_water":
+        # Tranquil school grove artificial pond teal water
+        _build_simple_pbr(mat, (0.07, 0.23, 0.25, 1.0), roughness=0.10, metallic=0.06, noise_bump=(6.0, 0.02))
+    elif key == "plant_leaf":
+        # Fresh green potted plants & garden club vegetables
+        _build_coastal_landscape_material(
+            mat,
+            (0.12, 0.32, 0.09, 1.0),
+            (0.19, 0.42, 0.13, 1.0),
+            (0.08, 0.24, 0.07, 1.0),
+            scale=3.2,
+            bump_str=0.20,
+        )
+    elif key == "terracotta_pot":
+        # Baked clay flower pots & garden bed soil/brick accents
+        _build_plaster_material(mat, (0.48, 0.22, 0.12, 1.0), (0.36, 0.16, 0.09, 1.0), (0.78, 0.90), 0.14, 0.24)
+    elif key == "court_blue":
+        # Outdoor basketball / tennis court acrylic surface
+        _build_plaster_material(mat, (0.18, 0.31, 0.45, 1.0), (0.14, 0.25, 0.37, 1.0), (0.74, 0.86), 0.10, 0.20)
     else:
         _build_simple_pbr(mat, (0.5, 0.5, 0.5, 1.0), roughness=0.6)
 

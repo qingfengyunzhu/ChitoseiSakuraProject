@@ -30,6 +30,8 @@ MAT_KEYS = [
     "wood_wainscot",        # 16 Interior vertical wood wainscoting (腰壁)
     "wood_beam",            # 17 Interior ceiling beams & roof eaves
     "observatory_dome",     # 18 Aged verdigris copper roof ridge trim
+    "roof_membrane",        # 19 Flat waterproof rooftop terrace membrane
+    "courtyard_paver",      # 20 Rooftop promenade stone paver accents
 ]
 M = {k: i for i, k in enumerate(MAT_KEYS)}
 
@@ -449,14 +451,27 @@ def _build_single_floor(
             ops = _exterior_window_openings(u0, u1, z_floor, is_corridor=is_corr, is_entrance_zone=is_ent)
             if is_ent and ops:
                 door_count += 1
+            # Beneath the walkable 4F 观海天台 terrace (x=[66,102], y=[19.5,34.5]), keep 3F exterior wall tops
+            # and stone belt courses strictly below z4=11.10m so nothing protrudes through the terrace floor!
+            under_rooftop = (
+                fnum == 3
+                and (
+                    (axis == "X" and 19.4 <= coord <= 34.6 and u1 > 65.9 and u0 < 102.1)
+                    or (axis == "Y" and 65.9 <= coord <= 102.1 and u1 > 19.4 and u0 < 34.6)
+                )
+            )
+            ext_z1 = (z_floor + config.FLOOR_HEIGHT - 0.04) if under_rooftop else (z_floor + config.FLOOR_HEIGHT)
             mesh_utils.add_wall_with_openings(
                 bm_struct if not ops else bm_openings,
-                axis, coord, u0, u1, z_floor, z_floor + config.FLOOR_HEIGHT, config.EXT_WALL_THICK, ops,
+                axis, coord, u0, u1, z_floor, ext_z1, config.EXT_WALL_THICK, ops,
                 ext_wall_mat, M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
                 mat_sill_stone=M["ext_wall_accent"],
+                z_embed_top=0.0 if under_rooftop else 0.02,
             )
             # Carved stone belt course (腰线) separating each story on exterior facades
-            mesh_utils._wall_box(bm_struct, axis, coord, u0 - 0.04, u1 + 0.04, z_floor + config.FLOOR_HEIGHT - 0.20, z_floor + config.FLOOR_HEIGHT + 0.02, config.EXT_WALL_THICK + 0.10, M["ext_wall_accent"])
+            bc_z0 = z_floor + config.FLOOR_HEIGHT - 0.24 if under_rooftop else z_floor + config.FLOOR_HEIGHT - 0.20
+            bc_z1 = z_floor + config.FLOOR_HEIGHT - 0.04 if under_rooftop else z_floor + config.FLOOR_HEIGHT + 0.02
+            mesh_utils._wall_box(bm_struct, axis, coord, u0 - 0.04, u1 + 0.04, bc_z0, bc_z1, config.EXT_WALL_THICK + 0.10, M["ext_wall_accent"])
             return
 
         if kind in ("LIB_SEP_WALL", "GYM1_SOLID"):
@@ -540,6 +555,12 @@ def _build_single_floor(
         for ist in st["int_stairs"]:
             x0, y0, x1, y1 = config.bbox_to_world(*ist["bbox"])
             mesh_utils.add_stair_flight(bm_stairs, x0, y0, x1, y1, z_floor, z_floor + config.FLOOR_HEIGHT, ist["direction"], M["concrete_plinth"], M["stair_tread"], M["frame_dark_alu"], is_exterior=False)
+    elif fnum == 3:
+        # Extend 南翼中楼梯 (46, 102, 52, 104) with 3F->4F staircase flight up to the 观海天台 rooftop terrace!
+        for ist in st["int_stairs"]:
+            if tuple(ist["bbox"]) == (46, 102, 52, 104):
+                x0, y0, x1, y1 = config.bbox_to_world(*ist["bbox"])
+                mesh_utils.add_stair_flight(bm_stairs, x0, y0, x1, y1, z_floor, z_floor + config.FLOOR_HEIGHT, ist["direction"], M["concrete_plinth"], M["stair_tread"], M["frame_dark_alu"], is_exterior=False)
 
     if fnum == 1:
         for est in st["ext_stairs"]:
@@ -553,12 +574,52 @@ def _build_single_floor(
     return {"floor": fnum, "rooms": len(st["room_map"]), "doors_placed": door_count, "interior_stairs": len(st["int_stairs"])}
 
 
+def _add_chainlink_fence(
+    bm: bmesh.types.BMesh,
+    axis: str,
+    coord: float,
+    u0: float,
+    u1: float,
+    z0: float,
+    z1: float,
+    mat_steel: int,
+    post_step: float = 2.4,
+    wire_step: float = 0.30,
+) -> None:
+    """Build an iconic Japanese school rooftop tall chain-link safety fence (0 open edges)."""
+    span = u1 - u0
+    if span < 0.25:
+        return
+    # Horizontal top, mid & bottom steel rails
+    z_mid = 0.5 * (z0 + z1)
+    mesh_utils._wall_box(bm, axis, coord, u0, u1, z0 + 0.03, z0 + 0.08, 0.045, mat_steel)
+    mesh_utils._wall_box(bm, axis, coord, u0, u1, z_mid - 0.022, z_mid + 0.022, 0.040, mat_steel)
+    mesh_utils._wall_box(bm, axis, coord, u0, u1, z1 - 0.055, z1, 0.055, mat_steel)
+
+    # Fine horizontal lattice wire strands
+    for frac in (0.18, 0.34, 0.66, 0.82):
+        wz = z0 + (z1 - z0) * frac
+        mesh_utils._wall_box(bm, axis, coord, u0, u1, wz - 0.008, wz + 0.008, 0.016, mat_steel)
+
+    # Primary structural steel posts every ~2.4m (including both endpoints)
+    n_posts = max(1, int(round(span / post_step)))
+    for i in range(n_posts + 1):
+        pu = u0 + span * i / n_posts
+        mesh_utils._wall_box(bm, axis, coord, pu - 0.032, pu + 0.032, z0, z1 + 0.04, 0.064, mat_steel)
+
+    # Crisp vertical chain-link lattice mullions
+    n_wires = max(2, int(round(span / wire_step)))
+    for i in range(1, n_wires):
+        wu = u0 + span * i / n_wires
+        mesh_utils._wall_box(bm, axis, coord, wu - 0.008, wu + 0.008, z0 + 0.08, z1 - 0.055, 0.016, mat_steel)
+
+
 def _build_roofs_and_skylight(
     states: dict[int, dict],
     mats: list[bpy.types.Material],
     roof_col: bpy.types.Collection,
 ) -> None:
-    """Build authentic Japanese Ibushi-Kawara pitched hip/gable roofs over all main teaching wings."""
+    """Build authentic Japanese Ibushi-Kawara pitched hip/gable roofs & walkable 4F Ocean-View Rooftop Terrace."""
     bm_roof = bmesh.new()
 
     # 1) Structural ceiling deck under every roofed cell (prevents daylight leaks inside)
@@ -569,6 +630,8 @@ def _build_roofs_and_skylight(
             roof_mask = cur_mask & (~above_mask)
         else:
             roof_mask = cur_mask.copy()
+            # Exclude South-Central Wing (44,102,68,112) — replaced by walkable 观海天台 terrace deck with stair cutout!
+            roof_mask[102:112, 44:68] = False
 
         if not np.any(roof_mask):
             continue
@@ -579,20 +642,18 @@ def _build_roofs_and_skylight(
             mesh_utils.add_box(bm_roof, x0, y0, z_roof - 0.08, x1, y1, z_roof, M["roof_tile_terracotta"])
 
     # 2) Authentic Taisho pitched Ibushi-Kawara hip roofs over the distinct building wings
-    z3 = config.floor_z(3) + config.FLOOR_HEIGHT
+    z3 = config.floor_z(3) + config.FLOOR_HEIGHT  # 11.10m
     z2 = config.floor_z(2) + config.FLOOR_HEIGHT
 
-    # 3F Major Wings (exact grid bboxes matching 3F layout)
+    # 3F Major Wings (exact grid bboxes matching 3F layout; South-Central Wing (44,102,68,112) is now open 观海天台!)
     pitched_wings_3f = [
         # North Wing main block (c=32..92, r=72..86)
         (32, 72, 92, 86, 3.8),
         # West Connecting Bar (c=32..42, r=86..102)
         (32, 86, 42, 102, 2.8),
-        # South-West Wing (c=4..44, r=102..110)
+        # South-West Wing (c=4..44, r=102..110) — zero East overhang so hip ends flush at terrace edge x=66.0!
         (4, 102, 44, 110, 2.6),
-        # South-Central Wing (c=44..68, r=102..112)
-        (44, 102, 68, 112, 3.0),
-        # South-East Main Hall Block (c=68..108, r=96..114) - wraps around atrium
+        # South-East Main Hall Block (c=68..108, r=96..114) — West block has zero West overhang flush at x=102.0!
         (68, 96, 86, 114, 3.4),
         (92, 96, 108, 114, 3.4),
         (86, 106, 92, 114, 2.4),
@@ -600,13 +661,91 @@ def _build_roofs_and_skylight(
     ]
     for c0, r0, c1, r1, rise in pitched_wings_3f:
         x0, y0, x1, y1 = config.bbox_to_world(c0, r0, c1, r1)
-        # Keep North Wing (c1==92, x1==138.0) East eave tight (0.14m) so a crisp vertical air gap separates it from Gym1 at x=138.20m
-        oh_e = 0.14 if (c1 == 92 and r0 == 72) else None
+        # Keep North Wing East eave tight for Gym1; flush-zero overhangs facing 观海天台 at x=66.0 & x=102.0!
+        oh_e = 0.14 if (c1 == 92 and r0 == 72) else (0.0 if (c0 == 4 and c1 == 44 and r0 == 102) else None)
+        oh_w = 0.0 if (c0 == 68 and c1 == 86 and r0 == 96) else None
         mesh_utils.add_pitched_hip_roof(
             bm_roof, x0, y0, x1, y1, z3, z3 + rise,
             M["roof_tile_terracotta"], M["observatory_dome"], M["wood_beam"],
-            overhang=0.75, overhang_e=oh_e,
+            overhang=0.75, overhang_w=oh_w, overhang_e=oh_e,
         )
+
+    # 2B) Walkable 4F Ocean-View Flat Rooftop Terrace (观海天台 / 屋上) over (44, 102, 68, 112) at z4 = 11.10m
+    tx0, ty0, tx1, ty1 = config.bbox_to_world(44, 102, 68, 112)  # x=[66.0, 102.0], y=[19.5, 34.5]
+    sh_x0, sh_y0, sh_x1, sh_y1 = config.bbox_to_world(46, 102, 52, 104)  # 南翼中楼梯 x=[69.0, 78.0], y=[31.5, 34.5]
+
+    # Terrace deck slab (z=[10.85, 11.10]) split cleanly around 南翼中楼梯 cutout
+    for rx0, ry0, rx1, ry1 in (
+        (tx0, sh_y0, sh_x0, ty1),    # West of stairwell: x=[66.0, 69.0], y=[31.5, 34.5]
+        (sh_x1, sh_y0, tx1, ty1),    # East of stairwell: x=[78.0, 102.0], y=[31.5, 34.5]
+        (tx0, ty0, tx1, sh_y0),      # South main ocean terrace: x=[66.0, 102.0], y=[19.5, 31.5]
+    ):
+        mesh_utils.add_box(bm_roof, rx0, ry0, z3 - config.SLAB_THICKNESS, rx1, ry1, z3 - 0.06, M["ceiling_white"])
+        mesh_utils.add_box(bm_roof, rx0, ry0, z3 - 0.06, rx1, ry1, z3, M["roof_membrane"])
+
+    # Decorative stone promenade tile paver pads (courtyard_paver) on rooftop deck (zero Z-fighting)
+    for px0 in (68.0, 74.0, 80.0, 86.0, 92.0, 96.5):
+        px1 = min(px0 + 4.8, 100.4)
+        mesh_utils.add_box(bm_roof, px0, 20.6, z3, px1, 29.8, z3 + 0.015, M["courtyard_paver"])
+    mesh_utils.add_box(bm_roof, 80.5, 31.4, z3, 86.5, 33.9, z3 + 0.015, M["courtyard_paver"])
+
+    # Stone fascia drip course + architectural support corbels along North terrace cantilever edge
+    mesh_utils.add_box(bm_roof, sh_x1, ty1 - 0.10, z3 - config.SLAB_THICKNESS, tx1, ty1 + 0.08, z3, M["ext_wall_accent"])
+    for cx_corb in (82.0, 88.0, 94.0, 100.0):
+        mesh_utils.add_box(bm_roof, cx_corb - 0.16, 31.5, z3 - 0.52, cx_corb + 0.16, ty1 - 0.12, z3 - config.SLAB_THICKNESS, M["ext_wall_accent"])
+
+    # Rooftop Stair Penthouse (屋上塔屋) over x=[68.6, 80.2], y=[31.1, 34.5..34.62], z=[11.10, 14.20]
+    ph_x0, ph_x1 = 68.60, 80.20
+    ph_y0, ph_y1 = 31.10, 34.62  # Outer North face 34.62 flush with 3F exterior wall below; inner face 34.40 clears stairs!
+    ph_wt = 0.24
+    ph_z_wall_top = 13.95
+
+    # Penthouse West wall (solid) & North wall (flush continuation of 3F facade)
+    mesh_utils.add_box(bm_roof, ph_x0, ph_y0, z3, ph_x0 + ph_wt, ph_y1, ph_z_wall_top, M["ext_wall_cream"])
+    mesh_utils.add_box(bm_roof, ph_x0 + ph_wt, 34.40, z3, ph_x1 - ph_wt, ph_y1, ph_z_wall_top, M["ext_wall_cream"])
+
+    # Penthouse South wall with high Taisho clerestory daylight window overlooking terrace
+    ph_s_ops = [{"u0": 71.5, "u1": 76.5, "z0": z3 + 1.25, "z1": z3 + 2.25, "kind": "high_window"}]
+    mesh_utils.add_wall_with_openings(
+        bm_roof, "X", ph_y0 + ph_wt * 0.5, ph_x0 + ph_wt, ph_x1 - ph_wt, z3, ph_z_wall_top, ph_wt, ph_s_ops,
+        M["ext_wall_cream"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
+        z_embed_bot=0.0, z_embed_top=0.0,
+    )
+
+    # Penthouse East wall (x=[79.96, 80.20]) split cleanly around doorway y=[32.0, 33.6], z=[11.10, 13.35] (door_4f_rooftop)
+    ph_e_ops = [{"u0": 32.0, "u1": 33.6, "z0": z3, "z1": 13.35, "kind": "door_double"}]
+    mesh_utils.add_wall_with_openings(
+        bm_roof, "Y", ph_x1 - ph_wt * 0.5, ph_y0, ph_y1, z3, ph_z_wall_top, ph_wt, ph_e_ops,
+        M["ext_wall_cream"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
+        z_embed_bot=0.0, z_embed_top=0.0,
+    )
+
+    # Penthouse interior ceiling + flat overhanging cap roof (z=[13.95, 14.20])
+    mesh_utils.add_box(bm_roof, ph_x0 + ph_wt, ph_y0 + ph_wt, ph_z_wall_top - 0.05, ph_x1 - ph_wt, 34.40, ph_z_wall_top, M["ceiling_white"])
+    mesh_utils.add_box(bm_roof, ph_x0 - 0.35, ph_y0 - 0.35, ph_z_wall_top, ph_x1 + 0.35, ph_y1 + 0.32, 14.15, M["ext_wall_accent"])
+    mesh_utils.add_box(bm_roof, ph_x0 - 0.35, ph_y0 - 0.35, 14.15, ph_x1 + 0.35, ph_y1 + 0.32, 14.20, M["roof_membrane"])
+
+    # 4-Edge Stone Parapet (z=[11.10, 11.55]) + Iconic Japanese School Tall Chain-Link Safety Fence (z=[11.55, 13.30])
+    pt = 0.24
+    z_par_mid = z3 + 0.40  # 11.50m
+    z_par_top = z3 + 0.45  # 11.55m
+    z_fence_top = 13.30
+    parapet_boxes = (
+        (tx0, ty0, tx1, ty0 + pt),           # South edge (ocean view)
+        (tx0, ty0 + pt, tx0 + pt, ty1 - pt), # West edge (flush inside x=66.0)
+        (tx1 - pt, ty0 + pt, tx1, ty1 - pt), # East edge (flush inside x=102.0)
+        (tx0, ty1 - pt, ph_x0, ty1),         # North-West edge (West of penthouse)
+        (ph_x1, ty1 - pt, tx1, ty1),         # North-East edge (East of penthouse)
+    )
+    for px0, py0, px1, py1 in parapet_boxes:
+        mesh_utils.add_box(bm_roof, px0, py0, z3, px1, py1, z_par_mid, M["concrete_plinth"])
+        mesh_utils.add_box(bm_roof, px0, py0, z_par_mid, px1, py1, z_par_top, M["ext_wall_accent"])
+
+    _add_chainlink_fence(bm_roof, "X", ty0 + pt * 0.5, tx0 + pt * 0.5, tx1 - pt * 0.5, z_par_top, z_fence_top, M["metal_steel_light"])
+    _add_chainlink_fence(bm_roof, "Y", tx0 + pt * 0.5, ty0 + pt * 0.5, ty1 - pt * 0.5, z_par_top, z_fence_top, M["metal_steel_light"])
+    _add_chainlink_fence(bm_roof, "Y", tx1 - pt * 0.5, ty0 + pt * 0.5, ty1 - pt * 0.5, z_par_top, z_fence_top, M["metal_steel_light"])
+    _add_chainlink_fence(bm_roof, "X", ty1 - pt * 0.5, tx0 + pt * 0.5, ph_x0 - 0.02, z_par_top, z_fence_top, M["metal_steel_light"])
+    _add_chainlink_fence(bm_roof, "X", ty1 - pt * 0.5, ph_x1 + 0.02, tx1 - pt * 0.5, z_par_top, z_fence_top, M["metal_steel_light"])
 
     # 3F Skybridge pitched kawara gable roof (渡り廊下屋根 - per merged rectangle)
     sb_mask = states[3]["skybridge_mask"]

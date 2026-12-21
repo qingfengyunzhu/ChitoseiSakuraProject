@@ -242,9 +242,17 @@ export interface OpenStandaloneZoneMeta {
   maxX: number;
   minZ: number;
   maxZ: number;
+  /** Primary 1F ground elevation (legacy/current campus_meta field). */
   groundY: number;
-  isIndoors: boolean;
+  /** Optional floor elevation alias (takes precedence over groundY when provided). */
+  floorY?: number;
+  /** Whether this venue is indoors (true for canteen/museum/observatory/gym_1, false for playground/rooftop_terrace). */
+  isIndoors?: boolean;
   label: string;
+  /** Optional list of walkable floors inside this open venue (defaults to [1]). */
+  floors?: number[];
+  /** Optional per-floor Y elevation override (e.g. {"1": 0.5, "2": 4.1} for museum, {"4": 11.1} for rooftop). */
+  floorYMap?: Record<string, number>;
   stage?: {
     minX: number;
     maxX: number;
@@ -295,6 +303,11 @@ export interface CampusMeta {
   open_standalone_bounds?: {
     playground?: OpenStandaloneZoneMeta;
     gym_1?: OpenStandaloneZoneMeta;
+    canteen?: OpenStandaloneZoneMeta;
+    museum?: OpenStandaloneZoneMeta;
+    observatory?: OpenStandaloneZoneMeta;
+    rooftop_terrace?: OpenStandaloneZoneMeta;
+    [key: string]: OpenStandaloneZoneMeta | undefined;
   };
   cell_types: {
     empty: number;

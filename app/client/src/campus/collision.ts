@@ -2,6 +2,7 @@ import type {
   CampusMeta,
   DoorMeta,
   FurnitureColliderMeta,
+  OpenStandaloneZoneMeta,
   RoomMeta,
   StairFlightMeta,
   WallSegmentMeta,
@@ -99,10 +100,12 @@ function pointInStair(stair: StairFlightMeta, x: number, z: number, pad = 0.05):
 }
 
 /**
- * Multi-Floor (1F / 2F / 3F) Wall-Segment, Swinging-Door, Furniture AABB & Smooth Staircase Collision Engine.
+ * Multi-Floor (1F / 2F / 3F / 4F) Wall-Segment, Swinging-Door, Furniture AABB & Smooth Staircase Collision Engine.
+ * Supports MainBuilding 1F–3F, 4F Rooftop Terrace, and multi-floor open standalone venues.
  * Strictly keeps outdoor exploration inside the fenced school perimeter.
  */
 const COLLISION_CELL_SIZE = 8;
+const WALKABLE_FLOORS = [1, 2, 3, 4] as const;
 
 interface FloorSpatialBuckets {
   walls: Map<number, number[]>;
@@ -119,6 +122,8 @@ function cellKey(cx: number, cz: number): number {
 
 export class CampusNavigation {
   readonly meta: CampusMeta;
+  private readonly floors = WALKABLE_FLOORS;
+  private readonly floorH: number;
   private readonly grids = new Map<number, Uint8Array>();
   private readonly roomIdGrids = new Map<number, Uint8Array>();
   private readonly floorY = new Map<number, number>();
@@ -139,12 +144,13 @@ export class CampusNavigation {
 
   constructor(meta: CampusMeta) {
     this.meta = meta;
+    this.floorH = meta.floor_height ?? 3.6;
     this.worldMaxX = meta.grid_w * meta.cell_m;
     this.worldMaxY = meta.grid_h * meta.cell_m;
     this.stairs = meta.stairs || [];
 
     if (meta.floors) {
-      for (const fnum of [1, 2, 3]) {
+      for (const fnum of this.floors) {
         const fg = meta.floors[String(fnum)];
         if (fg) {
           this.grids.set(fnum, decodeBase64Bytes(fg.grid_b64));
@@ -159,7 +165,7 @@ export class CampusNavigation {
       this.floorY.set(1, meta.floor1_y);
     }
 
-    for (const fnum of [1, 2, 3]) {
+    for (const fnum of this.floors) {
       this.wallsByFloor.set(fnum, []);
       this.doorsByFloor.set(fnum, []);
       this.furnitureByFloor.set(fnum, []);
@@ -207,7 +213,7 @@ export class CampusNavigation {
       }
     };
 
-    for (const fnum of [1, 2, 3]) {
+    for (const fnum of this.floors) {
       const ws = this.wallsByFloor.get(fnum) || [];
       const ds = this.doorsByFloor.get(fnum) || [];
       const fs = this.furnitureByFloor.get(fnum) || [];
@@ -284,12 +290,52 @@ export class CampusNavigation {
     };
   }
 
+  getFloorY(floor: number): number {
+    const stored = this.floorY.get(floor);
+    if (stored !== undefined) return stored;
+    const f1 = this.floorY.get(1) ?? this.meta.floor1_y;
+    return f1 + (floor - 1) * this.floorH;
+  }
+
   floorFromY(y: number): number {
     const f1 = this.floorY.get(1) ?? 0.3;
-    const fh = this.meta.floor_height ?? 3.6;
+    const fh = this.floorH;
+    if (y >= f1 + fh * 2.5) return 4;
     if (y >= f1 + fh * 1.5) return 3;
     if (y >= f1 + fh * 0.5) return 2;
     return 1;
+  }
+
+  private findOpenStandaloneZone(
+    wx: number,
+    wz: number,
+    floor: number,
+  ): { key: string; zone: OpenStandaloneZoneMeta; y: number; isIndoors: boolean } | null {
+    const bounds = this.meta.open_standalone_bounds;
+    if (!bounds) return null;
+    for (const [key, z] of Object.entries(bounds)) {
+      if (!z) continue;
+      if (wx < z.minX || wx > z.maxX || wz < z.minZ || wz > z.maxZ) continue;
+      const allowedFloors = z.floors && z.floors.length > 0 ? z.floors : [1];
+      if (!allowedFloors.includes(floor)) continue;
+
+      const mappedY = z.floorYMap?.[String(floor)];
+      let y: number;
+      if (mappedY !== undefined && Number.isFinite(mappedY)) {
+        y = mappedY;
+      } else {
+        const baseY = z.floorY ?? z.groundY ?? this.meta.floor1_y;
+        const minFloor = Math.min(...allowedFloors);
+        y = floor === minFloor ? baseY : baseY + (floor - minFloor) * this.floorH;
+      }
+
+      const isIndoors =
+        z.isIndoors !== undefined
+          ? z.isIndoors
+          : key !== "playground" && key !== "rooftop_terrace";
+      return { key, zone: z, y, isIndoors };
+    }
+    return null;
   }
 
   worldToCell(x: number, z: number): { col: number; row: number } {
@@ -318,18 +364,39 @@ export class CampusNavigation {
     const matches = this.stairs.filter((s) => pointInStair(s, x, z, 0.04));
     if (matches.length === 0) return null;
 
-    // Evaluate height on each matching flight (1F->2F and/or 2F->3F) and pick the one closest to currentY
+    // Evaluate height on each matching flight (1F->2F, 2F->3F, 3F->4F, or exterior 1F->1F ramps)
+    // and pick the one closest to currentY within vertical entry tolerance.
     let best: { stair: StairFlightMeta; t: number; y: number; diff: number } | null = null;
     for (const s of matches) {
+      const yMin = Math.min(s.y0, s.y1);
+      const yMax = Math.max(s.y0, s.y1);
+      if (currentY < yMin - 0.55 || currentY > yMax + 0.55) continue;
       const t = evalStairProgress(s, x, z);
       const sy = s.y0 + t * (s.y1 - s.y0);
       const diff = Math.abs(sy - currentY);
-      // Only engage a flight if player's current elevation is reasonably close to the step height at (x, z)
-      if (diff <= 1.25 && (!best || diff < best.diff)) {
+      const maxDiff = yMax - yMin <= 0.8 ? 0.65 : 1.25;
+      if (diff <= maxDiff && (!best || diff < best.diff)) {
         best = { stair: s, t, y: sy, diff };
       }
     }
     return best ? { stair: best.stair, t: best.t, y: best.y } : null;
+  }
+
+  private isNearFloor4StairTop(x: number, z: number): boolean {
+    const pad = 3.5;
+    for (let i = 0; i < this.stairs.length; i++) {
+      const s = this.stairs[i];
+      if (s.toFloor !== 4 && s.fromFloor !== 4) continue;
+      if (
+        x >= s.minX - pad &&
+        x <= s.maxX + pad &&
+        z >= s.minZ - pad &&
+        z <= s.maxZ + pad
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   private checkPointCell(
@@ -349,26 +416,81 @@ export class CampusNavigation {
       };
     }
 
-    // 1. Check active interior staircase flight first (smooth 1F <-> 2F <-> 3F elevation)
+    // 1. Check active staircase / exterior ramp first (smooth 1F <-> 2F <-> 3F <-> 4F elevation)
     const stairHit = this.findActiveStair(x, z, currentY);
     if (stairHit) {
-      const fl = stairHit.t >= 0.5 ? stairHit.stair.toFloor : stairHit.stair.fromFloor;
+      const st = stairHit.stair;
+      const fl = stairHit.t >= 0.5 ? st.toFloor : st.fromFloor;
+      const isExteriorRamp =
+        st.fromFloor === 1 && st.toFloor === 1 && Math.abs(st.y1 - st.y0) <= 0.8;
       return {
         ok: true,
         groundY: stairHit.y,
         floor: fl,
-        isIndoors: true,
-        zone: `${fl}F · ${stairHit.stair.name}`,
+        isIndoors: !isExteriorRamp,
+        zone: `${fl}F · ${st.name}`,
       };
     }
 
     const floor = this.floorFromY(currentY);
+
+    // 2. Open Standalone Venues & 4F Rooftop Terrace (gym_1, playground, canteen, museum, observatory, rooftop_terrace)
+    const standalone = this.findOpenStandaloneZone(x, z, floor);
+    if (standalone) {
+      const { zone: sz, y: zoneY, isIndoors } = standalone;
+      if (floor === 1 && sz.stage) {
+        const stg = sz.stage;
+        if (x >= stg.minX && x <= stg.maxX && z >= stg.minZ && z <= stg.stairMaxZ) {
+          if (z <= stg.maxZ) {
+            // On stage deck — block climbing sheer front apron directly unless already elevated via center stairs
+            if (currentY < stg.topY - 0.42 && (x < stg.stairMinX - 0.1 || x > stg.stairMaxX + 0.1)) {
+              return {
+                ok: false,
+                groundY: zoneY,
+                floor: 1,
+                isIndoors,
+                zone: sz.label,
+              };
+            }
+            return {
+              ok: true,
+              groundY: stg.topY,
+              floor: 1,
+              isIndoors,
+              zone: "1F · 第一体育馆舞台",
+            };
+          }
+          // Center wooden stage stairs (smooth ramp from floor to stage deck)
+          if (x >= stg.stairMinX && x <= stg.stairMaxX) {
+            const t = Math.max(
+              0,
+              Math.min(1, (stg.stairMaxZ - z) / Math.max(0.2, stg.stairMaxZ - stg.maxZ)),
+            );
+            return {
+              ok: true,
+              groundY: zoneY + t * (stg.topY - zoneY),
+              floor: 1,
+              isIndoors,
+              zone: "1F · 第一体育馆舞台台阶",
+            };
+          }
+        }
+      }
+      return {
+        ok: true,
+        groundY: zoneY,
+        floor,
+        isIndoors,
+        zone: sz.label,
+      };
+    }
+
     const { col, row } = this.worldToCell(x, z);
     const { cid, roomId } = this.sampleCell(floor, col, row);
     const ct = this.meta.cell_types;
-    const zf = this.floorY.get(floor) ?? this.meta.floor1_y;
+    const zf = this.getFloorY(floor);
 
-    // 2. Room cell on current floor (all rooms on 1F/2F/3F are open!)
+    // 3. Room cell on current floor (all MainBuilding rooms on 1F/2F/3F/4F are open!)
     if (roomId > 0) {
       const rm = this.roomByFloorAndId.get(`${floor}_${roomId}`);
       return {
@@ -380,7 +502,7 @@ export class CampusNavigation {
       };
     }
 
-    // 3. Corridor / 3F Skybridge
+    // 4. Corridor / 3F Skybridge
     if (cid === ct.corridor) {
       return {
         ok: true,
@@ -400,7 +522,7 @@ export class CampusNavigation {
       };
     }
 
-    // 4. Stair cell (landing edge where player may have just arrived on 2F/3F)
+    // 5. Stair cell (landing edge where player may have just arrived on 2F/3F/4F)
     if (cid === ct.stair) {
       return {
         ok: true,
@@ -410,8 +532,22 @@ export class CampusNavigation {
         zone: `${floor}F · 楼梯间`,
       };
     }
+    if (
+      floor === 4 &&
+      !this.grids.has(4) &&
+      this.sampleCell(3, col, row).cid === ct.stair &&
+      this.isNearFloor4StairTop(x, z)
+    ) {
+      return {
+        ok: true,
+        groundY: zf,
+        floor: 4,
+        isIndoors: true,
+        zone: "4F · 屋上楼梯间",
+      };
+    }
 
-    // 5. On 2F/3F, prevent walking off atrium railing or into outside air
+    // 6. On 2F/3F/4F, prevent walking off atrium railing or into outside air
     if (floor >= 2) {
       if (ct.atrium !== undefined && cid === ct.atrium) {
         return {
@@ -426,68 +562,8 @@ export class CampusNavigation {
         ok: false,
         groundY: zf,
         floor,
-        isIndoors: true,
-        zone: `${floor}F · 教学楼`,
-      };
-    }
-
-    // 6. Open 1F Standalone Venues: First Gymnasium (第一体育馆) & Playground (操场)
-    const openVenues = this.meta.open_standalone_bounds;
-    const gym1 = openVenues?.gym_1;
-    if (gym1 && x >= gym1.minX && x <= gym1.maxX && z >= gym1.minZ && z <= gym1.maxZ) {
-      const stg = gym1.stage;
-      if (stg && x >= stg.minX && x <= stg.maxX && z >= stg.minZ && z <= stg.stairMaxZ) {
-        if (z <= stg.maxZ) {
-          // On stage deck — block climbing sheer front apron directly unless already elevated via center stairs
-          if (currentY < stg.topY - 0.42 && (x < stg.stairMinX - 0.1 || x > stg.stairMaxX + 0.1)) {
-            return {
-              ok: false,
-              groundY: gym1.groundY,
-              floor: 1,
-              isIndoors: true,
-              zone: "1F · 第一体育馆",
-            };
-          }
-          return {
-            ok: true,
-            groundY: stg.topY,
-            floor: 1,
-            isIndoors: true,
-            zone: "1F · 第一体育馆舞台",
-          };
-        }
-        // Center wooden stage stairs (smooth ramp from floor to stage deck)
-        if (x >= stg.stairMinX && x <= stg.stairMaxX) {
-          const t = Math.max(
-            0,
-            Math.min(1, (stg.stairMaxZ - z) / Math.max(0.2, stg.stairMaxZ - stg.maxZ)),
-          );
-          return {
-            ok: true,
-            groundY: gym1.groundY + t * (stg.topY - gym1.groundY),
-            floor: 1,
-            isIndoors: true,
-            zone: "1F · 第一体育馆舞台台阶",
-          };
-        }
-      }
-      return {
-        ok: true,
-        groundY: gym1.groundY,
-        floor: 1,
-        isIndoors: true,
-        zone: gym1.label,
-      };
-    }
-
-    const pg = openVenues?.playground;
-    if (pg && x >= pg.minX && x <= pg.maxX && z >= pg.minZ && z <= pg.maxZ) {
-      return {
-        ok: true,
-        groundY: pg.groundY,
-        floor: 1,
-        isIndoors: false,
-        zone: pg.label,
+        isIndoors: floor !== 4,
+        zone: floor === 4 ? "屋上 · 护栏边界" : `${floor}F · 教学楼`,
       };
     }
 
