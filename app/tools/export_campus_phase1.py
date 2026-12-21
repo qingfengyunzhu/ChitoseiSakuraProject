@@ -114,8 +114,15 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
             if "SKYBRIDGE" in pair and "CORRIDOR" in pair:
                 return None
             if "GYM1" in pair:
-                if "CORRIDOR" in pair:
+                inner_k, inner_id = (k1, id1) if k2 == "GYM1" else (k2, id2)
+                if fnum == 1 and inner_k == "CORRIDOR":
                     return ("GYM1_DOOR", 0, 0)
+                if inner_k == "ROOM":
+                    return ("EXT_ROOM", inner_id, 0)
+                if inner_k == "CORRIDOR":
+                    return ("EXT_CORRIDOR", 0, 0)
+                if inner_k == "STAIR":
+                    return ("EXT_STAIR", 0, 0)
                 return None
             if "OUTSIDE" in pair:
                 inner_k, inner_id = (k1, id1) if k2 == "OUTSIDE" else (k2, id2)
@@ -395,9 +402,11 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
                     }
                 )
 
-    # ---- Open First Gymnasium (第一体育馆) perimeter walls + South courtyard entrance door ----
+    # ---- Open First Gymnasium (第一体育馆, shifted East by GYM1_SHIFT_X + 3.0m covered corridor!) ----
     gym1_spec = layout["site"]["standalone_specs"]["gym_1"]
-    gx0, gy0, gx1, gy1 = campus_cfg.bbox_to_world(*gym1_spec["bbox"])
+    raw_gx0, gy0, raw_gx1, gy1 = campus_cfg.bbox_to_world(*gym1_spec["bbox"])
+    g1_shift = campus_cfg.GYM1_SHIFT_X
+    gx0, gx1 = raw_gx0 + g1_shift, raw_gx1 + g1_shift
     gcx = 0.5 * (gx0 + gx1)
     gz0 = campus_cfg.GROUND_PLINTH_H
     gwt = 0.36
@@ -410,25 +419,28 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
     else:
         g1_wdy = 64.5
 
-    def _add_1f_wall_blender(axis: str, coord: float, s0: float, s1: float, thick: float):
+    def _add_floor_wall_blender(fnum_w: int, axis: str, coord: float, s0: float, s1: float, thick: float):
         if s1 - s0 < 0.05:
             return
         if axis == "X":
-            walls_three.append({"floor": 1, "x0": round(s0, 3), "z0": round(-coord, 3), "x1": round(s1, 3), "z1": round(-coord, 3), "thick": round(thick, 3)})
+            walls_three.append({"floor": fnum_w, "x0": round(s0, 3), "z0": round(-coord, 3), "x1": round(s1, 3), "z1": round(-coord, 3), "thick": round(thick, 3)})
         else:
-            walls_three.append({"floor": 1, "x0": round(coord, 3), "z0": round(-s1, 3), "x1": round(coord, 3), "z1": round(-s0, 3), "thick": round(thick, 3)})
+            walls_three.append({"floor": fnum_w, "x0": round(coord, 3), "z0": round(-s1, 3), "x1": round(coord, 3), "z1": round(-s0, 3), "thick": round(thick, 3)})
 
-    # Gym 1 North, East, West (offset +0.20m to match build_buildings wx0, split around GYM1_DOOR), South
-    g1_wx0 = gx0 + 0.20
-    _add_1f_wall_blender("X", gy1 - gwt * 0.5, g1_wx0, gx1, gwt)
+    def _add_1f_wall_blender(axis: str, coord: float, s0: float, s1: float, thick: float):
+        _add_floor_wall_blender(1, axis, coord, s0, s1, thick)
+
+    # Shifted Gym 1 North, East, West (open portal at g1_wdy ± 1.15 connecting to covered corridor!), South (double door at gcx ± 1.5)
+    _add_1f_wall_blender("X", gy1 - gwt * 0.5, gx0, gx1, gwt)
     _add_1f_wall_blender("Y", gx1 - gwt * 0.5, gy0, gy1, gwt)
-    _add_1f_wall_blender("Y", g1_wx0 + gwt * 0.5, gy0, g1_wdy - 1.0, gwt)
-    _add_1f_wall_blender("Y", g1_wx0 + gwt * 0.5, g1_wdy + 1.0, gy1, gwt)
-    _add_1f_wall_blender("X", gy0 + gwt * 0.5, g1_wx0, gcx - 1.5, gwt)
+    _add_1f_wall_blender("Y", gx0 + gwt * 0.5, gy0, g1_wdy - 1.15, gwt)
+    _add_1f_wall_blender("Y", gx0 + gwt * 0.5, g1_wdy + 1.15, gy1, gwt)
+    _add_1f_wall_blender("X", gy0 + gwt * 0.5, gx0, gcx - 1.5, gwt)
     _add_1f_wall_blender("X", gy0 + gwt * 0.5, gcx + 1.5, gx1, gwt)
 
-    # Carve static west door leaf inside Standalone_第一体育馆 as well (MainBuilding_1F leaf already carved)
-    carve_boxes_by_floor[1].append((gx0 - 0.05, g1_wx0 + gwt + 0.08, g1_wdy - 0.94, g1_wdy + 0.94, gz0 - 0.02, gz0 + 2.25))
+    # Covered Connecting Corridor North & South walls linking Teaching Building (raw_gx0=138.0) -> Gym 1 (gx0=141.0)
+    _add_1f_wall_blender("X", g1_wdy - 1.51, raw_gx0, gx0 + gwt * 0.5, 0.18)
+    _add_1f_wall_blender("X", g1_wdy + 1.51, raw_gx0, gx0 + gwt * 0.5, 0.18)
 
     # Add openable South courtyard double door for Gym 1 + carve its static leaf in Standalone_第一体育馆
     door_counter += 1
@@ -465,6 +477,276 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
     _add_1f_wall_blender("Y", pg_x0 + 0.26, pg_y0, west_open_1[0], 0.20)
     _add_1f_wall_blender("Y", pg_x0 + 0.26, west_open_1[1], west_open_2[0], 0.20)
     _add_1f_wall_blender("Y", pg_x0 + 0.26, west_open_2[1], pg_y1, 0.20)
+
+    # ---- Open Playground NW Sports Equipment Shed (操场左上角器材仓库) hollow walls & South double door ----
+    sh_x0, sh_x1 = pg_x0 + 1.5, pg_x0 + 7.5
+    sh_y0, sh_y1 = pg_y1 - 8.2, pg_y1 - 2.0
+    sh_cx = 0.5 * (sh_x0 + sh_x1)
+    sh_wt = 0.22
+    sh_z0 = 0.20
+    _add_1f_wall_blender("X", sh_y1 - sh_wt * 0.5, sh_x0, sh_x1, sh_wt)
+    _add_1f_wall_blender("Y", sh_x0 + sh_wt * 0.5, sh_y0, sh_y1, sh_wt)
+    _add_1f_wall_blender("Y", sh_x1 - sh_wt * 0.5, sh_y0, sh_y1, sh_wt)
+    _add_1f_wall_blender("X", sh_y0 + sh_wt * 0.5, sh_x0, sh_cx - 1.10, sh_wt)
+    _add_1f_wall_blender("X", sh_y0 + sh_wt * 0.5, sh_cx + 1.10, sh_x1, sh_wt)
+
+    door_counter += 1
+    sh_in0, sh_in1 = (sh_cx - 1.10) + 0.07, (sh_cx + 1.10) - 0.07
+    sh_d_coord = sh_y0 + sh_wt * 0.5
+    carve_boxes_by_floor[1].append((sh_in0 - 0.01, sh_in1 + 0.01, sh_y0 - 0.04, sh_y0 + sh_wt + 0.06, sh_z0 - 0.02, sh_z0 + 2.12))
+    doors_meta.append(
+        {
+            "id": f"door_1f_shed_south_{door_counter}",
+            "floor": 1,
+            "axis": "X",
+            "p0": [round(sh_in0, 3), round(sh_z0, 3), round(-sh_d_coord, 3)],
+            "p1": [round(sh_in1, 3), round(sh_z0, 3), round(-sh_d_coord, 3)],
+            "center": [round(sh_cx, 3), round(sh_z0, 3), round(-sh_d_coord, 3)],
+            "width": round(sh_in1 - sh_in0, 3),
+            "height": 2.08,
+            "kind": "door_double",
+            "isDouble": True,
+            "isGlass": False,
+            "roomId": 0,
+            "roomName": "操场器材仓库",
+            "openable": True,
+        }
+    )
+
+    # ---- Open School History Museum (校史馆, 1F-2F) perimeter walls, South double door & stairs ----
+    mus_spec = layout["site"]["standalone_specs"]["museum"]
+    mx0, my0, mx1, my1 = campus_cfg.bbox_to_world(*mus_spec["bbox"])
+    mcx = 0.5 * (mx0 + mx1)
+    mz0 = campus_cfg.GROUND_PLINTH_H + 0.20  # 0.50
+    mz2 = mz0 + 3.60                          # 4.10
+    mwt = 0.34
+    mst_x0, mst_x1 = mx1 - mwt - 2.10, mx1 - mwt
+    mst_y0, mst_y1 = my0 + 5.0, my1 - 3.0
+
+    # 1F perimeter walls (split around South double door mcx ± 1.3)
+    _add_floor_wall_blender(1, "X", my1 - mwt * 0.5, mx0, mx1, mwt)
+    _add_floor_wall_blender(1, "Y", mx0 + mwt * 0.5, my0, my1, mwt)
+    _add_floor_wall_blender(1, "Y", mx1 - mwt * 0.5, my0, my1, mwt)
+    _add_floor_wall_blender(1, "X", my0 + mwt * 0.5, mx0, mcx - 1.30, mwt)
+    _add_floor_wall_blender(1, "X", my0 + mwt * 0.5, mcx + 1.30, mx1, mwt)
+    # 2F perimeter walls + stairwell guard railings
+    _add_floor_wall_blender(2, "X", my0 + mwt * 0.5, mx0, mx1, mwt)
+    _add_floor_wall_blender(2, "X", my1 - mwt * 0.5, mx0, mx1, mwt)
+    _add_floor_wall_blender(2, "Y", mx0 + mwt * 0.5, my0, my1, mwt)
+    _add_floor_wall_blender(2, "Y", mx1 - mwt * 0.5, my0, my1, mwt)
+    _add_floor_wall_blender(2, "Y", mst_x0, mst_y0, mst_y1, 0.14)
+    _add_floor_wall_blender(2, "X", mst_y0, mst_x0, mst_x1, 0.14)
+
+    door_counter += 1
+    m_in0, m_in1 = (mcx - 1.30) + 0.07, (mcx + 1.30) - 0.07
+    m_d_coord = my0 + mwt * 0.5
+    carve_boxes_by_floor[1].append((m_in0 - 0.01, m_in1 + 0.01, my0 - 0.04, my0 + mwt + 0.06, mz0 - 0.02, mz0 + 2.55))
+    doors_meta.append(
+        {
+            "id": f"door_1f_museum_south_{door_counter}",
+            "floor": 1,
+            "axis": "X",
+            "p0": [round(m_in0, 3), round(mz0, 3), round(-m_d_coord, 3)],
+            "p1": [round(m_in1, 3), round(mz0, 3), round(-m_d_coord, 3)],
+            "center": [round(mcx, 3), round(mz0, 3), round(-m_d_coord, 3)],
+            "width": round(m_in1 - m_in0, 3),
+            "height": 2.52,
+            "kind": "door_double",
+            "isDouble": True,
+            "isGlass": False,
+            "roomId": 0,
+            "roomName": "校史馆正门",
+            "openable": True,
+        }
+    )
+
+    msx0, msy0, msx1, msy1 = campus_cfg.bbox_to_world(*mus_spec["stair_bbox"])
+    stairs_meta.append(
+        {
+            "id": "stair_museum_ext",
+            "name": "校史馆入口石阶",
+            "fromFloor": 1,
+            "toFloor": 1,
+            "minX": round(msx0, 3),
+            "maxX": round(msx1, 3),
+            "minZ": round(-msy1, 3),
+            "maxZ": round(-msy0, 3),
+            "y0": 0.0,
+            "y1": round(mz0, 3),
+            "direction": "N",
+            "landing": 0.45,
+        }
+    )
+    stairs_meta.append(
+        {
+            "id": "stair_museum_1f_2f",
+            "name": "校史馆楼梯",
+            "fromFloor": 1,
+            "toFloor": 2,
+            "minX": round(mst_x0, 3),
+            "maxX": round(mst_x1, 3),
+            "minZ": round(-mst_y1, 3),
+            "maxZ": round(-mst_y0, 3),
+            "y0": round(mz0, 3),
+            "y1": round(mz2, 3),
+            "direction": "N",
+            "landing": round((mst_y1 - mst_y0) * 0.16, 3),
+        }
+    )
+
+    # ---- Open Observatory (天文台, 1F-4F climbable dome) perimeter walls, South double door & stairs ----
+    obs_spec = layout["site"]["standalone_specs"]["observatory"]
+    ox0, oy0, ox1, oy1 = campus_cfg.bbox_to_world(*obs_spec["bbox"])
+    ocx, ocy = 0.5 * (ox0 + ox1), 0.5 * (oy0 + oy1)
+    oz0 = campus_cfg.GROUND_PLINTH_H  # 0.30
+    oz2 = oz0 + 3.60                  # 3.90
+    oz3 = oz0 + 7.20                  # 7.50
+    oz4 = oz0 + obs_spec["eave_h"]    # 11.10
+    owt = 0.34
+    os1_x0, os1_x1 = ox1 - owt - 1.90, ox1 - owt
+    os1_y0, os1_y1 = oy0 + 2.6, oy1 - 1.8
+    os2_x0, os2_x1 = ox0 + owt, ox0 + owt + 1.90
+    os2_y0, os2_y1 = oy0 + 2.6, oy1 - 1.8
+    os3_x0, os3_x1 = ox1 - owt - 1.90, ox1 - owt
+    os3_y0, os3_y1 = oy0 + 2.6, oy1 - 1.8
+
+    # 1F perimeter walls (split around South double door ocx ± 1.1)
+    _add_floor_wall_blender(1, "X", oy1 - owt * 0.5, ox0, ox1, owt)
+    _add_floor_wall_blender(1, "Y", ox0 + owt * 0.5, oy0, oy1, owt)
+    _add_floor_wall_blender(1, "Y", ox1 - owt * 0.5, oy0, oy1, owt)
+    _add_floor_wall_blender(1, "X", oy0 + owt * 0.5, ox0, ocx - 1.10, owt)
+    _add_floor_wall_blender(1, "X", oy0 + owt * 0.5, ocx + 1.10, ox1, owt)
+    # 2F perimeter walls + East stairwell guard
+    _add_floor_wall_blender(2, "X", oy0 + owt * 0.5, ox0, ox1, owt)
+    _add_floor_wall_blender(2, "X", oy1 - owt * 0.5, ox0, ox1, owt)
+    _add_floor_wall_blender(2, "Y", ox0 + owt * 0.5, oy0, oy1, owt)
+    _add_floor_wall_blender(2, "Y", ox1 - owt * 0.5, oy0, oy1, owt)
+    _add_floor_wall_blender(2, "Y", os1_x0, os1_y0, os1_y1, 0.14)
+    _add_floor_wall_blender(2, "X", os1_y0, os1_x0, os1_x1, 0.14)
+    # 3F perimeter walls + West stairwell guard
+    _add_floor_wall_blender(3, "X", oy0 + owt * 0.5, ox0, ox1, owt)
+    _add_floor_wall_blender(3, "X", oy1 - owt * 0.5, ox0, ox1, owt)
+    _add_floor_wall_blender(3, "Y", ox0 + owt * 0.5, oy0, oy1, owt)
+    _add_floor_wall_blender(3, "Y", ox1 - owt * 0.5, oy0, oy1, owt)
+    _add_floor_wall_blender(3, "Y", os2_x1, os2_y0, os2_y1, 0.14)
+    _add_floor_wall_blender(3, "X", os2_y0, os2_x0, os2_x1, 0.14)
+    # 4F rooftop perimeter balustrades + East stairwell guard + hollow dome drum curved wall segments (South door open!)
+    _add_floor_wall_blender(4, "X", oy0 + 0.10, ox0, ox1, 0.20)
+    _add_floor_wall_blender(4, "X", oy1 - 0.10, ox0, ox1, 0.20)
+    _add_floor_wall_blender(4, "Y", ox0 + 0.10, oy0, oy1, 0.20)
+    _add_floor_wall_blender(4, "Y", ox1 - 0.10, oy0, oy1, 0.20)
+    _add_floor_wall_blender(4, "Y", os3_x0, os3_y0, os3_y1, 0.14)
+    _add_floor_wall_blender(4, "X", os3_y0, os3_x0, os3_x1, 0.14)
+    dcx_o, dcy_o, dr_o = ocx - 0.75, ocy, 3.42
+    n_seg_o = 28
+    for si in range(n_seg_o):
+        a0 = 2.0 * math.pi * si / n_seg_o
+        a1 = 2.0 * math.pi * (si + 1) / n_seg_o
+        amid = 0.5 * (a0 + a1)
+        ang_south = abs(((amid - 1.5 * math.pi + math.pi) % (2.0 * math.pi)) - math.pi)
+        if ang_south < 0.36:
+            continue
+        wx0 = dcx_o + dr_o * math.cos(a0)
+        wy0 = dcy_o + dr_o * math.sin(a0)
+        wx1 = dcx_o + dr_o * math.cos(a1)
+        wy1 = dcy_o + dr_o * math.sin(a1)
+        walls_three.append({
+            "floor": 4,
+            "x0": round(wx0, 3),
+            "z0": round(-wy0, 3),
+            "x1": round(wx1, 3),
+            "z1": round(-wy1, 3),
+            "thick": 0.26,
+        })
+
+    door_counter += 1
+    o_in0, o_in1 = (ocx - 1.10) + 0.07, (ocx + 1.10) - 0.07
+    o_d_coord = oy0 + owt * 0.5
+    carve_boxes_by_floor[1].append((o_in0 - 0.01, o_in1 + 0.01, oy0 - 0.04, oy0 + owt + 0.06, oz0 - 0.02, oz0 + 2.40))
+    doors_meta.append(
+        {
+            "id": f"door_1f_obs_south_{door_counter}",
+            "floor": 1,
+            "axis": "X",
+            "p0": [round(o_in0, 3), round(oz0, 3), round(-o_d_coord, 3)],
+            "p1": [round(o_in1, 3), round(oz0, 3), round(-o_d_coord, 3)],
+            "center": [round(ocx, 3), round(oz0, 3), round(-o_d_coord, 3)],
+            "width": round(o_in1 - o_in0, 3),
+            "height": 2.38,
+            "kind": "door_double",
+            "isDouble": True,
+            "isGlass": False,
+            "roomId": 0,
+            "roomName": "天文台正门",
+            "openable": True,
+        }
+    )
+
+    osx0, osy0, osx1, osy1 = campus_cfg.bbox_to_world(*obs_spec["stair_bbox"])
+    stairs_meta.append(
+        {
+            "id": "stair_obs_ext",
+            "name": "天文台入口石阶",
+            "fromFloor": 1,
+            "toFloor": 1,
+            "minX": round(osx0, 3),
+            "maxX": round(osx1, 3),
+            "minZ": round(-osy1, 3),
+            "maxZ": round(-osy0, 3),
+            "y0": 0.0,
+            "y1": round(oz0, 3),
+            "direction": "N",
+            "landing": 0.35,
+        }
+    )
+    stairs_meta.append(
+        {
+            "id": "stair_obs_1f_2f",
+            "name": "天文台1F-2F楼梯",
+            "fromFloor": 1,
+            "toFloor": 2,
+            "minX": round(os1_x0, 3),
+            "maxX": round(os1_x1, 3),
+            "minZ": round(-os1_y1, 3),
+            "maxZ": round(-os1_y0, 3),
+            "y0": round(oz0, 3),
+            "y1": round(oz2, 3),
+            "direction": "N",
+            "landing": round((os1_y1 - os1_y0) * 0.16, 3),
+        }
+    )
+    stairs_meta.append(
+        {
+            "id": "stair_obs_2f_3f",
+            "name": "天文台2F-3F楼梯",
+            "fromFloor": 2,
+            "toFloor": 3,
+            "minX": round(os2_x0, 3),
+            "maxX": round(os2_x1, 3),
+            "minZ": round(-os2_y1, 3),
+            "maxZ": round(-os2_y0, 3),
+            "y0": round(oz2, 3),
+            "y1": round(oz3, 3),
+            "direction": "N",
+            "landing": round((os2_y1 - os2_y0) * 0.16, 3),
+        }
+    )
+    stairs_meta.append(
+        {
+            "id": "stair_obs_3f_4f",
+            "name": "天文台3F-4F穹顶楼梯",
+            "fromFloor": 3,
+            "toFloor": 4,
+            "minX": round(os3_x0, 3),
+            "maxX": round(os3_x1, 3),
+            "minZ": round(-os3_y1, 3),
+            "maxZ": round(-os3_y0, 3),
+            "y0": round(oz3, 3),
+            "y1": round(oz4, 3),
+            "direction": "N",
+            "landing": round((os3_y1 - os3_y0) * 0.16, 3),
+        }
+    )
 
     return walls_three, doors_meta, stairs_meta, {"carve_boxes_by_floor": carve_boxes_by_floor, "states": states}
 
@@ -785,16 +1067,38 @@ def carve_openable_door_leaves(
         for obj in bpy.data.objects:
             if obj.type != "MESH":
                 continue
-            is_target = (tag in obj.name) or (fnum == 1 and obj.name == "Standalone_第一体育馆")
+            is_target = (tag in obj.name) or (
+                fnum == 1
+                and obj.name
+                in (
+                    "Standalone_第一体育馆",
+                    "Standalone_校史馆",
+                    "Standalone_天文台",
+                    "Site_Playground_SportsField",
+                )
+            )
             if not is_target:
                 continue
             mesh = obj.data
+            carvable_slots = {
+                idx
+                for idx, m in enumerate(mesh.materials)
+                if m
+                and any(
+                    k in m.name.lower()
+                    for k in ("door_wood", "door_glass", "glass_window", "metal_steel_light", "frame_dark_alu")
+                )
+            }
+            if not carvable_slots:
+                continue
             bm = bmesh.new()
             bm.from_mesh(mesh)
             bm.faces.ensure_lookup_table()
             to_del = []
             mw = obj.matrix_world
             for face in bm.faces:
+                if face.material_index not in carvable_slots:
+                    continue
                 c = mw @ face.calc_center_median()
                 for x0, x1, y0, y1, z0, z1 in carve_boxes:
                     if x0 <= c.x <= x1 and y0 <= c.y <= y1 and z0 <= c.z <= z1:
@@ -1113,9 +1417,10 @@ def extract_all_floors_furniture_chairs_and_lamps(
                             }
                         )
 
-    # ---- Add First Gymnasium (第一体育馆) high-bay lamps (exact globe center z0 + eh - 1.25), furniture colliders & sittable benches ----
+    # ---- Add First Gymnasium (第一体育馆, shifted East by GYM1_SHIFT_X) high-bay lamps, corridor lamp, colliders & benches ----
     gym1_spec = layout["site"]["standalone_specs"]["gym_1"]
-    gx0, gy0, gx1, gy1 = campus_cfg.bbox_to_world(*gym1_spec["bbox"])
+    raw_gx0, gy0, raw_gx1, gy1 = campus_cfg.bbox_to_world(*gym1_spec["bbox"])
+    gx0, gx1 = raw_gx0 + campus_cfg.GYM1_SHIFT_X, raw_gx1 + campus_cfg.GYM1_SHIFT_X
     gcx, gcy = 0.5 * (gx0 + gx1), 0.5 * (gy0 + gy1)
     gz0 = campus_cfg.GROUND_PLINTH_H
     geh = gym1_spec["eave_h"]
@@ -1128,6 +1433,8 @@ def extract_all_floors_furniture_chairs_and_lamps(
         else 64.5
     )
 
+    # Covered connecting corridor ceiling lamp
+    lamps.append({"floor": 1, "pos": [round(0.5 * (raw_gx0 + gx0), 2), round(gz0 + 2.60, 2), round(-g1_wdy, 2)], "kind": "corridor"})
     for lx in (gcx - 11.0, gcx, gcx + 11.0):
         for ly in (gy0 + 8.0, gy0 + 17.0, gy0 + 26.0, gy0 + 35.0):
             lamps.append(
@@ -1162,10 +1469,19 @@ def extract_all_floors_furniture_chairs_and_lamps(
             colliders.append({"floor": 1, "minX": round(gx0 + 1.78, 3), "maxX": round(gx0 + 2.62, 3), "minZ": round(-(by + 2.12), 3), "maxZ": round(-(by - 2.12), 3), "name": "第一体育馆长椅", "chairId": cid_w})
             chairs.append({"id": cid_w, "floor": 1, "roomName": "第一体育馆", "label": "坐在「第一体育馆」观赛长椅上", "pos": [round(gx0 + 2.2, 3), round(gz0, 3), round(-by, 3)], "standPos": [round(gx0 + 3.2, 3), round(gz0, 3), round(-by, 3)], "rotY": round(math.pi * 0.5, 3)})
 
-    # ---- Add Playground (操场) structure colliders, sittable bleachers & dugout seats, & 4 floodlight lamps ----
+    # ---- Add Playground (操场) structure colliders, NW Equipment Shed interior racks/lamps, bleachers & 4 floodlights ----
     pg_x0, pg_y0, pg_x1, pg_y1 = campus_cfg.bbox_to_world(*layout["site"]["standalone_specs"]["playground"]["bbox"])
     pg_cx, pg_cy = 0.5 * (pg_x0 + pg_x1), 0.5 * (pg_y0 + pg_y1)
-    colliders.append({"floor": 1, "minX": round(pg_x0 + 1.45, 3), "maxX": round(pg_x0 + 7.55, 3), "minZ": round(-(pg_y1 - 1.95), 3), "maxZ": round(-(pg_y1 - 8.25), 3), "name": "操场体育器具库"})
+    # NW Equipment Shed interior utility racks (hollow interior now walkable!) + 2 ceiling lamps
+    sh_x0, sh_x1 = pg_x0 + 1.5, pg_x0 + 7.5
+    sh_y0, sh_y1 = pg_y1 - 8.2, pg_y1 - 2.0
+    sh_cx = 0.5 * (sh_x0 + sh_x1)
+    colliders.append({"floor": 1, "minX": round(sh_x0 + 0.28, 3), "maxX": round(sh_x0 + 0.90, 3), "minZ": round(-(sh_y1 - 0.88), 3), "maxZ": round(-(sh_y0 + 1.02), 3), "name": "器材仓库西侧杂货架"})
+    colliders.append({"floor": 1, "minX": round(sh_x1 - 0.90, 3), "maxX": round(sh_x1 - 0.28, 3), "minZ": round(-(sh_y1 - 0.88), 3), "maxZ": round(-(sh_y0 + 1.02), 3), "name": "器材仓库东侧杂货架"})
+    colliders.append({"floor": 1, "minX": round(sh_x0 + 1.12, 3), "maxX": round(sh_x1 - 1.12, 3), "minZ": round(-(sh_y1 - 0.26), 3), "maxZ": round(-(sh_y1 - 0.88), 3), "name": "器材仓库北侧杂货架"})
+    for lsy in (sh_y0 + 2.0, sh_y1 - 1.9):
+        lamps.append({"floor": 1, "pos": [round(sh_cx, 2), 2.52, round(-lsy, 2)], "kind": "room"})
+
     colliders.append({"floor": 1, "minX": round(pg_cx - 3.05, 3), "maxX": round(pg_cx + 3.05, 3), "minZ": round(-(pg_y1 - 2.25), 3), "maxZ": round(-(pg_y1 - 2.75), 3), "name": "操场记分牌"})
 
     # Center spectator bleachers (x0+0.65 .. x0+2.45, cy-10.5 .. cy+10.5): solid collider + 3 tiers of sittable spots!
@@ -1207,9 +1523,180 @@ def extract_all_floors_furniture_chairs_and_lamps(
                     "rotY": round(math.pi * 0.5, 3),
                 }
             )
-    for lx in (pg_x0 + 2.2, pg_x1 - 2.2):
-        for ly in (pg_y0 + 2.2, pg_y1 - 2.2):
-            lamps.append({"floor": 1, "pos": [round(lx, 2), 11.65, round(-ly, 2)], "kind": "outdoor_flood"})
+    for lx, ly in (
+        (pg_x0 + 2.2, pg_y0 + 2.2),
+        (pg_x1 - 2.2, pg_y0 + 2.2),
+        (pg_x0 + 9.2, pg_y1 - 2.2),
+        (pg_x1 - 2.2, pg_y1 - 2.2),
+    ):
+        lamps.append({"floor": 1, "pos": [round(lx, 2), 11.65, round(-ly, 2)], "kind": "outdoor_flood"})
+
+    # ---- Courtyard Flowerbeds (中庭花坛) Solid Colliders + 8 Sittable Courtyard Benches ----
+    courtyard_mask = layout["site"]["courtyard_mask"]
+    planter_cells = [
+        (46, 90, 50, 94),
+        (58, 90, 62, 94),
+        (70, 90, 74, 94),
+        (98, 90, 102, 93),
+    ]
+    for p_idx, (c0, r0, c1, r1) in enumerate(planter_cells, 1):
+        if np.all(courtyard_mask[r0:r1, c0:c1]):
+            px0, py0, px1, py1 = campus_cfg.bbox_to_world(c0, r0, c1, r1)
+            pcx = 0.5 * (px0 + px1)
+            # Raised stone flowerbed body + coping rim collider (prevents walking through flowerbed!)
+            colliders.append({
+                "floor": 1,
+                "minX": round(px0 - 0.10, 3),
+                "maxX": round(px1 + 0.10, 3),
+                "minZ": round(-(py1 + 0.10), 3),
+                "maxZ": round(-(py0 - 0.10), 3),
+                "name": f"中庭花坛{p_idx}",
+            })
+            # South & North flanking wooden benches (colliders + sittable spots!)
+            for b_side, by_c, stand_y, face_rot in (
+                ("南侧", py0 - 0.30, py0 - 1.05, 0.0),
+                ("北侧", py1 + 0.30, py1 + 1.05, math.pi),
+            ):
+                chair_idx += 1
+                cid_cb = f"chair_1f_courtyard_bench_{p_idx}_{chair_idx}"
+                colliders.append({
+                    "floor": 1,
+                    "minX": round(px0 + 0.42, 3),
+                    "maxX": round(px1 - 0.42, 3),
+                    "minZ": round(-(by_c + 0.26), 3),
+                    "maxZ": round(-(by_c - 0.26), 3),
+                    "name": f"中庭花坛长椅",
+                    "chairId": cid_cb,
+                })
+                chairs.append({
+                    "id": cid_cb,
+                    "floor": 1,
+                    "roomName": "中庭广场",
+                    "label": f"坐在「中庭花坛·{b_side}长椅」上",
+                    "pos": [round(pcx, 3), 0.05, round(-by_c, 3)],
+                    "standPos": [round(pcx, 3), 0.05, round(-stand_y, 3)],
+                    "rotY": round(face_rot, 3),
+                    "seatAction": "Act_Sit",
+                })
+
+    # ---- School History Museum (校史馆) 1F-2F Furniture Colliders, Benches & 12 Ceiling Lamps ----
+    mus_spec = layout["site"]["standalone_specs"]["museum"]
+    mx0, my0, mx1, my1 = campus_cfg.bbox_to_world(*mus_spec["bbox"])
+    mcx = 0.5 * (mx0 + mx1)
+    mz0 = campus_cfg.GROUND_PLINTH_H + 0.20
+    mz2 = mz0 + 3.60
+    mwt = 0.34
+    # 1F display cases, pedestal, west wall cabinets & benches
+    for dcx, dcy in ((23.2, 55.2), (23.2, 61.8), (29.6, 55.2), (29.6, 61.8)):
+        colliders.append({"floor": 1, "minX": round(dcx - 1.12, 3), "maxX": round(dcx + 1.12, 3), "minZ": round(-(dcy + 0.57), 3), "maxZ": round(-(dcy - 0.57), 3), "name": "校史馆玻璃展柜"})
+    colliders.append({"floor": 1, "minX": round(mcx - 0.58, 3), "maxX": round(mcx + 0.58, 3), "minZ": round(-(my1 - mwt - 0.72), 3), "maxZ": round(-(my1 - mwt - 1.68), 3), "name": "校史馆纪念底座"})
+    for wy in (54.5, 62.5):
+        colliders.append({"floor": 1, "minX": round(mx0 + mwt, 3), "maxX": round(mx0 + mwt + 0.65, 3), "minZ": round(-(wy + 1.62), 3), "maxZ": round(-(wy - 1.62), 3), "name": "校史馆档案柜"})
+    for bx in (21.6, 31.2):
+        chair_idx += 1
+        cid_mb = f"chair_1f_museum_bench_{chair_idx}"
+        colliders.append({"floor": 1, "minX": round(bx - 1.06, 3), "maxX": round(bx + 1.06, 3), "minZ": round(-(my0 + 2.68), 3), "maxZ": round(-(my0 + 2.02), 3), "name": "校史馆休息长椅", "chairId": cid_mb})
+        chairs.append({"id": cid_mb, "floor": 1, "roomName": "校史馆", "label": "坐在「校史馆」绒面长椅上", "pos": [round(bx, 3), round(mz0, 3), round(-(my0 + 2.35), 3)], "standPos": [round(bx, 3), round(mz0, 3), round(-(my0 + 3.15), 3)], "rotY": round(math.pi, 3), "seatAction": "Act_Sit"})
+    # 2F miniature diorama table, solid-wall bookshelves, low west cabinets & bench
+    colliders.append({"floor": 2, "minX": round(25.8 - 1.88, 3), "maxX": round(25.8 + 1.88, 3), "minZ": round(-(58.5 + 1.08), 3), "maxZ": round(-(58.5 - 1.08), 3), "name": "校史馆校园微缩模型台"})
+    for sx in (mcx - 2.0, mcx + 2.0):
+        colliders.append({"floor": 2, "minX": round(sx - 1.68, 3), "maxX": round(sx + 1.68, 3), "minZ": round(-(my1 - mwt), 3), "maxZ": round(-(my1 - mwt - 0.58), 3), "name": "校史馆档案书架"})
+    for wy in (54.8, 62.2):
+        colliders.append({"floor": 2, "minX": round(mx0 + mwt, 3), "maxX": round(mx0 + mwt + 0.62, 3), "minZ": round(-(wy + 1.52), 3), "maxZ": round(-(wy - 1.52), 3), "name": "校史馆展柜"})
+    chair_idx += 1
+    cid_m2 = f"chair_2f_museum_bench_{chair_idx}"
+    colliders.append({"floor": 2, "minX": round(25.8 - 1.16, 3), "maxX": round(25.8 + 1.16, 3), "minZ": round(-(my0 + 2.88), 3), "maxZ": round(-(my0 + 2.22), 3), "name": "校史馆2F长椅", "chairId": cid_m2})
+    chairs.append({"id": cid_m2, "floor": 2, "roomName": "校史馆", "label": "坐在「校史馆2F」长椅上", "pos": [25.8, round(mz2, 3), round(-(my0 + 2.55), 3)], "standPos": [25.8, round(mz2, 3), round(-(my0 + 3.35), 3)], "rotY": round(math.pi, 3), "seatAction": "Act_Sit"})
+    # 12 Museum ceiling lamps (6 on 1F, 6 on 2F)
+    for fnum_m, lamp_z in ((1, mz2 - 0.78), (2, mz0 + mus_spec["eave_h"] - 0.70)):
+        for lx in (22.5, 27.0, 31.5):
+            for ly in (54.0, 63.0):
+                lamps.append({"floor": fnum_m, "pos": [round(lx, 2), round(lamp_z, 2), round(-ly, 2)], "kind": "room"})
+
+    # ---- Observatory (天文台) 1F-4F Furniture Colliders, Chairs & Ceiling Lamps ----
+    obs_spec = layout["site"]["standalone_specs"]["observatory"]
+    ox0, oy0, ox1, oy1 = campus_cfg.bbox_to_world(*obs_spec["bbox"])
+    ocx, ocy = 0.5 * (ox0 + ox1), 0.5 * (oy0 + oy1)
+    oz0 = campus_cfg.GROUND_PLINTH_H
+    oz2 = oz0 + 3.60
+    oz3 = oz0 + 7.20
+    owt = 0.34
+    # 1F Weather terminal desk (minimalist desk + Three.js pc_set) + chair + armillary + NW bookshelf
+    otx, oty = ox0 + 2.0, ocy
+    colliders.append({"floor": 1, "minX": round(otx - 0.46, 3), "maxX": round(otx + 0.46, 3), "minZ": round(-(oty + 0.80), 3), "maxZ": round(-(oty - 0.80), 3), "name": "天文台气象终端桌"})
+    chair_idx += 1
+    cid_o1 = f"chair_1f_obs_term_{chair_idx}"
+    colliders.append({"floor": 1, "minX": round(otx + 0.74, 3), "maxX": round(otx + 1.24, 3), "minZ": round(-(oty + 0.24), 3), "maxZ": round(-(oty - 0.24), 3), "name": "天文台值班椅", "chairId": cid_o1})
+    chairs.append({"id": cid_o1, "floor": 1, "roomName": "天文台", "label": "坐在「天文台」观测终端椅上", "pos": [round(otx + 0.99, 3), round(oz0, 3), round(-oty, 3)], "standPos": [round(otx + 1.60, 3), round(oz0, 3), round(-oty, 3)], "rotY": round(-math.pi * 0.5, 3), "seatAction": "Act_Sit"})
+    colliders.append({"floor": 1, "minX": round(ocx - 0.48, 3), "maxX": round(ocx + 0.48, 3), "minZ": round(-(ocy + 2.18), 3), "maxZ": round(-(ocy + 1.22), 3), "name": "浑天仪底座"})
+    colliders.append({"floor": 1, "minX": round(ox0 + 0.62, 3), "maxX": round(ox0 + 3.88, 3), "minZ": round(-(oy1 - owt), 3), "maxZ": round(-(oy1 - owt - 0.55), 3), "name": "天文资料书架"})
+    # 2F Star atlas table + 2 chairs + NE bookshelf
+    colliders.append({"floor": 2, "minX": round(ocx - 1.18, 3), "maxX": round(ocx + 1.18, 3), "minZ": round(-(ocy + 0.68), 3), "maxZ": round(-(ocy - 0.68), 3), "name": "星图阅览桌"})
+    for sy_c, st_y, rot_c in ((ocy - 0.98, ocy - 1.55, math.pi), (ocy + 0.98, ocy + 1.55, 0.0)):
+        chair_idx += 1
+        cid_o2 = f"chair_2f_obs_study_{chair_idx}"
+        colliders.append({"floor": 2, "minX": round(ocx - 0.26, 3), "maxX": round(ocx + 0.26, 3), "minZ": round(-(sy_c + 0.24), 3), "maxZ": round(-(sy_c - 0.24), 3), "name": "星图室座椅", "chairId": cid_o2})
+        chairs.append({"id": cid_o2, "floor": 2, "roomName": "天文台2F", "label": "坐在「天文台2F」星图桌座椅上", "pos": [round(ocx, 3), round(oz2, 3), round(-sy_c, 3)], "standPos": [round(ocx, 3), round(oz2, 3), round(-st_y, 3)], "rotY": round(rot_c, 3), "seatAction": "Act_Sit"})
+    colliders.append({"floor": 2, "minX": round(ox1 - 3.88, 3), "maxX": round(ox1 - 0.62, 3), "minZ": round(-(oy1 - owt), 3), "maxZ": round(-(oy1 - owt - 0.55), 3), "name": "天文台2F书架"})
+    # 3F Prep table + bookshelf (NO 3F terminal!)
+    colliders.append({"floor": 3, "minX": round(ocx - 1.08, 3), "maxX": round(ocx + 1.08, 3), "minZ": round(-(ocy + 0.62), 3), "maxZ": round(-(ocy - 0.62), 3), "name": "天文台3F观测桌"})
+    colliders.append({"floor": 3, "minX": round(ox0 + 2.38, 3), "maxX": round(ox0 + 4.48, 3), "minZ": round(-(oy1 - owt), 3), "maxZ": round(-(oy1 - owt - 0.55), 3), "name": "天文台3F资料架"})
+    # 4F Dome central brass refractor telescope pier collider
+    dcx_o, dcy_o = ocx - 0.75, ocy
+    colliders.append({"floor": 4, "minX": round(dcx_o - 0.62, 3), "maxX": round(dcx_o + 0.62, 3), "minZ": round(-(dcy_o + 0.62), 3), "maxZ": round(-(dcy_o - 0.62), 3), "name": "赤道仪折射望远镜"})
+    # 12 Observatory ceiling lamps (4 per floor across 1F-3F)
+    for fnum_o, lamp_z in ((1, oz2 - 0.72), (2, oz3 - 0.72), (3, oz0 + obs_spec["eave_h"] - 0.72)):
+        for lx in (ox0 + 3.2, ox1 - 3.2):
+            for ly in (oy0 + 3.0, oy1 - 3.0):
+                lamps.append({"floor": fnum_o, "pos": [round(lx, 2), round(lamp_z, 2), round(-ly, 2)], "kind": "room"})
+
+    # ---- Night Lighting for Currently-Unopened Standalone Buildings (Theatre, Gym 2, Canteen) ----
+    # 1) Theatre (剧场): South portico pendants, stair-pier globes, 1F foyer & upper auditorium chandeliers
+    th_spec = layout["site"]["standalone_specs"]["theatre"]
+    th_x0, th_y0, th_x1, th_y1 = campus_cfg.bbox_to_world(*th_spec["bbox"])
+    th_cx = 0.5 * (th_x0 + th_x1)
+    th_z0 = campus_cfg.GROUND_PLINTH_H + 0.25
+    th_eh = th_spec["eave_h"]
+    tsx0, tsy0, tsx1, tsy1 = campus_cfg.bbox_to_world(*th_spec["stair_bbox"])
+    t_port_x0, t_port_x1 = tsx0 - 1.5, tsx1 + 1.5
+    t_port_y = 0.5 * ((tsy0 + 1.2) + th_y0)
+    for i in range(5):
+        lx = t_port_x0 + 1.9 + (t_port_x1 - t_port_x0 - 3.8) * i / 4.0
+        lamps.append({"floor": 1, "pos": [round(lx, 2), round(th_z0 + 3.65, 2), round(-t_port_y, 2)], "kind": "corridor"})
+    for gx_l in (tsx0 - 0.35, tsx1 + 0.35):
+        lamps.append({"floor": 1, "pos": [round(gx_l, 2), round(th_z0 + 1.75, 2), round(-tsy0, 2)], "kind": "corridor"})
+    # Theatre interior warm glow (1F foyer + 2F/3F upper curtain & side windows)
+    for lx in (th_x0 + 10.5, th_cx - 8.0, th_cx, th_cx + 8.0, th_x1 - 10.5):
+        lamps.append({"floor": 1, "pos": [round(lx, 2), round(th_z0 + 3.10, 2), round(-(th_y0 + 3.5), 2)], "kind": "room"})
+        lamps.append({"floor": 2, "pos": [round(lx, 2), round(th_z0 + 6.80, 2), round(-(th_y0 + 4.2), 2)], "kind": "gym"})
+    for lx in (th_x0 + 9.0, th_cx, th_x1 - 9.0):
+        for ly in (th_y0 + 16.0, th_y0 + 28.0):
+            lamps.append({"floor": 2, "pos": [round(lx, 2), round(th_z0 + th_eh - 2.10, 2), round(-ly, 2)], "kind": "gym"})
+
+    # 2) Second Gymnasium (第二体育馆): 12 interior high-bay lamps + 2 West entrance lanterns
+    g2_spec = layout["site"]["standalone_specs"]["gym_2"]
+    g2_x0, g2_y0, g2_x1, g2_y1 = campus_cfg.bbox_to_world(*g2_spec["bbox"])
+    g2_cx, g2_cy = 0.5 * (g2_x0 + g2_x1), 0.5 * (g2_y0 + g2_y1)
+    g2_z0 = campus_cfg.GROUND_PLINTH_H
+    g2_eh = g2_spec["eave_h"]
+    for lx in (g2_cx - 11.0, g2_cx, g2_cx + 11.0):
+        for ly in (g2_y0 + 8.0, g2_y0 + 17.0, g2_y0 + 26.0, g2_y0 + 35.0):
+            lamps.append({"floor": 2, "pos": [round(lx, 2), round(g2_z0 + g2_eh - 1.30, 2), round(-ly, 2)], "kind": "gym"})
+    for ly_l in (g2_cy - 2.95, g2_cy + 2.95):
+        lamps.append({"floor": 1, "pos": [round(g2_x0 - 0.55, 2), round(g2_z0 + 2.75, 2), round(-ly_l, 2)], "kind": "corridor"})
+    # Lower 1F warm bounce inside Gym 2 entrance vestibule so West glass doors glow warmly at night
+    lamps.append({"floor": 1, "pos": [round(g2_x0 + 3.5, 2), round(g2_z0 + 2.80, 2), round(-g2_cy, 2)], "kind": "room"})
+
+    # 3) Canteen (食堂): 6 ceiling lamps on 1F + 6 ceiling lamps on 2F + South entrance porch lantern
+    ct_spec = layout["site"]["standalone_specs"]["canteen"]
+    ct_x0, ct_y0, ct_x1, ct_y1 = campus_cfg.bbox_to_world(*ct_spec["bbox"])
+    ct_cx = 0.5 * (ct_x0 + ct_x1)
+    ct_z0 = campus_cfg.GROUND_PLINTH_H
+    for fnum_c, lamp_z in ((1, ct_z0 + 2.80), (2, ct_z0 + ct_spec["eave_h"] - 0.72)):
+        for lx in (ct_x0 + 5.0, ct_cx, ct_x1 - 5.0):
+            for ly in (ct_y0 + 5.0, ct_y1 - 5.0):
+                lamps.append({"floor": fnum_c, "pos": [round(lx, 2), round(lamp_z, 2), round(-ly, 2)], "kind": "room"})
+    lamps.append({"floor": 1, "pos": [round(ct_cx, 2), round(ct_z0 + 2.65, 2), round(-(ct_y0 - 0.45), 2)], "kind": "corridor"})
 
     print(
         f"[Export] Extracted {len(colliders)} furniture colliders, {len(chairs)} seats/beds, "
@@ -1299,8 +1786,13 @@ def export_campus_meta(
 
     for fnum in (1, 2, 3):
         fd = layout["floors"][fnum]
-        g: np.ndarray = fd["grid"].astype(np.uint8)
+        g: np.ndarray = fd["grid"].astype(np.uint8).copy()
         rg: np.ndarray = fd["room_id_grid"].astype(np.uint8)
+        if fnum == 1:
+            # Gym 1 shifted East by 3.0m (2 grid cells): clear old West strip so outdoor grass is walkable & accurately drawn!
+            g1_sc0, g1_sr0, g1_sc1, g1_sr1 = campus_cfg.STANDALONE_SPECS["gym_1"]["bbox"]
+            g[g1_sr0:g1_sr1, g1_sc0 : g1_sc0 + 2] = campus_cfg.CID_EMPTY
+            grid1 = g
         zf = campus_cfg.floor_z(fnum)
         floors_meta[str(fnum)] = {
             "floor": fnum,
@@ -1376,7 +1868,42 @@ def export_campus_meta(
             "id": "gym_1",
             "label": "1F 第一体育馆",
             "floor": 1,
-            "pos": cell_center_three(0.5 * (g1_c0 + g1_c1), 0.5 * (g1_r0 + g1_r1) + 2.0, campus_cfg.GROUND_PLINTH_H),
+            "pos": cell_center_three(0.5 * (g1_c0 + g1_c1) + 2.0, 0.5 * (g1_r0 + g1_r1) + 2.0, campus_cfg.GROUND_PLINTH_H),
+        }
+    )
+    mus_x0, mus_y0, mus_x1, mus_y1 = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["museum"]["bbox"])
+    obs_x0, obs_y0, obs_x1, obs_y1 = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["observatory"]["bbox"])
+    pg_x0_lm, pg_y0_lm, pg_x1_lm, pg_y1_lm = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["playground"]["bbox"])
+    landmarks.append(
+        {
+            "id": "museum",
+            "label": "1F 校史馆",
+            "floor": 1,
+            "pos": [round(0.5 * (mus_x0 + mus_x1), 3), round(campus_cfg.GROUND_PLINTH_H + 0.20, 3), round(-(mus_y0 + 2.2), 3)],
+        }
+    )
+    landmarks.append(
+        {
+            "id": "observatory",
+            "label": "1F 天文台",
+            "floor": 1,
+            "pos": [round(0.5 * (obs_x0 + obs_x1), 3), round(campus_cfg.GROUND_PLINTH_H, 3), round(-(obs_y0 + 2.0), 3)],
+        }
+    )
+    landmarks.append(
+        {
+            "id": "observatory_dome",
+            "label": "4F 天文台穹顶层",
+            "floor": 4,
+            "pos": [round(0.5 * (obs_x0 + obs_x1) - 0.75, 3), round(campus_cfg.GROUND_PLINTH_H + 10.8, 3), round(-(obs_y0 + 1.4), 3)],
+        }
+    )
+    landmarks.append(
+        {
+            "id": "playground_shed",
+            "label": "1F 操场器材仓库",
+            "floor": 1,
+            "pos": [round(pg_x0_lm + 4.5, 3), 0.20, round(-(pg_y1_lm - 5.2), 3)],
         }
     )
 
@@ -1429,11 +1956,37 @@ def export_campus_meta(
         )
 
     pg_x0, pg_y0, pg_x1, pg_y1 = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["playground"]["bbox"])
-    g1_x0, g1_y0, g1_x1, g1_y1 = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["gym_1"]["bbox"])
+    raw_g1_x0, g1_y0, raw_g1_x1, g1_y1 = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["gym_1"]["bbox"])
+    g1_x0, g1_x1 = raw_g1_x0 + campus_cfg.GYM1_SHIFT_X, raw_g1_x1 + campus_cfg.GYM1_SHIFT_X
     g1_cx = 0.5 * (g1_x0 + g1_x1)
+    g1_c0_b, g1_r0_b, _, g1_r1_b = campus_cfg.STANDALONE_SPECS["gym_1"]["bbox"]
+    g1_corr_rows_b = [r for r in range(g1_r0_b, g1_r1_b) if int(f1["grid"][r, g1_c0_b - 1]) == campus_cfg.CID_CORRIDOR]
+    g1_wdy_b = (
+        0.5 * ((campus_cfg.GRID_H - (max(g1_corr_rows_b) + 1)) * campus_cfg.CELL_M + (campus_cfg.GRID_H - min(g1_corr_rows_b)) * campus_cfg.CELL_M)
+        if g1_corr_rows_b
+        else 64.5
+    )
+    m_x0, m_y0, m_x1, m_y1 = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["museum"]["bbox"])
+    o_x0, o_y0, o_x1, o_y1 = campus_cfg.bbox_to_world(*campus_cfg.STANDALONE_SPECS["observatory"]["bbox"])
+    o_cx, o_cy = 0.5 * (o_x0 + o_x1), 0.5 * (o_y0 + o_y1)
+    sh_x0, sh_x1 = pg_x0 + 1.5, pg_x0 + 7.5
+    sh_y0, sh_y1 = pg_y1 - 8.2, pg_y1 - 2.0
+
+    # Only 1F Observatory Meteorological Terminal (reuses decor `pc_set` + tower mesh in Three.js!)
+    observatory_terminals = [
+        {
+            "id": "obs_weather_1f",
+            "floor": 1,
+            "label": "查看「天文台 1F · 女川町气象观测终端」",
+            "pos": [round(o_x0 + 2.55, 3), round(campus_cfg.GROUND_PLINTH_H, 3), round(-o_cy, 3)],
+            "deskPos": [round(o_x0 + 2.00, 3), round(campus_cfg.GROUND_PLINTH_H + 0.75, 3), round(-o_cy, 3)],
+            "towerPos": [round(o_x0 + 1.92, 3), round(campus_cfg.GROUND_PLINTH_H, 3), round(-(o_cy + 0.50), 3)],
+            "rotY": round(math.pi * 0.5, 3),
+        },
+    ]
 
     meta = {
-        "version": "phase5-fine-tune-v1",
+        "version": "phase5-fine-tune-v2",
         "grid_w": campus_cfg.GRID_W,
         "grid_h": campus_cfg.GRID_H,
         "cell_m": campus_cfg.CELL_M,
@@ -1441,6 +1994,17 @@ def export_campus_meta(
         "floor1_y": z1,
         "outdoor_y": 0.0,
         "open_standalone_bounds": {
+            "playground_shed": {
+                "minX": round(sh_x0, 3),
+                "maxX": round(sh_x1, 3),
+                "minZ": round(-sh_y1, 3),
+                "maxZ": round(-sh_y0, 3),
+                "groundY": 0.20,
+                "isIndoors": True,
+                "label": "1F · 操场器材仓库",
+                "maxFloor": 1,
+                "floorYs": [0.20],
+            },
             "playground": {
                 "minX": round(pg_x0, 3),
                 "maxX": round(pg_x1, 3),
@@ -1449,6 +2013,15 @@ def export_campus_meta(
                 "groundY": 0.05,
                 "isIndoors": False,
                 "label": "室外 · 操场",
+            },
+            "gym_1_corridor": {
+                "minX": round(raw_g1_x0, 3),
+                "maxX": round(g1_x0, 3),
+                "minZ": round(-(g1_wdy_b + 1.55), 3),
+                "maxZ": round(-(g1_wdy_b - 1.55), 3),
+                "groundY": round(campus_cfg.GROUND_PLINTH_H, 3),
+                "isIndoors": True,
+                "label": "1F · 体育馆连廊",
             },
             "gym_1": {
                 "minX": round(g1_x0, 3),
@@ -1468,6 +2041,37 @@ def export_campus_meta(
                     "stairMaxZ": round(-(g1_y1 - 8.4), 3),
                     "topY": round(campus_cfg.GROUND_PLINTH_H + 0.92, 3),
                 },
+            },
+            "museum": {
+                "minX": round(m_x0, 3),
+                "maxX": round(m_x1, 3),
+                "minZ": round(-m_y1, 3),
+                "maxZ": round(-m_y0, 3),
+                "groundY": round(campus_cfg.GROUND_PLINTH_H + 0.20, 3),
+                "isIndoors": True,
+                "label": "校史馆",
+                "maxFloor": 2,
+                "floorYs": [
+                    round(campus_cfg.GROUND_PLINTH_H + 0.20, 3),
+                    round(campus_cfg.GROUND_PLINTH_H + 3.80, 3),
+                ],
+            },
+            "observatory": {
+                "minX": round(o_x0, 3),
+                "maxX": round(o_x1, 3),
+                "minZ": round(-o_y1, 3),
+                "maxZ": round(-o_y0, 3),
+                "groundY": round(campus_cfg.GROUND_PLINTH_H, 3),
+                "isIndoors": True,
+                "label": "天文台",
+                "maxFloor": 4,
+                "floorYs": [
+                    round(campus_cfg.GROUND_PLINTH_H, 3),
+                    round(campus_cfg.GROUND_PLINTH_H + 3.60, 3),
+                    round(campus_cfg.GROUND_PLINTH_H + 7.20, 3),
+                    round(campus_cfg.GROUND_PLINTH_H + 10.80, 3),
+                ],
+                "outdoorFloors": [4],
             },
         },
         "cell_types": {
@@ -1494,6 +2098,7 @@ def export_campus_meta(
         "chairs": chairs,
         "lamps": lamps,
         "broadcast_console_pos": broadcast_console_pos,
+        "observatory_terminals": observatory_terminals,
         "wc_mirrors": wc_mirrors or [],
         "landmarks": landmarks,
         "grid_b64": base64.b64encode(grid1.tobytes()).decode("ascii"),

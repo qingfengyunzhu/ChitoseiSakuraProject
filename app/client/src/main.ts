@@ -18,6 +18,7 @@ import { getRoomKey } from "./campus/decorManager";
 import {
   openBookGuestbookModal,
   openGomokuModal,
+  openWeatherTerminalModal,
   type BookGuestbookController,
   type GomokuModalController,
 } from "./campus/decorModals";
@@ -471,6 +472,21 @@ async function enterCampusWorld(): Promise<void> {
     }
     if (spot.kind === "radio") {
       openRadioConsole();
+      return;
+    }
+    if (spot.kind === "weather_terminal") {
+      activeModal = true;
+      world.setModalOpen(true);
+      openWeatherTerminalModal({
+        rootEl: p3ModalRoot,
+        onWeatherRefreshed: (st) => {
+          world?.setWeather(st.weather, st.cloudCover);
+        },
+        onClose: () => {
+          activeModal = false;
+          world?.setModalOpen(false);
+        },
+      });
       return;
     }
     if (spot.kind === "blackboard" && spot.roomId) {
@@ -1088,10 +1104,7 @@ async function enterCampusWorld(): Promise<void> {
       for (const doorId of extras.openDoors || []) {
         world?.setDoorOpen(doorId, true);
       }
-      if (extras.environment) {
-        world?.setTimePreset(extras.environment.timePreset);
-        world?.setWeather(extras.environment.weather);
-      }
+      // Real-time Onagawa (38.5°N, 141.5°E) live weather & astronomical skybox govern weather automatically
       if (extras.radio) {
         radioEngine?.applyServerState(extras.radio);
       }

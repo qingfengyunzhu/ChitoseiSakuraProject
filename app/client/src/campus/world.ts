@@ -314,8 +314,11 @@ export class CampusWorld {
     this.scene.add(this.rainLines);
   }
 
-  setWeather(weather: WeatherType): void {
+  setWeather(weather: WeatherType, cloudCover?: number): void {
     this.currentWeather = weather;
+    if (cloudCover !== undefined) {
+      this.cloudCover = Math.max(0, Math.min(1, cloudCover));
+    }
     this.syncPrecipitationVisibility();
   }
 
@@ -334,7 +337,7 @@ export class CampusWorld {
 
     this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园与烘焙光场...");
     const [gltf] = await Promise.all([
-      this.gltfLoader.loadAsync("/assets/campus.glb?v=p13"),
+      this.gltfLoader.loadAsync("/assets/campus.glb?v=p15"),
       this.lightmaps.preloadVolumes(),
     ]);
     if (this.disposed) return meta;

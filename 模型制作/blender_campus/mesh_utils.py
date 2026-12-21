@@ -123,6 +123,49 @@ def add_cylinder_z(
     ft.material_index = mat_idx
 
 
+def add_cylinder_oriented(
+    bm: bmesh.types.BMesh,
+    p0: tuple[float, float, float],
+    p1: tuple[float, float, float],
+    r0: float,
+    r1: float | None = None,
+    segments: int = 16,
+    mat_idx: int = 0,
+    cap_ends: bool = True,
+) -> None:
+    """Add a smooth arbitrary 3D oriented cylinder or tapered frustum from p0 to p1."""
+    r_end = r0 if r1 is None else r1
+    v0 = Vector(p0)
+    v1 = Vector(p1)
+    axis = v1 - v0
+    length = axis.length
+    if length <= 1e-5 or (r0 <= 1e-5 and r_end <= 1e-5):
+        return
+    axis.normalize()
+    ref = Vector((0.0, 0.0, 1.0)) if abs(axis.z) < 0.92 else Vector((1.0, 0.0, 0.0))
+    u = axis.cross(ref).normalized()
+    v = axis.cross(u).normalized()
+
+    ring0, ring1 = [], []
+    for i in range(segments):
+        ang = 2.0 * math.pi * i / segments
+        ca, sa = math.cos(ang), math.sin(ang)
+        radial = u * ca + v * sa
+        ring0.append(bm.verts.new(v0 + radial * r0))
+        ring1.append(bm.verts.new(v1 + radial * r_end))
+    for i in range(segments):
+        ni = (i + 1) % segments
+        f = bm.faces.new((ring0[i], ring0[ni], ring1[ni], ring1[i]))
+        f.material_index = mat_idx
+    if cap_ends:
+        if r0 > 1e-5:
+            f0 = bm.faces.new(list(reversed(ring0)))
+            f0.material_index = mat_idx
+        if r_end > 1e-5:
+            f1 = bm.faces.new(ring1)
+            f1.material_index = mat_idx
+
+
 def add_pitched_hip_roof(
     bm: bmesh.types.BMesh,
     x0: float,
@@ -506,6 +549,39 @@ def add_balustrade(
         bw = 0.055 if is_newel else 0.022
         top_z = z0 + height + (0.06 if is_newel else -0.08)
         _wall_box(bm, axis, coord, pu - bw, pu + bw, z0 + 0.10, top_z, bw * 2.0, mat_wood)
+
+
+def add_iron_railing(
+    bm: bmesh.types.BMesh,
+    axis: str,
+    coord: float,
+    u0: float,
+    u1: float,
+    z0: float,
+    height: float,
+    mat_iron: int,
+    mat_curb: int | None = None,
+) -> None:
+    """Build a Meiji/Taisho dark wrought-iron observatory railing with slender pickets & decorative top frieze."""
+    span = u1 - u0
+    if span <= 0.1:
+        return
+    # Low stone/iron curb plinth + bottom iron rail + frieze rail + top handrail
+    if mat_curb is not None:
+        _wall_box(bm, axis, coord, u0, u1, z0, z0 + 0.08, 0.14, mat_curb)
+    _wall_box(bm, axis, coord, u0, u1, z0 + 0.10, z0 + 0.145, 0.05, mat_iron)
+    _wall_box(bm, axis, coord, u0, u1, z0 + height - 0.18, z0 + height - 0.145, 0.045, mat_iron)
+    _wall_box(bm, axis, coord, u0, u1, z0 + height - 0.055, z0 + height, 0.075, mat_iron)
+
+    # Slender wrought-iron pickets every 0.16m with slightly heavier structural iron posts at ends/intervals
+    n_bal = max(4, int(round(span / 0.16)))
+    for i in range(n_bal + 1):
+        pu = u0 + span * i / n_bal
+        is_post = (i == 0 or i == n_bal or i % 10 == 0)
+        bw = 0.036 if is_post else 0.013
+        bot_z = z0 if is_post else z0 + 0.12
+        top_z = z0 + height + (0.045 if is_post else -0.04)
+        _wall_box(bm, axis, coord, pu - bw, pu + bw, bot_z, top_z, bw * 2.0, mat_iron)
 
 
 def add_stair_flight(

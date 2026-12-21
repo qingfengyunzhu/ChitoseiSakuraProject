@@ -19,7 +19,7 @@ export type ExpressionName =
 
 export type TimePreset = "morning" | "afternoon" | "sunset" | "night";
 
-export type WeatherType = "clear" | "cloudy" | "rain" | "snow";
+export type WeatherType = "clear" | "cloudy" | "overcast" | "rain" | "snow";
 
 export type CameraViewMode = "third_back" | "first_person" | "third_front";
 
@@ -328,6 +328,9 @@ export interface OpenStandaloneZoneMeta {
   groundY: number;
   isIndoors: boolean;
   label: string;
+  maxFloor?: number;
+  floorYs?: number[];
+  outdoorFloors?: number[];
   stage?: {
     minX: number;
     maxX: number;
@@ -338,6 +341,16 @@ export interface OpenStandaloneZoneMeta {
     stairMaxZ: number;
     topY: number;
   };
+}
+
+export interface ObservatoryTerminalMeta {
+  id: string;
+  floor: number;
+  label: string;
+  pos: [number, number, number];
+  deskPos?: [number, number, number];
+  towerPos?: [number, number, number];
+  rotY?: number;
 }
 
 export interface FloorGridMeta {
@@ -387,7 +400,11 @@ export interface CampusMeta {
   outdoor_y: number;
   open_standalone_bounds?: {
     playground?: OpenStandaloneZoneMeta;
+    playground_shed?: OpenStandaloneZoneMeta;
     gym_1?: OpenStandaloneZoneMeta;
+    gym_1_corridor?: OpenStandaloneZoneMeta;
+    museum?: OpenStandaloneZoneMeta;
+    observatory?: OpenStandaloneZoneMeta;
   };
   cell_types: {
     empty: number;
@@ -413,6 +430,7 @@ export interface CampusMeta {
   chairs?: ChairSpotMeta[];
   lamps?: LampSpotMeta[];
   broadcast_console_pos?: [number, number, number] | null;
+  observatory_terminals?: ObservatoryTerminalMeta[];
   wc_mirrors?: WcMirrorMeta[];
   landmarks: LandmarkMeta[];
   grid_b64: string;

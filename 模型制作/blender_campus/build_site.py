@@ -329,13 +329,60 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
         for leg_y in (dg_y0 + 0.8, dg_y0 + 3.2, dg_y1 - 0.8):
             mesh_utils.add_box(bm, dg_x0 + 0.32, leg_y - 0.05, 0.04, dg_x0 + 0.78, leg_y + 0.05, 0.42, SM["frame_dark_alu"])
 
-    # North-West Sports Equipment Shed (体育器具库)
+    # North-West Sports Equipment Shed (操场左上角器材仓库 — hollow walkable interior + utility racks + ceiling lamps)
     sh_x0, sh_x1 = x0 + 1.5, x0 + 7.5
     sh_y0, sh_y1 = y1 - 8.2, y1 - 2.0
-    mesh_utils.add_box(bm, sh_x0, sh_y0, 0.02, sh_x1, sh_y1, 0.20, SM["concrete_plinth"])
-    mesh_utils.add_box(bm, sh_x0, sh_y0, 0.20, sh_x1, sh_y1, 2.95, SM["ext_wall_cream"])
-    mesh_utils.add_box(bm, sh_x0 + 1.6, sh_y0 - 0.05, 0.20, sh_x1 - 1.6, sh_y0 + 0.06, 2.35, SM["door_wood"])
-    mesh_utils.add_gable_roof_along(bm, sh_x0, sh_y0, sh_x1, sh_y1, 2.95, 4.10, "X", SM["roof_tile_terracotta"], SM["ext_wall_cream"], SM["frame_dark_alu"], overhang=0.45)
+    sh_cx = 0.5 * (sh_x0 + sh_x1)
+    sh_cy = 0.5 * (sh_y0 + sh_y1)
+    sh_z0, sh_z1 = 0.20, 2.95
+    sh_wt = 0.22
+    mesh_utils.add_box(bm, sh_x0, sh_y0, 0.02, sh_x1, sh_y1, sh_z0, SM["concrete_plinth"])
+    # Entry threshold ramp on South side
+    mesh_utils.add_box(bm, sh_cx - 1.25, sh_y0 - 0.55, 0.02, sh_cx + 1.25, sh_y0, 0.11, SM["concrete_plinth"])
+    # 4 hollow exterior walls with openable South double door & side clerestory windows
+    s_ops_sh = [{"u0": sh_cx - 1.10, "u1": sh_cx + 1.10, "z0": sh_z0, "z1": sh_z0 + 2.15, "kind": "door_double"}]
+    w_ops_sh = [{"u0": sh_cy - 1.1, "u1": sh_cy + 1.1, "z0": sh_z0 + 1.55, "z1": sh_z0 + 2.35, "kind": "window"}]
+    mesh_utils.add_wall_with_openings(bm, "X", sh_y0 + sh_wt * 0.5, sh_x0, sh_x1, sh_z0, sh_z1, sh_wt, s_ops_sh, SM["ext_wall_cream"], SM["frame_dark_alu"], SM["glass_window"], SM["door_wood"], SM["metal_steel_light"], mat_sill_stone=SM["ext_wall_accent"])
+    mesh_utils.add_wall_with_openings(bm, "X", sh_y1 - sh_wt * 0.5, sh_x0, sh_x1, sh_z0, sh_z1, sh_wt, [], SM["ext_wall_cream"], SM["frame_dark_alu"], SM["glass_window"], SM["door_wood"], SM["metal_steel_light"], mat_sill_stone=SM["ext_wall_accent"])
+    mesh_utils.add_wall_with_openings(bm, "Y", sh_x0 + sh_wt * 0.5, sh_y0, sh_y1, sh_z0, sh_z1, sh_wt, w_ops_sh, SM["ext_wall_cream"], SM["frame_dark_alu"], SM["glass_window"], SM["door_wood"], SM["metal_steel_light"], mat_sill_stone=SM["ext_wall_accent"])
+    mesh_utils.add_wall_with_openings(bm, "Y", sh_x1 - sh_wt * 0.5, sh_y0, sh_y1, sh_z0, sh_z1, sh_wt, w_ops_sh, SM["ext_wall_cream"], SM["frame_dark_alu"], SM["glass_window"], SM["door_wood"], SM["metal_steel_light"], mat_sill_stone=SM["ext_wall_accent"])
+    # Ceiling soffit & watertight fascia beams sealing wall-to-roof junction + gable kawara roof (zero gap!)
+    mesh_utils.add_box(bm, sh_x0 - 0.02, sh_y0 - 0.02, sh_z1 - 0.08, sh_x1 + 0.02, sh_y1 + 0.02, sh_z1 + 0.14, SM["ext_wall_cream"])
+    mesh_utils.add_box(bm, sh_x0 - 0.08, sh_y0 - 0.06, sh_z1 - 0.04, sh_x1 + 0.08, sh_y0 + 0.24, sh_z1 + 0.16, SM["frame_dark_alu"])
+    mesh_utils.add_box(bm, sh_x0 - 0.08, sh_y1 - 0.24, sh_z1 - 0.04, sh_x1 + 0.08, sh_y1 + 0.06, sh_z1 + 0.16, SM["frame_dark_alu"])
+    mesh_utils.add_gable_roof_along(bm, sh_x0, sh_y0, sh_x1, sh_y1, sh_z1 - 0.02, 4.10, "X", SM["roof_tile_terracotta"], SM["ext_wall_cream"], SM["frame_dark_alu"], overhang=0.45)
+
+    # 3 Heavy-duty interior utility / sports equipment racks (West, North, East walls)
+    def _add_shed_rack(rx0: float, ry0: float, rx1: float, ry1: float) -> None:
+        for px in (rx0 + 0.04, rx1 - 0.04):
+            for py in (ry0 + 0.04, ry1 - 0.04):
+                mesh_utils.add_box(bm, px - 0.025, py - 0.025, sh_z0, px + 0.025, py + 0.025, sh_z0 + 1.98, SM["metal_steel_light"])
+        for sz in (0.18, 0.68, 1.18, 1.68, 1.96):
+            mesh_utils.add_box(bm, rx0, ry0, sh_z0 + sz, rx1, ry1, sh_z0 + sz + 0.04, SM["door_wood"])
+        # Crates, ball boxes & folded mats on shelves
+        cx_r, cy_r = 0.5 * (rx0 + rx1), 0.5 * (ry0 + ry1)
+        dx_r, dy_r = rx1 - rx0, ry1 - ry0
+        if dy_r > dx_r:
+            for bi, by_off in enumerate((-1.25, -0.35, 0.55, 1.30)):
+                mat_b = SM["ext_brick_warm"] if bi % 2 == 0 else SM["frame_dark_alu"]
+                mesh_utils.add_box(bm, rx0 + 0.08, cy_r + by_off - 0.28, sh_z0 + 0.22, rx1 - 0.08, cy_r + by_off + 0.28, sh_z0 + 0.58, mat_b)
+                mesh_utils.add_box(bm, rx0 + 0.08, cy_r + by_off - 0.24, sh_z0 + 0.72, rx1 - 0.08, cy_r + by_off + 0.24, sh_z0 + 1.05, SM["ext_wall_accent"] if bi % 2 == 0 else SM["ext_brick_warm"])
+                mesh_utils.add_box(bm, rx0 + 0.10, cy_r + by_off - 0.22, sh_z0 + 1.22, rx1 - 0.10, cy_r + by_off + 0.22, sh_z0 + 1.52, SM["marking_white"] if bi % 2 == 1 else SM["frame_dark_alu"])
+        else:
+            for bi, bx_off in enumerate((-1.15, -0.25, 0.65)):
+                mat_b = SM["ext_brick_warm"] if bi % 2 == 0 else SM["frame_dark_alu"]
+                mesh_utils.add_box(bm, cx_r + bx_off - 0.32, ry0 + 0.08, sh_z0 + 0.22, cx_r + bx_off + 0.32, ry1 - 0.08, sh_z0 + 0.58, mat_b)
+                mesh_utils.add_box(bm, cx_r + bx_off - 0.28, ry0 + 0.08, sh_z0 + 0.72, cx_r + bx_off + 0.28, ry1 - 0.08, sh_z0 + 1.04, SM["ext_wall_accent"])
+                mesh_utils.add_box(bm, cx_r + bx_off - 0.26, ry0 + 0.10, sh_z0 + 1.22, cx_r + bx_off + 0.26, ry1 - 0.10, sh_z0 + 1.54, SM["marking_white"])
+
+    _add_shed_rack(sh_x0 + 0.30, sh_y0 + 1.05, sh_x0 + 0.88, sh_y1 - 0.90)   # West wall rack
+    _add_shed_rack(sh_x1 - 0.88, sh_y0 + 1.05, sh_x1 - 0.30, sh_y1 - 0.90)   # East wall rack
+    _add_shed_rack(sh_x0 + 1.15, sh_y1 - 0.86, sh_x1 - 1.15, sh_y1 - 0.28)   # North wall rack
+
+    # 2 Ceiling milk-glass lamps inside Equipment Shed (glow warmly at night!)
+    for lsy in (sh_y0 + 2.0, sh_y1 - 1.9):
+        mesh_utils.add_cylinder_z(bm, sh_cx, lsy, sh_z1 - 0.30, sh_z1 - 0.08, 0.02, 6, SM["metal_steel_light"])
+        mesh_utils.add_cylinder_z(bm, sh_cx, lsy, sh_z1 - 0.48, sh_z1 - 0.28, 0.16, 10, SM["lamp_milk_glass"])
 
     # North Scoreboard & Sports Clock
     mesh_utils.add_box(bm, cx - 2.8, y1 - 2.6, 0.04, cx - 2.55, y1 - 2.35, 3.8, SM["metal_steel_light"])
@@ -355,12 +402,16 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
     mesh_utils.add_box(bm, x1 - 5.8, cy + 4.0, 0.02, x1 - 2.0, cy + 14.5, 0.12, SM["ext_wall_accent"])
     mesh_utils.add_box(bm, x1 - 5.5, cy + 4.3, 0.04, x1 - 2.3, cy + 14.2, 0.10, SM["courtyard_paver"])
 
-    # 4 Corner Stadium Floodlight Towers (glow at night!)
-    for lx in (x0 + 2.2, x1 - 2.2):
-        for ly in (y0 + 2.2, y1 - 2.2):
-            mesh_utils.add_cylinder_z(bm, lx, ly, 0.02, 11.5, 0.18, 8, SM["metal_steel_light"])
-            mesh_utils.add_box(bm, lx - 0.9, ly - 0.3, 11.2, lx + 0.9, ly + 0.3, 12.1, SM["frame_dark_alu"])
-            mesh_utils.add_box(bm, lx - 0.75, ly - 0.34, 11.35, lx + 0.75, ly + 0.34, 11.95, SM["lamp_milk_glass"])
+    # 4 Corner Stadium Floodlight Towers (NW tower offset East of Equipment Shed at x0 + 9.2 so zero clipping!)
+    for lx, ly in (
+        (x0 + 2.2, y0 + 2.2),
+        (x1 - 2.2, y0 + 2.2),
+        (x0 + 9.2, y1 - 2.2),
+        (x1 - 2.2, y1 - 2.2),
+    ):
+        mesh_utils.add_cylinder_z(bm, lx, ly, 0.02, 11.5, 0.18, 8, SM["metal_steel_light"])
+        mesh_utils.add_box(bm, lx - 0.9, ly - 0.3, 11.2, lx + 0.9, ly + 0.3, 12.1, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, lx - 0.75, ly - 0.34, 11.35, lx + 0.75, ly + 0.34, 11.95, SM["lamp_milk_glass"])
 
     mesh_utils.finalize_bmesh_object("Site_Playground_SportsField", bm, col, mats)
 
@@ -449,6 +500,38 @@ def _create_realistic_tree_mesh(name: str, foliage_mat: bpy.types.Material, bark
     return mesh
 
 
+def _create_shrub_mesh(name: str, foliage_mat: bpy.types.Material, bark_mat: bpy.types.Material, seed: int) -> bpy.types.Mesh:
+    """Build a lush, organic multi-mound evergreen / seasonal flowering bush for flowerbeds & campus lawns."""
+    rng = random.Random(seed)
+    bm = bmesh.new()
+    # Low woody stem base
+    mesh_utils.add_cylinder_z(bm, 0.0, 0.0, 0.0, 0.25, 0.07, 6, 0)
+    # 4 overlapping irregular foliage mounds (gives real 3D height & volume)
+    offsets = [
+        (0.0, 0.0, 0.42, 0.56),
+        (0.36, 0.20, 0.34, 0.44),
+        (-0.34, 0.24, 0.36, 0.46),
+        (0.08, -0.34, 0.32, 0.45),
+    ]
+    for ox, oy, oz, rad in offsets:
+        ret = bmesh.ops.create_icosphere(bm, subdivisions=2, radius=rad)
+        for v in ret["verts"]:
+            j = 1.0 + rng.uniform(-0.20, 0.20)
+            v.co.x = ox + v.co.x * j
+            v.co.y = oy + v.co.y * j
+            v.co.z = max(0.06, oz + v.co.z * 0.72 * j)
+            for f in v.link_faces:
+                f.material_index = 1
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    mesh = bpy.data.meshes.new(name)
+    bm.to_mesh(mesh)
+    bm.free()
+    mesh.polygons.foreach_set("use_smooth", [p.material_index == 0 for p in mesh.polygons])
+    mesh.materials.append(bark_mat)
+    mesh.materials.append(foliage_mat)
+    return mesh
+
+
 def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy.types.Collection) -> None:
     bm = bmesh.new()
     courtyard_mask = layout["site"]["courtyard_mask"]
@@ -459,6 +542,7 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
         mesh_utils.add_box(bm, x0, y0, 0.0, x1, y1, 0.05, SM["courtyard_paver"])
 
     tree_positions: list[tuple[float, float, float, str]] = []
+    shrub_positions: list[tuple[float, float, float, str, float]] = []
     planter_cells = [
         (46, 90, 50, 94, "autumn"),
         (58, 90, 62, 94, "pine"),
@@ -468,33 +552,75 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
     for c0, r0, c1, r1, tkind in planter_cells:
         if np.all(courtyard_mask[r0:r1, c0:c1]):
             x0, y0, x1, y1 = config.bbox_to_world(c0, r0, c1, r1)
-            mesh_utils.add_box(bm, x0, y0, 0.05, x1, y1, 0.50, SM["concrete_plinth"])
-            mesh_utils.add_box(bm, x0 + 0.25, y0 + 0.25, 0.44, x1 - 0.25, y1 - 0.25, 0.51, SM["site_grass"])
-            mesh_utils.add_box(bm, x0 + 0.5, y0 - 0.45, 0.42, x1 - 0.5, y0 - 0.05, 0.48, SM["door_wood"])
-            mesh_utils.add_box(bm, x0 + 0.5, y1 + 0.05, 0.42, x1 - 0.5, y1 + 0.45, 0.48, SM["door_wood"])
-            tree_positions.append((0.5 * (x0 + x1), 0.5 * (y0 + y1), 0.48, tkind))
+            pcx, pcy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
+            # Substantial stepped Taisho granite planter wall + raised coping rim (z = 0.05 .. 0.70m!)
+            mesh_utils.add_box(bm, x0, y0, 0.05, x1, y1, 0.58, SM["concrete_plinth"])
+            mesh_utils.add_box(bm, x0 - 0.08, y0 - 0.08, 0.58, x1 + 0.08, y1 + 0.08, 0.70, SM["ext_wall_accent"])
+            mesh_utils.add_box(bm, x0 + 0.24, y0 + 0.24, 0.54, x1 - 0.24, y1 - 0.24, 0.66, SM["site_grass"])
+            # Wooden benches mounted on South & North sides with stone legs
+            mesh_utils.add_box(bm, x0 + 0.45, y0 - 0.52, 0.42, x1 - 0.45, y0 - 0.06, 0.49, SM["door_wood"])
+            mesh_utils.add_box(bm, x0 + 0.45, y1 + 0.06, 0.42, x1 - 0.45, y1 + 0.52, 0.49, SM["door_wood"])
+            for blx in (x0 + 0.85, x1 - 0.85):
+                mesh_utils.add_box(bm, blx - 0.08, y0 - 0.46, 0.05, blx + 0.08, y0 - 0.10, 0.42, SM["concrete_plinth"])
+                mesh_utils.add_box(bm, blx - 0.08, y1 + 0.10, 0.05, blx + 0.08, y1 + 0.46, 0.42, SM["concrete_plinth"])
+            # Centerpiece tree + 4 lush flowering/evergreen shrubs inside each raised flowerbed
+            tree_positions.append((pcx, pcy, 0.62, tkind))
+            dx_s = max(0.8, (x1 - x0) * 0.28)
+            dy_s = max(0.7, (y1 - y0) * 0.26)
+            for s_idx, (sox, soy) in enumerate(((-dx_s, -dy_s), (dx_s, -dy_s), (-dx_s, dy_s), (dx_s, dy_s))):
+                skind = "blossom" if s_idx % 2 == 0 else "green"
+                shrub_positions.append((pcx + sox, pcy + soy, 0.60, skind, 0.92))
 
     mesh_utils.finalize_bmesh_object("Site_Courtyard_Plaza", bm, col, mats)
 
-    # Campus coastal black pines & autumn zelkova lining roads & campus perimeter (zero overlap)
+    # Rich campus open-ground vegetation (trees + flowering shrubs across open lawns, clear of roads/doors/buildings!)
     gh, gw = g1.shape
     road_mask = layout["site"]["road_mask"]
     idx_seed = 0
-    for r in range(5, gh - 5, 7):
-        for c in range(5, gw - 5, 9):
-            if np.all(g1[r - 1 : r + 2, c - 1 : c + 2] == config.CID_EMPTY):
+    for r in range(4, gh - 4, 5):
+        for c in range(4, gw - 4, 6):
+            # Enforce >= 3.0m (2 full cells) clearance from all buildings/roads so tree canopies NEVER clip indoors!
+            if np.all(g1[r - 2 : r + 3, c - 2 : c + 3] == config.CID_EMPTY):
+                wx, wy = config.cell_to_world_xy(c + 0.5, r + 0.5)
+                # Keep exterior entrance approaches to Museum (x:22..32, y:41..50), Observatory (x:181..191, y:165..172) & shifted Gym 1 open!
+                if (
+                    (21.0 <= wx <= 33.0 and 41.0 <= wy <= 51.0)
+                    or (181.0 <= wx <= 191.0 and 164.0 <= wy <= 172.0)
+                    or (137.0 <= wx <= 183.0 and 52.0 <= wy <= 100.0)
+                ):
+                    continue
                 near_road = np.any(road_mask[max(0, r - 4) : min(gh, r + 5), max(0, c - 4) : min(gw, c + 5)])
-                near_edge = (r < 12 or c < 12 or c > gw - 14)
-                if near_road or (near_edge and (r + c) % 3 == 0):
-                    wx, wy = config.cell_to_world_xy(c + 0.5, r + 0.5)
-                    tkind = "autumn" if (idx_seed % 5 == 0) else "pine"
+                near_edge = (r < 12 or c < 12 or c > gw - 14 or r > gh - 12)
+                if near_road or near_edge or ((r * 7 + c * 11) % 5 == 0):
+                    tkind = "autumn" if (idx_seed % 4 == 0) else "pine"
                     tree_positions.append((wx, wy, 0.0, tkind))
+                    # Pair every second open-lawn tree with 1-2 low ornamental shrubs nearby
+                    if idx_seed % 2 == 0:
+                        shrub_positions.append((wx + 1.45, wy + 0.85, 0.0, "green", 1.15))
+                        if idx_seed % 4 == 0:
+                            shrub_positions.append((wx - 1.35, wy - 0.95, 0.0, "blossom", 1.05))
+                    idx_seed += 1
+                elif (r * 3 + c * 5) % 4 == 0:
+                    # Standalone ornamental shrub clusters dotting open campus meadows
+                    skind = "blossom" if (idx_seed % 3 == 0) else "green"
+                    shrub_positions.append((wx, wy, 0.0, skind, 1.25))
+                    shrub_positions.append((wx + 0.95, wy - 0.65, 0.0, "green", 0.95))
                     idx_seed += 1
 
     tree_col = mesh_utils.ensure_collection("Site_Trees", parent=col)
     pine_mesh_a = _create_realistic_tree_mesh("Asset_CoastalPine_A", mat_lib["tree_foliage"], mat_lib["tree_bark"], seed=101, is_pine=True)
     pine_mesh_b = _create_realistic_tree_mesh("Asset_CoastalPine_B", mat_lib["tree_foliage"], mat_lib["tree_bark"], seed=202, is_pine=True)
     autumn_mesh = _create_realistic_tree_mesh("Asset_TohokuZelkova", mat_lib["tree_foliage_autumn"], mat_lib["tree_bark"], seed=303, is_pine=False)
+    shrub_green_mesh = _create_shrub_mesh("Asset_CampusShrub_Green", mat_lib["tree_foliage"], mat_lib["tree_bark"], seed=404)
+    shrub_blossom_mesh = _create_shrub_mesh("Asset_CampusShrub_Blossom", mat_lib["tree_foliage_autumn"], mat_lib["tree_bark"], seed=505)
+
+    for s_idx, (sx, sy, sz, skind, sc) in enumerate(shrub_positions, 1):
+        smesh = shrub_blossom_mesh if skind == "blossom" else shrub_green_mesh
+        sobj = bpy.data.objects.new(f"Shrub_{s_idx:03d}", smesh)
+        sobj.location = (sx, sy, sz)
+        sobj.scale = (sc, sc, sc * (0.85 + 0.25 * (s_idx % 3) / 2.0))
+        sobj.rotation_euler = (0.0, 0.0, (s_idx * 1.91) % (2.0 * math.pi))
+        tree_col.objects.link(sobj)
 
     # Scatter instanced coastal pines & zelkova along surrounding hills & town edges
     rng_hill = random.Random(7788)

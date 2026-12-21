@@ -2,12 +2,14 @@ import * as THREE from "three";
 
 import { resolveAuthImageUrl, type PhotoWallEntry } from "../bbs/api";
 import type { ActionName, BlackboardData, CampusMeta, DoorMeta, RoomMeta } from "../types";
+import { buildDecorAssetMesh, buildPcTowerMesh } from "./decorAssets";
 
 export type InteractKind =
   | "door"
   | "blackboard"
   | "photo_wall"
   | "radio"
+  | "weather_terminal"
   | "seat"
   | "pc_bbs"
   | "book_guestbook"
@@ -141,6 +143,31 @@ export class CampusInteractables {
         label: "使用「2F 放送室 · 校园广播终端」",
         pos: consolePos,
         radius: 2.2,
+      });
+    }
+
+    // 4B. Observatory Meteorological & Astronomy Forecast Terminal (1F only, reusing decoration pc_set model)
+    for (const term of meta.observatory_terminals || []) {
+      if (term.deskPos) {
+        const pcMesh = buildDecorAssetMesh("pc_set");
+        pcMesh.position.set(term.deskPos[0], term.deskPos[1], term.deskPos[2]);
+        pcMesh.rotation.y = term.rotY ?? 0;
+        this.group.add(pcMesh);
+      }
+      if (term.towerPos) {
+        const towerMesh = buildPcTowerMesh();
+        towerMesh.position.set(term.towerPos[0], term.towerPos[1], term.towerPos[2]);
+        towerMesh.rotation.y = term.rotY ?? 0;
+        this.group.add(towerMesh);
+      }
+      const tPos = new THREE.Vector3(term.pos[0], term.pos[1], term.pos[2]);
+      this.spots.push({
+        id: term.id,
+        kind: "weather_terminal",
+        label: term.label,
+        pos: tPos,
+        radius: 2.25,
+        roomId: "天文台",
       });
     }
 

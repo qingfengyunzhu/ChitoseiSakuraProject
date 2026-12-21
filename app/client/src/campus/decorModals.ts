@@ -1,5 +1,12 @@
 import { fetchGuestbookEntries, saveGuestbookEntry } from "../api";
 import type { DrawingStroke, GomokuRoomState, GuestbookEntry } from "../types";
+import {
+  computeTohokuSunState,
+  fetchTohokuLiveWeather,
+  getCachedOnagawaWeather,
+  type LiveWeatherState,
+} from "./skyAndLighting";
+import { getOnagawaSkySummary } from "./starfield";
 
 function escapeHtml(s: string): string {
   return s
@@ -1165,4 +1172,164 @@ export function openGomokuModal(opts: {
     },
     close: cleanup,
   };
+}
+
+// ============================================================================
+// 3. Observatory Meteorological & Astronomy Forecast Terminal (Yesterday -> +5 Days)
+// ============================================================================
+function formatDayOffsetBadge(offset: number, dateStr: string): string {
+  const shortDate = dateStr.length >= 10 ? dateStr.slice(5) : dateStr;
+  if (offset === -1) return `昨天 (${shortDate})`;
+  if (offset === 0) return `今天 (${shortDate})`;
+  if (offset === 1) return `明天 (${shortDate})`;
+  if (offset === 2) return `后天 (${shortDate})`;
+  const d = new Date(`${dateStr}T12:00:00+09:00`);
+  const weekNames = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  const wk = Number.isNaN(d.getTime()) ? `+${offset}天` : weekNames[d.getDay()];
+  return `${wk} (${shortDate})`;
+}
+
+export function openWeatherTerminalModal(opts: {
+  rootEl: HTMLElement;
+  onWeatherRefreshed?: (state: LiveWeatherState) => void;
+  onClose: () => void;
+}): void {
+  const { rootEl, onWeatherRefreshed, onClose } = opts;
+
+  let closed = false;
+  let loading = false;
+  let state: LiveWeatherState | null = getCachedOnagawaWeather();
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    window.removeEventListener("keydown", onKeyDown, true);
+    rootEl.innerHTML = "";
+    onClose();
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (closed) return;
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cleanup();
+    }
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+
+  const render = () => {
+    if (closed) return;
+    const now = new Date();
+    const sun = computeTohokuSunState(now);
+    const sky = getOnagawaSkySummary(now);
+
+    rootEl.innerHTML = `
+      <div class="modal-backdrop" id="obs-weather-bg">
+        <div class="obs-term-shell">
+          <div class="obs-term-header">
+            <div class="gb-book-title-wrap">
+              <span class="gb-book-icon">🔭</span>
+              <div>
+                <div class="gb-book-kicker">宫城县石卷市女川町 · 38.5°N, 141.5°E (JST UTC+9)</div>
+                <div class="gb-book-title">千岁樱天文台 · 气象与星象观测终端</div>
+              </div>
+            </div>
+            <div class="gb-book-header-actions">
+              <button id="obs-weather-refresh" class="decor-btn" type="button" ${loading ? "disabled" : ""}>
+                ${loading ? "刷新中..." : "↻ 刷新实况"}
+              </button>
+              <button id="obs-weather-close" class="btn btn-ghost btn-sm" type="button">✕ 退出 [ESC]</button>
+            </div>
+          </div>
+
+          ${
+            !state
+              ? `<div class="gb-loading-pane">正在连接女川町气象观测数据...</div>`
+              : `
+            <div class="obs-summary-grid">
+              <div class="obs-now-card">
+                <div class="obs-now-main">
+                  <span class="obs-now-icon">${state.weatherIcon}</span>
+                  <div>
+                    <div class="obs-now-temp">${state.temperatureC.toFixed(1)}°C · ${escapeHtml(state.weatherLabel)}</div>
+                    <div class="obs-now-sub">
+                      云量 ${Math.round(state.cloudCover * 100)}% · 湿度 ${state.humidityPct}% · 风速 ${state.windKmh} km/h · 降水 ${state.precipitationMm} mm
+                    </div>
+                  </div>
+                </div>
+                <div class="obs-source-tag">
+                  ${state.source === "live" ? "● 实时气象 API（Open-Meteo）" : "○ 离线默认气象模型"} · 更新于 ${formatTimestamp(state.updatedAt)}
+                </div>
+              </div>
+
+              <div class="obs-astro-card">
+                <div class="obs-astro-title">🌌 当前女川町实时天象</div>
+                <div class="obs-astro-row">
+                  <span>地方恒星时 (LST)：<strong>${sky.lstText}</strong></span>
+                  <span>太阳高度角：<strong>${sun.altitudeDeg.toFixed(1)}°</strong></span>
+                </div>
+                <div class="obs-astro-row">
+                  <span>北极星仰角：<strong>${sky.polarisAltDeg.toFixed(1)}°（正北）</strong></span>
+                </div>
+                <div class="obs-astro-const">
+                  当前天顶/高空主要星座：<strong>${escapeHtml(sky.visibleConstellations.join(" · ") || "北极星 / 仙后座")}</strong>
+                </div>
+              </div>
+            </div>
+
+            <div class="obs-forecast-section">
+              <div class="obs-section-label">昨天至未来五天天气预报（共 7 日）</div>
+              <div class="obs-forecast-grid">
+                ${state.daily
+                  .map(
+                    (d) => `
+                  <div class="obs-day-card ${d.dayOffset === 0 ? "today" : d.dayOffset === -1 ? "past" : ""}">
+                    <div class="obs-day-date">${escapeHtml(formatDayOffsetBadge(d.dayOffset, d.date))}</div>
+                    <div class="obs-day-icon">${d.weatherIcon}</div>
+                    <div class="obs-day-cond">${escapeHtml(d.weatherLabel)}</div>
+                    <div class="obs-day-temp">
+                      <span class="hi">${d.tempMax}°</span>
+                      <span class="sep">/</span>
+                      <span class="lo">${d.tempMin}°</span>
+                    </div>
+                    <div class="obs-day-meta">降水 ${d.precipProb}% (${d.precipMm}mm)</div>
+                    <div class="obs-day-meta">风力 ${d.windMaxKmh} km/h</div>
+                    <div class="obs-day-sun">🌅 ${d.sunrise} · 🌇 ${d.sunset}</div>
+                  </div>
+                `,
+                  )
+                  .join("")}
+              </div>
+            </div>
+          `
+          }
+        </div>
+      </div>
+    `;
+
+    document.getElementById("obs-weather-close")!.onclick = cleanup;
+    document.getElementById("obs-weather-bg")!.onclick = (e) => {
+      if ((e.target as HTMLElement).id === "obs-weather-bg") cleanup();
+    };
+    document.getElementById("obs-weather-refresh")!.onclick = () => {
+      void loadFresh();
+    };
+  };
+
+  const loadFresh = async () => {
+    loading = true;
+    render();
+    const fresh = await fetchTohokuLiveWeather();
+    if (closed) return;
+    state = fresh;
+    loading = false;
+    onWeatherRefreshed?.(fresh);
+    render();
+  };
+
+  render();
+  if (!state || Date.now() - state.updatedAt > 5 * 60 * 1000) {
+    void loadFresh();
+  }
 }

@@ -5,8 +5,10 @@ import sys
 from pathlib import Path
 
 WORKSPACE_ROOT = Path(r"D:\ComputerScience\WorkSpace\261214_school_model")
-if str(WORKSPACE_ROOT) not in sys.path:
-    sys.path.insert(0, str(WORKSPACE_ROOT))
+MODELS_DIR = WORKSPACE_ROOT / "模型制作"
+for _p in (str(MODELS_DIR), str(WORKSPACE_ROOT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 # Reload all submodules so tweaks in config.py take effect immediately inside Blender GUI
 import blender_campus.config as _cfg

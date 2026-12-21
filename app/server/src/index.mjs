@@ -186,7 +186,7 @@ function tryServeBuiltBbsStatic(res, pathname) {
 const onlineClients = new Map();
 
 const VALID_TIME_PRESETS = new Set(["morning", "afternoon", "sunset", "night"]);
-const VALID_WEATHERS = new Set(["clear", "rain"]);
+const VALID_WEATHERS = new Set(["clear", "cloudy", "overcast", "rain", "snow"]);
 const VALID_PAIR_EMOTES = new Set(["highfive", "heart_pose", "think_together"]);
 const VALID_DECOR_ASSETS = new Set([
   "student_desk_set",

@@ -2925,3 +2925,194 @@ body,
   font-size: 10px;
   color: var(--muted-foreground);
 }
+
+/* ==================== Observatory Weather & Astronomy Terminal ==================== */
+.obs-term-shell {
+  width: min(1040px, 95vw);
+  max-height: 92vh;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: calc(var(--radius) + 6px);
+  box-shadow: var(--shadow-lg);
+  padding: 18px 22px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: auto;
+}
+
+.obs-term-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.obs-summary-grid {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 12px;
+}
+
+.obs-now-card,
+.obs-astro-card {
+  padding: 14px 16px;
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.obs-now-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.obs-now-icon {
+  font-size: 40px;
+  line-height: 1;
+}
+
+.obs-now-temp {
+  font-size: 22px;
+  font-weight: 800;
+  color: var(--card-foreground);
+}
+
+.obs-now-sub {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  margin-top: 2px;
+}
+
+.obs-source-tag {
+  font-size: 11px;
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.obs-astro-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--card-foreground);
+}
+
+.obs-astro-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: var(--muted-foreground);
+}
+
+.obs-astro-row strong,
+.obs-astro-const strong {
+  color: var(--card-foreground);
+}
+
+.obs-astro-const {
+  font-size: 12px;
+  color: var(--muted-foreground);
+  line-height: 1.45;
+}
+
+.obs-forecast-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.obs-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+}
+
+.obs-forecast-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(112px, 1fr));
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 4px;
+}
+
+.obs-day-card {
+  padding: 10px 8px;
+  border-radius: calc(var(--radius) + 2px);
+  background: var(--card);
+  border: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.obs-day-card.today {
+  border-color: var(--primary);
+  background: rgba(92, 118, 148, 0.13);
+  box-shadow: 0 0 0 1px rgba(92, 118, 148, 0.25);
+}
+
+.obs-day-card.past {
+  opacity: 0.82;
+}
+
+.obs-day-date {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--card-foreground);
+}
+
+.obs-day-icon {
+  font-size: 26px;
+  line-height: 1.1;
+  margin: 2px 0;
+}
+
+.obs-day-cond {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.obs-day-temp {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.obs-day-temp .hi {
+  color: #d97706;
+}
+
+.obs-day-temp .lo {
+  color: #3b82f6;
+}
+
+.obs-day-temp .sep {
+  color: var(--muted-foreground);
+  margin: 0 2px;
+}
+
+.obs-day-meta {
+  font-size: 10px;
+  color: var(--muted-foreground);
+}
+
+.obs-day-sun {
+  font-size: 10px;
+  color: var(--muted-foreground);
+  margin-top: 2px;
+}
+
+@media (max-width: 780px) {
+  .obs-summary-grid {
+    grid-template-columns: 1fr;
+  }
+}

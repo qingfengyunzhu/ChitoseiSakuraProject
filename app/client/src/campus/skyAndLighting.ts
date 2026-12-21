@@ -1,10 +1,15 @@
 import * as THREE from "three";
 
 import type { LampSpotMeta, WeatherType } from "../types";
+import {
+  ONAGAWA_LAT_DEG,
+  ONAGAWA_LON_DEG,
+  OnagawaRealStarfield,
+} from "./starfield";
 
-// Onagawa / Ishinomaki, Miyagi Prefecture (Tohoku, Northeast Japan, UTC+9)
-const TOHOKU_LAT_DEG = 38.44;
-const TOHOKU_LON_DEG = 141.44;
+// Onagawa-cho, Ishinomaki, Miyagi Prefecture (日本宫城县石卷市女川町, 38.5°N, 141.5°E, UTC+9)
+const TOHOKU_LAT_DEG = ONAGAWA_LAT_DEG;
+const TOHOKU_LON_DEG = ONAGAWA_LON_DEG;
 const JST_MERIDIAN_DEG = 135.0;
 
 export interface TohokuSunState {
@@ -18,9 +23,106 @@ export interface TohokuSunState {
   nightFactor: number; // 0 in daytime (alt >= 4°), smoothly 1 at night (alt <= -3°)
 }
 
+export interface DailyWeatherForecast {
+  date: string; // YYYY-MM-DD
+  dayOffset: number; // -1 = yesterday, 0 = today, 1..5 = next 5 days
+  weather: WeatherType;
+  weatherLabel: string;
+  weatherIcon: string;
+  tempMax: number;
+  tempMin: number;
+  precipProb: number;
+  precipMm: number;
+  windMaxKmh: number;
+  sunrise: string;
+  sunset: string;
+}
+
 export interface LiveWeatherState {
   weather: WeatherType;
+  weatherLabel: string;
+  weatherIcon: string;
   cloudCover: number; // 0..1
+  temperatureC: number;
+  humidityPct: number;
+  windKmh: number;
+  precipitationMm: number;
+  updatedAt: number;
+  source: "live" | "fallback";
+  daily: DailyWeatherForecast[];
+}
+
+export function classifyWmoWeather(
+  code: number,
+  cloudCoverPct = 25,
+): { weather: WeatherType; label: string; icon: string } {
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+    return { weather: "snow", label: "雪", icon: "❄️" };
+  }
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95) {
+    return { weather: "rain", label: "雨", icon: "🌧️" };
+  }
+  if (code === 3 || code === 45 || code === 48 || cloudCoverPct >= 82) {
+    return { weather: "overcast", label: "阴", icon: "☁️" };
+  }
+  if (code === 2 || cloudCoverPct >= 42) {
+    return { weather: "cloudy", label: "多云", icon: "⛅" };
+  }
+  return { weather: "clear", label: "晴", icon: "☀️" };
+}
+
+let cachedWeatherState: LiveWeatherState | null = null;
+
+export function getCachedOnagawaWeather(): LiveWeatherState | null {
+  return cachedWeatherState;
+}
+
+function buildFallbackOnagawaWeather(): LiveWeatherState {
+  const now = new Date();
+  const jstMs = now.getTime() + 9 * 60 * 60 * 1000;
+  const jstToday = new Date(jstMs);
+  const month = jstToday.getUTCMonth() + 1;
+  const isWinter = month === 12 || month <= 2;
+  const isSummer = month >= 6 && month <= 8;
+  const baseHi = isWinter ? 7 : isSummer ? 26 : 16;
+  const baseLo = isWinter ? 0 : isSummer ? 19 : 8;
+  const cycleCodes = isWinter ? [1, 2, 3, 71, 2, 0, 1] : [0, 2, 3, 61, 2, 0, 1];
+
+  const daily: DailyWeatherForecast[] = [];
+  for (let offset = -1; offset <= 5; offset++) {
+    const d = new Date(jstMs + offset * 86_400_000);
+    const dateStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+    const code = cycleCodes[offset + 1];
+    const cls = classifyWmoWeather(code, code === 3 ? 88 : code === 2 ? 55 : 20);
+    daily.push({
+      date: dateStr,
+      dayOffset: offset,
+      weather: cls.weather,
+      weatherLabel: cls.label,
+      weatherIcon: cls.icon,
+      tempMax: baseHi + ((offset + 3) % 3) - 1,
+      tempMin: baseLo + ((offset + 2) % 3) - 1,
+      precipProb: cls.weather === "rain" || cls.weather === "snow" ? 70 : cls.weather === "overcast" ? 30 : 10,
+      precipMm: cls.weather === "rain" || cls.weather === "snow" ? 3.5 : 0,
+      windMaxKmh: 16 + ((offset + 4) % 4) * 3,
+      sunrise: isWinter ? "06:44" : "04:42",
+      sunset: isWinter ? "16:22" : "18:52",
+    });
+  }
+  const today = daily[1];
+  return {
+    weather: today.weather,
+    weatherLabel: today.weatherLabel,
+    weatherIcon: today.weatherIcon,
+    cloudCover: today.weather === "overcast" ? 0.88 : today.weather === "cloudy" ? 0.55 : 0.22,
+    temperatureC: Math.round((today.tempMax + today.tempMin) * 0.5),
+    humidityPct: 62,
+    windKmh: 15,
+    precipitationMm: 0,
+    updatedAt: Date.now(),
+    source: "fallback",
+    daily,
+  };
 }
 
 function clamp01(v: number): number {
@@ -110,39 +212,71 @@ export function computeTohokuSunState(now: Date = new Date()): TohokuSunState {
 }
 
 /**
- * Fetches live real-world weather for Tohoku / Miyagi (Onagawa, 38.44°N 141.44°E) via Open-Meteo.
- * Gracefully falls back to clear/partly cloudy seasonal Tohoku weather if offline.
+ * Fetches live real-world weather & 7-day forecast (yesterday -> next 5 days) for
+ * Onagawa-cho, Ishinomaki, Miyagi Prefecture (38.5°N, 141.5°E) via Open-Meteo.
  */
 export async function fetchTohokuLiveWeather(): Promise<LiveWeatherState> {
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 5000);
+    const timer = window.setTimeout(() => controller.abort(), 6500);
     const url =
-      "https://api.open-meteo.com/v1/forecast?latitude=38.44&longitude=141.44&current=weather_code,cloud_cover,precipitation&timezone=Asia%2FTokyo";
+      `https://api.open-meteo.com/v1/forecast?latitude=${TOHOKU_LAT_DEG}&longitude=${TOHOKU_LON_DEG}` +
+      "&current=weather_code,cloud_cover,temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation" +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset" +
+      "&past_days=1&forecast_days=6&timezone=Asia%2FTokyo";
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const cur = data?.current;
-    const code = Number(cur?.weather_code ?? 0);
-    const cloudCover = clamp01(Number(cur?.cloud_cover ?? 25) / 100);
+    const cur = data?.current || {};
+    const code = Number(cur.weather_code ?? 0);
+    const cloudPct = Number(cur.cloud_cover ?? 25);
+    const cloudCover = clamp01(cloudPct / 100);
+    const curCls = classifyWmoWeather(code, cloudPct);
 
-    let weather: WeatherType = "clear";
-    if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
-      weather = "snow";
-    } else if (
-      (code >= 51 && code <= 67) ||
-      (code >= 80 && code <= 82) ||
-      code >= 95
-    ) {
-      weather = "rain";
-    } else if (code >= 2 || cloudCover >= 0.6) {
-      weather = "cloudy";
-    }
+    const dObj = data?.daily || {};
+    const dates: string[] = Array.isArray(dObj.time) ? dObj.time : [];
+    const daily: DailyWeatherForecast[] = dates.slice(0, 7).map((dateStr, idx) => {
+      const dc = Number(dObj.weather_code?.[idx] ?? 0);
+      const cls = classifyWmoWeather(dc, dc === 3 ? 90 : dc === 2 ? 55 : 20);
+      const srRaw = String(dObj.sunrise?.[idx] || "");
+      const ssRaw = String(dObj.sunset?.[idx] || "");
+      return {
+        date: dateStr,
+        dayOffset: idx - 1,
+        weather: cls.weather,
+        weatherLabel: cls.label,
+        weatherIcon: cls.icon,
+        tempMax: Math.round(Number(dObj.temperature_2m_max?.[idx] ?? 10)),
+        tempMin: Math.round(Number(dObj.temperature_2m_min?.[idx] ?? 2)),
+        precipProb: Math.round(Number(dObj.precipitation_probability_max?.[idx] ?? 0)),
+        precipMm: Math.round(Number(dObj.precipitation_sum?.[idx] ?? 0) * 10) / 10,
+        windMaxKmh: Math.round(Number(dObj.wind_speed_10m_max?.[idx] ?? 10)),
+        sunrise: srRaw.includes("T") ? srRaw.split("T")[1].slice(0, 5) : "--:--",
+        sunset: ssRaw.includes("T") ? ssRaw.split("T")[1].slice(0, 5) : "--:--",
+      };
+    });
 
-    return { weather, cloudCover };
+    const state: LiveWeatherState = {
+      weather: curCls.weather,
+      weatherLabel: curCls.label,
+      weatherIcon: curCls.icon,
+      cloudCover,
+      temperatureC: Math.round(Number(cur.temperature_2m ?? 8) * 10) / 10,
+      humidityPct: Math.round(Number(cur.relative_humidity_2m ?? 60)),
+      windKmh: Math.round(Number(cur.wind_speed_10m ?? 12) * 10) / 10,
+      precipitationMm: Math.round(Number(cur.precipitation ?? 0) * 10) / 10,
+      updatedAt: Date.now(),
+      source: "live",
+      daily,
+    };
+    cachedWeatherState = state;
+    return state;
   } catch {
-    return { weather: "clear", cloudCover: 0.28 };
+    if (cachedWeatherState) return cachedWeatherState;
+    const fb = buildFallbackOnagawaWeather();
+    cachedWeatherState = fb;
+    return fb;
   }
 }
 
@@ -225,24 +359,12 @@ void main() {
     sky += uSunColor * (halo + disc) * sunVisibility * smoothstep(-0.02, 0.02, h);
   }
 
-  // Moon & Stars at night
+  // Moon at night (real astronomical stars are rendered by OnagawaRealStarfield!)
   if (uStarAlpha > 0.01 && h > 0.01) {
     float moonCos = max(0.0, dot(dir, normalize(uMoonDir)));
     float moonHalo = pow(moonCos, 36.0) * 0.22;
     float moonDisc = smoothstep(0.99955, 0.99986, moonCos) * 1.15;
-    sky += vec3(0.82, 0.89, 1.0) * (moonHalo + moonDisc) * uStarAlpha * (1.0 - 0.75 * uCloudCover);
-
-    // Procedural Tohoku crisp starry sky
-    vec2 starUv = vec2(atan(dir.z, dir.x), asin(clamp(dir.y, -1.0, 1.0))) * 78.0;
-    vec2 cell = floor(starUv);
-    vec2 frac = fract(starUv) - 0.5;
-    float rnd = hash21(cell);
-    if (rnd > 0.968) {
-      float d = length(frac);
-      float twinkle = 0.72 + 0.28 * sin(uTime * 1.8 + rnd * 90.0);
-      float star = smoothstep(0.22, 0.02, d) * twinkle;
-      sky += vec3(0.90, 0.94, 1.0) * star * uStarAlpha * smoothstep(0.05, 0.28, h) * (1.0 - 0.85 * uCloudCover);
-    }
+    sky += vec3(0.82, 0.89, 1.0) * (moonHalo + moonDisc) * uStarAlpha * (1.0 - 0.78 * uCloudCover);
   }
 
   // Soft layered Tohoku coastal clouds
@@ -268,6 +390,7 @@ void main() {
  */
 export class TohokuAtmosphereController {
   readonly skyMesh: THREE.Mesh;
+  readonly realStarfield: OnagawaRealStarfield;
   readonly interiorLightsGroup = new THREE.Group();
 
   private readonly skyMat: THREE.ShaderMaterial;
@@ -332,6 +455,9 @@ export class TohokuAtmosphereController {
     this.skyMesh.frustumCulled = false;
     this.skyMesh.renderOrder = -10;
     scene.add(this.skyMesh);
+
+    this.realStarfield = new OnagawaRealStarfield(815);
+    scene.add(this.realStarfield.group);
 
     // Lightweight offscreen sky dome for low-frequency PMREM glass & ocean reflections
     this.envScene = new THREE.Scene();
@@ -472,17 +598,22 @@ export class TohokuAtmosphereController {
     const { dayFactor, sunsetFactor, nightFactor, sunDir, moonDir } = sunState;
     const weatherOvercast =
       weather === "rain" || weather === "snow"
-        ? Math.max(0.75, cloudCover)
-        : weather === "cloudy"
-          ? Math.max(0.55, cloudCover)
-          : cloudCover;
+        ? Math.max(0.84, cloudCover)
+        : weather === "overcast"
+          ? Math.max(0.88, cloudCover)
+          : weather === "cloudy"
+            ? Math.max(0.52, Math.min(0.74, cloudCover))
+            : Math.min(0.28, cloudCover);
 
     // Blend sky palette: Night -> Day -> Sunset -> Overcast
     this.tmpZen.copy(this.cZenithNight).lerp(this.cZenithDay, dayFactor).lerp(this.cZenithSunset, sunsetFactor * 0.85);
     this.tmpMid.copy(this.cMidNight).lerp(this.cMidDay, dayFactor).lerp(this.cMidSunset, sunsetFactor * 0.9);
     this.tmpHor.copy(this.cHorizNight).lerp(this.cHorizDay, dayFactor).lerp(this.cHorizSunset, sunsetFactor * 0.95);
 
-    const cloudTint = weatherOvercast * dayFactor * 0.62;
+    const cloudTint =
+      weather === "overcast"
+        ? dayFactor * 0.78
+        : weatherOvercast * dayFactor * 0.65;
     this.tmpZen.lerp(this.cOvercastSky, cloudTint);
     this.tmpMid.lerp(this.cOvercastSky, cloudTint);
     this.tmpHor.lerp(this.cOvercastHoriz, cloudTint);
@@ -502,6 +633,10 @@ export class TohokuAtmosphereController {
     u.uStarAlpha.value = nightFactor;
     u.uSunsetFactor.value = sunsetFactor;
 
+    // Update real J2000 Onagawa (38.5°N, 141.5°E) astronomical starfield aligned to exact current date/time
+    const effectiveStarAlpha = nightFactor * (1.0 - 0.82 * weatherOvercast);
+    this.realStarfield.update(cameraPos, elapsedSec, effectiveStarAlpha, new Date());
+
     // Update low-frequency PMREM sky cubemap for realistic Fresnel glass & ocean reflections
     this.refreshSkyEnvMapIfNeeded(elapsedSec, sunState.altitudeDeg, weatherOvercast);
 
@@ -509,9 +644,11 @@ export class TohokuAtmosphereController {
     const fogDensity =
       weather === "rain" || weather === "snow"
         ? 0.0022
-        : weather === "cloudy"
-          ? 0.0014
-          : 0.00085 + nightFactor * 0.00055;
+        : weather === "overcast"
+          ? 0.00175
+          : weather === "cloudy"
+            ? 0.00135
+            : 0.00085 + nightFactor * 0.00055;
     if (!(scene.fog instanceof THREE.FogExp2)) {
       scene.fog = new THREE.FogExp2(this.tmpHor.getHex(), fogDensity);
     } else {
@@ -618,6 +755,7 @@ export class TohokuAtmosphereController {
   dispose(): void {
     this.skyMesh.geometry.dispose();
     this.skyMat.dispose();
+    this.realStarfield.dispose();
     this.envSkyMesh.geometry.dispose();
     this.envSkyMat.dispose();
     if (this.skyEnvRT) {

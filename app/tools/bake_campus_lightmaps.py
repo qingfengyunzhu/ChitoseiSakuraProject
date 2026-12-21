@@ -137,6 +137,7 @@ def carve_static_door_panels(carve_boxes: list) -> int:
         "Standalone_食堂",
         "Standalone_校史馆",
         "Standalone_天文台",
+        "Site_Playground_SportsField",
     }
     for obj in list(bpy.data.objects):
         if obj.type != "MESH" or not (

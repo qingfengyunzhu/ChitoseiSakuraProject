@@ -5,7 +5,8 @@
       "dark",
       "global"
     ],
-    "sourceTheme": "https://tweakcn.com/themes/cmmhql9yf000404jshrdebgfj (Japan Blues)"
+    "sourceTheme": "https://tweakcn.com/themes/cmmhql9yf000404jshrdebgfj (Japan Blues)",
+    "updatedAt": "2026-12-21"
   },
   "global": {
     "radius": {
@@ -19,6 +20,10 @@
       },
       "lg": {
         "value": "12px",
+        "type": "borderRadius"
+      },
+      "xl": {
+        "value": "20px",
         "type": "borderRadius"
       },
       "pill": {
@@ -38,6 +43,36 @@
       "mono": {
         "value": "Consolas, monospace",
         "type": "fontFamilies"
+      }
+    },
+    "semantic": {
+      "onlineGreen": {
+        "value": "#38A169",
+        "type": "color"
+      },
+      "decorValid": {
+        "value": "#34D399",
+        "type": "color"
+      },
+      "decorInvalid": {
+        "value": "#F87171",
+        "type": "color"
+      },
+      "chalkboardGreen": {
+        "value": "#1E3F31",
+        "type": "color"
+      },
+      "gomokuWood": {
+        "value": "#DEB878",
+        "type": "color"
+      },
+      "verdigrisCopper": {
+        "value": "#4F7A6E",
+        "type": "color"
+      },
+      "taishoBrick": {
+        "value": "#9E4636",
+        "type": "color"
       }
     }
   },

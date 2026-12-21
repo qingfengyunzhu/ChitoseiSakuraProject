@@ -143,10 +143,13 @@ export class CampusNavigation {
       this.floorY.set(1, meta.floor1_y);
     }
 
-    for (const fnum of [1, 2, 3]) {
+    for (const fnum of [1, 2, 3, 4]) {
       this.wallsByFloor.set(fnum, []);
       this.doorsByFloor.set(fnum, []);
       this.furnitureByFloor.set(fnum, []);
+    }
+    if (!this.floorY.has(4)) {
+      this.floorY.set(4, (this.floorY.get(1) ?? meta.floor1_y) + (meta.floor_height ?? 3.6) * 3);
     }
 
     for (const rm of meta.rooms) {
@@ -203,6 +206,7 @@ export class CampusNavigation {
   floorFromY(y: number): number {
     const f1 = this.floorY.get(1) ?? 0.3;
     const fh = this.meta.floor_height ?? 3.6;
+    if (y >= f1 + fh * 2.5) return 4;
     if (y >= f1 + fh * 1.5) return 3;
     if (y >= f1 + fh * 0.5) return 2;
     return 1;
@@ -265,15 +269,16 @@ export class CampusNavigation {
       };
     }
 
-    // 1. Check active interior staircase flight first (smooth 1F <-> 2F <-> 3F elevation)
+    // 1. Check active interior staircase flight first (smooth 1F <-> 2F <-> 3F <-> 4F elevation)
     const stairHit = this.findActiveStair(x, z, currentY);
     if (stairHit) {
       const fl = stairHit.t >= 0.5 ? stairHit.stair.toFloor : stairHit.stair.fromFloor;
+      const isDomeExit = stairHit.stair.toFloor === 4 && stairHit.t >= 0.85;
       return {
         ok: true,
         groundY: stairHit.y,
         floor: fl,
-        isIndoors: true,
+        isIndoors: !isDomeExit,
         zone: `${fl}F · ${stairHit.stair.name}`,
       };
     }
@@ -327,7 +332,32 @@ export class CampusNavigation {
       };
     }
 
-    // 5. On 2F/3F, prevent walking off atrium railing or into outside air
+    // 5. Open Multi-Floor Standalone Venues (School History Museum 1F-2F, Observatory 1F-4F, Gym 1, Equipment Shed, Playground)
+    const openVenues = this.meta.open_standalone_bounds;
+    const multiFloorVenues = [openVenues?.museum, openVenues?.observatory];
+    for (const venue of multiFloorVenues) {
+      if (!venue) continue;
+      if (x >= venue.minX && x <= venue.maxX && z >= venue.minZ && z <= venue.maxZ) {
+        const maxFl = venue.maxFloor ?? 1;
+        if (floor <= maxFl) {
+          const gy = venue.floorYs?.[floor - 1] ?? venue.groundY + (floor - 1) * (this.meta.floor_height ?? 3.6);
+          const isOutdoorFloor = Boolean(venue.outdoorFloors?.includes(floor));
+          const zoneLabel =
+            floor === 4 && venue === openVenues?.observatory
+              ? "4F · 天文台穹顶层"
+              : `${floor}F · ${venue.label}`;
+          return {
+            ok: true,
+            groundY: gy,
+            floor,
+            isIndoors: isOutdoorFloor ? false : venue.isIndoors,
+            zone: zoneLabel,
+          };
+        }
+      }
+    }
+
+    // 6. On 2F/3F (Main Building), prevent walking off atrium railing or into outside air
     if (floor >= 2) {
       if (ct.atrium !== undefined && cid === ct.atrium) {
         return {
@@ -347,8 +377,24 @@ export class CampusNavigation {
       };
     }
 
-    // 6. Open 1F Standalone Venues: First Gymnasium (第一体育馆) & Playground (操场)
-    const openVenues = this.meta.open_standalone_bounds;
+    // 7. Open 1F Standalone Venues: First Gymnasium Corridor, First Gymnasium (第一体育馆), Equipment Shed & Playground
+    const gym1Corr = openVenues?.gym_1_corridor;
+    if (
+      gym1Corr &&
+      x >= gym1Corr.minX &&
+      x <= gym1Corr.maxX &&
+      z >= gym1Corr.minZ &&
+      z <= gym1Corr.maxZ
+    ) {
+      return {
+        ok: true,
+        groundY: gym1Corr.groundY,
+        floor: 1,
+        isIndoors: true,
+        zone: gym1Corr.label,
+      };
+    }
+
     const gym1 = openVenues?.gym_1;
     if (gym1 && x >= gym1.minX && x <= gym1.maxX && z >= gym1.minZ && z <= gym1.maxZ) {
       const stg = gym1.stage;
@@ -393,6 +439,17 @@ export class CampusNavigation {
         floor: 1,
         isIndoors: true,
         zone: gym1.label,
+      };
+    }
+
+    const shed = openVenues?.playground_shed;
+    if (shed && x >= shed.minX && x <= shed.maxX && z >= shed.minZ && z <= shed.maxZ) {
+      return {
+        ok: true,
+        groundY: shed.groundY,
+        floor: 1,
+        isIndoors: true,
+        zone: shed.label,
       };
     }
 
