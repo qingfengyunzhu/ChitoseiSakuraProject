@@ -145,10 +145,7 @@ export class ContactsView {
           !compact
             ? `
           <div class="contacts-page-head">
-            <div>
-              <h1 class="contacts-page-title">校园通讯录</h1>
-              <p class="contacts-page-sub">查看同学档案、实时游戏在线状态并发起一对一私聊</p>
-            </div>
+            <h1 class="contacts-page-title">校园通讯录</h1>
             <div class="contacts-online-pill" id="contacts-online-pill">
               <span class="contacts-online-dot anim-online-dot"></span>
               <span id="contacts-online-summary">游戏中在线：0 人</span>
@@ -207,7 +204,6 @@ export class ContactsView {
                 draggable="false"
               />
               <p class="contacts-placeholder-title">请从左侧通讯录选择一位同学</p>
-              <p class="contacts-placeholder-sub">点击任意成员即可查看个人档案、确认游戏在线状态或发起一对一私聊</p>
             </div>
           </section>
         </div>
@@ -545,7 +541,6 @@ export class ContactsView {
       <div class="dm-card">
         <div class="dm-card-head">
           <span>与 <strong>${escapeHtml(contact.nickname)}</strong> 的私聊记录</span>
-          <span class="dm-head-tag">支持实时收发</span>
         </div>
 
         <div class="dm-messages" id="dm-messages">
@@ -642,7 +637,6 @@ export class ContactsView {
       box.innerHTML = `
         <div class="dm-empty-state">
           <p>暂无私聊记录</p>
-          <p class="dm-empty-sub">发送第一条消息打个招呼吧</p>
         </div>
       `;
       return;

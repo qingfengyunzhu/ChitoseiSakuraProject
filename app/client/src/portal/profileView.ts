@@ -240,10 +240,7 @@ export class ProfileDossierView {
             : showPageHeader
               ? `
           <div class="dossier-page-head">
-            <div>
-              <h1 class="dossier-page-title">个人档案</h1>
-              <p class="dossier-page-sub">查看校内生徒个人档案表、切换立绘与专属 3D 模型预览并管理登录密码</p>
-            </div>
+            <h1 class="dossier-page-title">个人档案</h1>
             ${statusBadgeHtml}
           </div>
         `
@@ -371,7 +368,6 @@ export class ProfileDossierView {
                 <button type="button" class="dossier-3d-pill" data-act="Act_Think">思考</button>
               </div>
             </div>
-            <div class="dossier-3d-hint">按住画面左右拖拽可旋转角色视角</div>
           </div>
         </div>
       `;

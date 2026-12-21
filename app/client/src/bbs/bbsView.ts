@@ -305,11 +305,6 @@ export class CampusBbsView {
         <div class="nga-page-head">
           <div class="nga-page-head-left">
             <h1 class="nga-page-title">校内 BBS</h1>
-            ${
-              !this.compact
-                ? `<p class="nga-page-sub">千歳桜学園传统主题讨论区 · 按最新动态排序</p>`
-                : ""
-            }
           </div>
 
           <div class="nga-page-head-actions">
@@ -508,7 +503,7 @@ export class CampusBbsView {
 
     const footer = document.createElement("div");
     footer.className = "nga-table-footer";
-    footer.innerHTML = `<span>共 ${this.posts.length} 条主题</span><span>点击主题进入楼层讨论</span>`;
+    footer.innerHTML = `<span>共 ${this.posts.length} 条主题</span>`;
     card.appendChild(footer);
 
     bodyEl.innerHTML = "";
@@ -782,7 +777,6 @@ export class CampusBbsView {
       <section class="nga-reply-card">
         <div class="nga-reply-head">
           <h2 class="nga-reply-title">发表回复</h2>
-          <span class="nga-reply-hint">点击任意楼层的「引用」即可自动带入引用块</span>
         </div>
 
         <form id="reply-form" class="nga-reply-form">

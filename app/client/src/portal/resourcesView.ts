@@ -27,7 +27,6 @@ export async function renderResourcesView(container: HTMLElement): Promise<void>
     <div class="res-shell anim-page">
       <div class="res-head">
         <h1 class="res-title">VR 校园资源</h1>
-        <p class="res-sub">千歳桜学園 VR 校园客户端下载 · 提供 Windows 与 Android 平台版本</p>
       </div>
       <div class="res-loading-card">
         ${ICON_SPINNER}
@@ -44,7 +43,6 @@ export async function renderResourcesView(container: HTMLElement): Promise<void>
       <div class="res-shell anim-page">
         <div class="res-head">
           <h1 class="res-title">VR 校园资源</h1>
-          <p class="res-sub">千歳桜学園 VR 校园客户端下载</p>
         </div>
         <div class="ml-error-banner show">${escapeHtml(err?.message || "加载客户端资源信息失败")}</div>
       </div>
@@ -56,9 +54,6 @@ export async function renderResourcesView(container: HTMLElement): Promise<void>
     .map((p) => {
       const isWin = isWindowsPlatform(p);
       const toneClass = isWin ? "is-windows" : "is-android";
-      const subtitle = isWin
-        ? "桌面端完整 3D 校园体验 · 支持键鼠漫游与高清截图"
-        : "移动端便携接入 · 随时随地查看校园与同学互动";
 
       return `
         <article class="res-card ${toneClass}">
@@ -71,7 +66,6 @@ export async function renderResourcesView(container: HTMLElement): Promise<void>
                 </div>
                 <div class="res-card-headings">
                   <h2 class="res-name">${escapeHtml(p.name)}</h2>
-                  <p class="res-desc">${escapeHtml(subtitle)}</p>
                 </div>
               </div>
               <span class="res-ver-pill">${escapeHtml(info.version)}</span>
@@ -133,9 +127,6 @@ export async function renderResourcesView(container: HTMLElement): Promise<void>
     <div class="res-shell anim-page">
       <div class="res-head">
         <h1 class="res-title">VR 校园资源</h1>
-        <p class="res-sub">
-          千歳桜学園 VR 校园客户端下载 · 当前版本 ${escapeHtml(info.version)} · 更新于 ${escapeHtml(info.updatedAt)}
-        </p>
       </div>
 
       <div class="res-grid">${cardsHtml}</div>
