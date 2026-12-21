@@ -42,6 +42,12 @@ export interface StaticChunkRegistration {
   mesh: THREE.Mesh;
   kind: StaticChunkKind;
   floor: number;
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
   cx: number;
   cy: number;
   cz: number;
@@ -82,13 +88,16 @@ interface InternalChunk {
   mesh: THREE.Mesh;
   kind: StaticChunkKind;
   floor: number;
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
   cx: number;
   cy: number;
   cz: number;
   radius: number;
-  gridC: number;
-  gridR: number;
-  nearVerticalVoid: boolean;
   castShadow: boolean;
   triangles: number;
   visible: boolean;
@@ -381,8 +390,10 @@ export function spatialChunkStaticMesh(
       chunkMesh.scale.copy(worldScale);
       chunkMesh.updateMatrix();
       chunkMesh.matrixAutoUpdate = false;
-      chunkMesh.castShadow = mesh.castShadow;
-      chunkMesh.receiveShadow = mesh.receiveShadow;
+      const matTransparent = Boolean(mat.transparent);
+      const matIsLamp = (mat.name || "").toLowerCase().includes("lamp_milk_glass");
+      chunkMesh.castShadow = mesh.castShadow && !matTransparent && !matIsLamp;
+      chunkMesh.receiveShadow = mesh.receiveShadow && !matTransparent && !matIsLamp;
       // Driven directly by CampusVisibilityCuller for zero double-testing
       chunkMesh.frustumCulled = false;
 
@@ -743,8 +754,36 @@ export class CampusVisibilityCuller {
     const nearVoid = new Uint8Array(capacity);
 
     for (let i = 0; i < capacity; i++) {
-      gridC[i] = this.clampCol(reg.cx[i]);
-      gridR[i] = this.clampRow(reg.cz[i]);
+      let c = this.clampCol(reg.cx[i]);
+      let r = this.clampRow(reg.cz[i]);
+      // Snap wall-mounted indoor props/lamps whose bounding center sits slightly on an
+      // exterior wall boundary (zone 0) into their adjacent indoor cell so occlusion
+      // never misclassifies them as outdoors.
+      const fl = reg.floor[i];
+      if (fl > 0) {
+        const g = this.zoneGrids.get(fl);
+        if (g && g[r * this.gridW + c] === 0) {
+          const dirs = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1],
+          ];
+          for (let d = 0; d < 4; d++) {
+            const nc = c + dirs[d][0];
+            const nr = r + dirs[d][1];
+            if (nc >= 0 && nc < this.gridW && nr >= 0 && nr < this.gridH) {
+              if (g[nr * this.gridW + nc] > 0) {
+                c = nc;
+                r = nr;
+                break;
+              }
+            }
+          }
+        }
+      }
+      gridC[i] = c;
+      gridR[i] = r;
       nearVoid[i] = this.isNearVerticalVoid(reg.cx[i], reg.cz[i]) ? 1 : 0;
     }
 
@@ -853,13 +892,16 @@ export class CampusVisibilityCuller {
       mesh: reg.mesh,
       kind: reg.kind,
       floor: reg.floor,
+      minX: reg.minX,
+      minY: reg.minY,
+      minZ: reg.minZ,
+      maxX: reg.maxX,
+      maxY: reg.maxY,
+      maxZ: reg.maxZ,
       cx: reg.cx,
       cy: reg.cy,
       cz: reg.cz,
       radius: reg.radius,
-      gridC: this.clampCol(reg.cx),
-      gridR: this.clampRow(reg.cz),
-      nearVerticalVoid: this.isNearVerticalVoid(reg.cx, reg.cz),
       castShadow: reg.castShadow,
       triangles: reg.triangles,
       visible: true,
@@ -951,6 +993,32 @@ export class CampusVisibilityCuller {
     if (p[12] * cx + p[13] * cy + p[14] * cz + p[15] < -r) return false;
     if (p[16] * cx + p[17] * cy + p[18] * cz + p[19] < -r) return false;
     if (p[20] * cx + p[21] * cy + p[22] * cz + p[23] < -r) return false;
+    return true;
+  }
+
+  /**
+   * Exact conservative 3D AABB vs 6-plane frustum test (positive-vertex / p-vertex test).
+   * Guaranteed ZERO false negatives while culling thin walls/slabs/glass chunks far more
+   * tightly than loose bounding spheres.
+   */
+  private boxInFrustum(
+    minX: number,
+    minY: number,
+    minZ: number,
+    maxX: number,
+    maxY: number,
+    maxZ: number,
+  ): boolean {
+    const p = this.frustumPlanes;
+    for (let i = 0; i < 24; i += 4) {
+      const a = p[i];
+      const b = p[i + 1];
+      const c = p[i + 2];
+      const px = a >= 0 ? maxX : minX;
+      const py = b >= 0 ? maxY : minY;
+      const pz = c >= 0 ? maxZ : minZ;
+      if (a * px + b * py + c * pz + p[i + 3] < 0) return false;
+    }
     return true;
   }
 
@@ -1149,60 +1217,32 @@ export class CampusVisibilityCuller {
     let visibleTrisTotal = 0;
 
     // ------------------------------------------------------------------
-    // 1. Static spatial chunks (OpeningsPartitions, SlabsWalls, Site_*)
+    // 1. Architectural & site static chunks (walls, glass, mullions, slabs, roofs, site)
+    //    INVARIANT: Architectural occluders (walls, glass, window frames, floors, roofs)
+    //    are NEVER occlusion-culled behind rooms or floors! Only exact conservative 3D
+    //    AABB frustum culling (+ shadow-box guard) is applied so ZERO visible walls or
+    //    glass panes can ever disappear.
     // ------------------------------------------------------------------
     for (let i = 0; i < this.chunks.length; i++) {
       const ch = this.chunks[i];
-      let vis = this.sphereInFrustum(ch.cx, ch.cy, ch.cz, ch.radius);
+      let vis = this.boxInFrustum(
+        ch.minX,
+        ch.minY,
+        ch.minZ,
+        ch.maxX,
+        ch.maxY,
+        ch.maxZ,
+      );
 
-      // Keep shadow-casting chunks near player alive when the sun shadow pass updates
+      // Keep shadow-casting chunks inside active local sun-shadow frustum alive
       if (!vis && shadowPassActive && ch.castShadow) {
         if (
-          Math.abs(ch.cx - px) <= shadowBox + ch.radius &&
-          Math.abs(ch.cz - pz) <= shadowBox + ch.radius
+          ch.maxX >= px - shadowBox &&
+          ch.minX <= px + shadowBox &&
+          ch.maxZ >= pz - shadowBox &&
+          ch.minZ <= pz + shadowBox
         ) {
           vis = true;
-        }
-      }
-
-      // Vertical concrete slab & multi-wall occlusion for interior detail (window mullions/partitions)
-      if (
-        vis &&
-        !map3DMode &&
-        camIndoors &&
-        ch.kind === CHUNK_KIND_INTERIOR_DETAIL &&
-        ch.floor > 0 &&
-        activeGrid
-      ) {
-        const dx = ch.cx - camX;
-        const dz = ch.cz - camZ;
-        const distSq = dx * dx + dz * dz;
-        if (ch.floor !== activeFloor) {
-          // Solid concrete slab between floors blocks sightlines unless near stairwell/atrium
-          // or looking across the open outdoor courtyard to the opposite wing.
-          if (!camNearVoid && !ch.nearVerticalVoid) {
-            if (
-              distSq > 75 * 75 ||
-              !this.rayTouchesOutdoor(activeGrid, camC, camR, ch.gridC, ch.gridR)
-            ) {
-              vis = false;
-            }
-          }
-        } else if (distSq > 28 * 28) {
-          // Same-floor distant interior mullion chunk buried behind >=2 solid wall crossings
-          const targetZone = activeGrid[ch.gridR * this.gridW + ch.gridC];
-          const cost = this.marchRooms(
-            activeGrid,
-            camC,
-            camR,
-            ch.gridC,
-            ch.gridR,
-            camZone,
-            targetZone,
-            true,
-            2,
-          );
-          if (cost >= 2) vis = false;
         }
       }
 
@@ -1215,6 +1255,8 @@ export class CampusVisibilityCuller {
         visibleTrisTotal += ch.triangles;
       }
     }
+
+    const grid3F = this.zoneGrids.get(3);
 
     // ------------------------------------------------------------------
     // 2. GPU-Instanced pools (desks, lamps, trees, doors, props)
@@ -1306,144 +1348,167 @@ export class CampusVisibilityCuller {
         const distSq = dx * dx + dy * dy + dz * dz;
 
         if (!map3DMode && !keepForShadow) {
+          // Conservative near-camera safety zone: never occlusion-cull anything right next
+          // to the camera (e.g. standing in a doorway or right beside a window).
+          const nearSafe = r + 5.5;
+          const isNearCam = distSq <= nearSafe * nearSafe;
+
           if (kind === INST_KIND_INDOOR_FURN || kind === INST_KIND_INDOOR_LAMP) {
-            // Distance cutoff: micro-props invisible behind walls/reflective glass at long range
+            // Distance cutoff for indoor contents behind walls/reflective glass
             const maxDist = camIndoors
               ? kind === INST_KIND_INDOOR_LAMP
-                ? 52
-                : 46
+                ? 56
+                : 48
               : kind === INST_KIND_INDOOR_LAMP
-                ? 34
-                : 24;
+                ? 68
+                : 38;
             if (distSq > maxDist * maxDist) continue;
 
-            const fl = flArr[i];
-            if (camIndoors) {
-              // Vertical floor-slab occlusion: concrete floor slabs block off-floor interior props
-              // unless near atrium/stairwell or looking out across the outdoor courtyard.
-              if (fl > 0 && fl !== activeFloor) {
-                if (!camNearVoid && nvArr[i] === 0) {
-                  if (
-                    distSq > 45 * 45 ||
-                    !activeGrid ||
-                    !this.rayTouchesOutdoor(activeGrid, camC, camR, gcArr[i], grArr[i])
-                  ) {
-                    continue;
+            if (!isNearCam) {
+              const fl = flArr[i];
+              if (camIndoors) {
+                // Vertical floor-slab occlusion: solid concrete slabs block off-floor
+                // furniture/lamps unless near a stairwell/atrium or looking out across
+                // the open outdoor courtyard to another wing.
+                if (fl > 0 && fl !== activeFloor) {
+                  if (!camNearVoid && nvArr[i] === 0) {
+                    if (
+                      distSq > 55 * 55 ||
+                      !activeGrid ||
+                      !this.rayTouchesOutdoor(activeGrid, camC, camR, gcArr[i], grArr[i])
+                    ) {
+                      continue;
+                    }
+                  }
+                } else if (activeGrid) {
+                  // Same-floor behind-wall occlusion for furniture/lamps ONLY
+                  const targetZone = activeGrid[grArr[i] * this.gridW + gcArr[i]];
+                  if (camZone >= 2 && targetZone >= 2 && camZone !== targetZone) {
+                    // Inside Room A looking toward different Room B:
+                    // Solid room-to-room wall (cost >= 2) always blocks; across-corridor
+                    // peek (cost == 1) stays visible up to 22m (furn) / 32m (lamps).
+                    const cost = this.marchRooms(
+                      activeGrid,
+                      camC,
+                      camR,
+                      gcArr[i],
+                      grArr[i],
+                      camZone,
+                      targetZone,
+                      true,
+                      2,
+                    );
+                    const acrossHallMax = kind === INST_KIND_INDOOR_LAMP ? 32 : 22;
+                    if (cost >= 2 || (cost >= 1 && distSq > acrossHallMax * acrossHallMax)) {
+                      continue;
+                    }
+                  } else if (camZone === 1 && targetZone >= 2) {
+                    // Standing in corridor: keep directly bordering rooms visible up to
+                    // 34m (furn) / 46m (lamps), cull rooms buried behind another room.
+                    const adjRoomMax = kind === INST_KIND_INDOOR_LAMP ? 46 : 34;
+                    if (distSq > adjRoomMax * adjRoomMax) continue;
+                    const cost = this.marchRooms(
+                      activeGrid,
+                      camC,
+                      camR,
+                      gcArr[i],
+                      grArr[i],
+                      camZone,
+                      targetZone,
+                      true,
+                      1,
+                    );
+                    if (cost >= 1) continue;
+                  } else if (camZone === 1 && targetZone === 1 && distSq > 20 * 20) {
+                    // Corridor around an L-wing corner hidden completely behind solid rooms
+                    const cost = this.marchRooms(
+                      activeGrid,
+                      camC,
+                      camR,
+                      gcArr[i],
+                      grArr[i],
+                      camZone,
+                      targetZone,
+                      true,
+                      2,
+                    );
+                    if (cost >= 2) continue;
+                  } else if (camZone >= 2 && targetZone === 1 && distSq > 20 * 20) {
+                    // Inside room looking into far corridor hidden behind an adjacent room
+                    const cost = this.marchRooms(
+                      activeGrid,
+                      camC,
+                      camR,
+                      gcArr[i],
+                      grArr[i],
+                      camZone,
+                      targetZone,
+                      true,
+                      1,
+                    );
+                    const farHallMax = kind === INST_KIND_INDOOR_LAMP ? 48 : 36;
+                    if (cost >= 1 || distSq > farHallMax * farHallMax) continue;
                   }
                 }
-              } else if (activeGrid) {
-                // Same-floor architectural room/wall occlusion
-                const targetZone = activeGrid[grArr[i] * this.gridW + gcArr[i]];
-                if (camZone >= 2 && targetZone >= 2 && camZone !== targetZone) {
-                  // Inside Room A looking toward different Room B:
-                  // Solid room-to-room wall (cost >= 2) always blocks; across-corridor
-                  // peek (cost == 1) only visible when close (<= 16m).
+              } else if (fl > 0) {
+                // Outdoor camera looking into buildings: keep all 1st-row exterior-facing
+                // rooms visible; cull deep interior furniture/lamps buried behind solid
+                // room-to-room or back-corridor walls (cost >= 2 avoids grazing-corner pop).
+                const objGrid = this.zoneGrids.get(fl);
+                if (objGrid) {
+                  const targetZone = objGrid[grArr[i] * this.gridW + gcArr[i]];
                   const cost = this.marchRooms(
-                    activeGrid,
+                    objGrid,
                     camC,
                     camR,
                     gcArr[i],
                     grArr[i],
-                    camZone,
+                    0,
                     targetZone,
-                    true,
+                    false,
                     2,
                   );
-                  if (cost >= 2 || (cost >= 1 && distSq > 16 * 16)) continue;
-                } else if (camZone === 1 && targetZone >= 2) {
-                  // Standing in corridor: visible inside adjacent bordering rooms (<= 24m)
-                  // unless hidden behind an intervening room (cost >= 1).
-                  if (distSq > 24 * 24) continue;
-                  const cost = this.marchRooms(
-                    activeGrid,
-                    camC,
-                    camR,
-                    gcArr[i],
-                    grArr[i],
-                    camZone,
-                    targetZone,
-                    true,
-                    1,
-                  );
-                  if (cost >= 1) continue;
-                } else if (camZone >= 2 && targetZone === 1 && distSq > 22 * 22) {
-                  // Inside room peeking into far corridor beyond 22m
-                  const cost = this.marchRooms(
-                    activeGrid,
-                    camC,
-                    camR,
-                    gcArr[i],
-                    grArr[i],
-                    camZone,
-                    targetZone,
-                    true,
-                    1,
-                  );
-                  if (cost >= 1 || distSq > 32 * 32) continue;
+                  if (cost >= 2) continue;
                 }
               }
-            } else if (fl > 0) {
-              // Outdoor camera looking into buildings: keep only 1st-row exterior-facing rooms
-              const objGrid = this.zoneGrids.get(fl);
-              if (objGrid) {
-                const targetZone = objGrid[grArr[i] * this.gridW + gcArr[i]];
+            }
+          } else if (kind === INST_KIND_DOOR) {
+            // Doors sit ON wall openings (never occlusion-culled behind rooms/floors!);
+            // frustum + generous distance only so doorways never turn into holes.
+            if (distSq > 110 * 110) continue;
+          } else if (kind === INST_KIND_OUTDOOR_TREE) {
+            if (!isNearCam) {
+              if (camIndoors && distSq > 20 * 20 && activeGrid) {
+                // Indoors: cull trees completely behind solid rooms (zero window sightline)
                 const cost = this.marchRooms(
-                  objGrid,
+                  activeGrid,
+                  camC,
+                  camR,
+                  gcArr[i],
+                  grArr[i],
+                  camZone,
+                  0,
+                  true,
+                  2,
+                );
+                if (cost >= 2) continue;
+              } else if (!camIndoors && grid3F && cy + r < 10.6 && distSq > 28 * 28) {
+                // Outdoors: cull low-elevation trees whose crown stays below the 3F roof
+                // (11.1m) AND whose 2D sightline passes completely through the 3-story
+                // MainBuilding; hillside pines towering above 10.6m are never culled.
+                const cost = this.marchRooms(
+                  grid3F,
                   camC,
                   camR,
                   gcArr[i],
                   grArr[i],
                   0,
-                  targetZone,
+                  0,
                   false,
-                  1,
+                  2,
                 );
-                if (cost >= 1) continue;
+                if (cost >= 2) continue;
               }
-            }
-          } else if (kind === INST_KIND_DOOR) {
-            if (distSq > 75 * 75) continue;
-            const fl = flArr[i];
-            if (camIndoors && fl > 0 && fl !== activeFloor) {
-              if (!camNearVoid && nvArr[i] === 0) {
-                if (
-                  distSq > 50 * 50 ||
-                  !activeGrid ||
-                  !this.rayTouchesOutdoor(activeGrid, camC, camR, gcArr[i], grArr[i])
-                ) {
-                  continue;
-                }
-              }
-            } else if (camIndoors && distSq > 14 * 14 && activeGrid) {
-              const targetZone = activeGrid[grArr[i] * this.gridW + gcArr[i]];
-              const cost = this.marchRooms(
-                activeGrid,
-                camC,
-                camR,
-                gcArr[i],
-                grArr[i],
-                camZone,
-                targetZone,
-                true,
-                2,
-              );
-              if (cost >= 2) continue;
-            }
-          } else if (kind === INST_KIND_OUTDOOR_TREE) {
-            // When camera is indoors, cull trees hidden behind solid rooms (zero window line-of-sight)
-            if (camIndoors && distSq > 20 * 20 && activeGrid) {
-              const cost = this.marchRooms(
-                activeGrid,
-                camC,
-                camR,
-                gcArr[i],
-                grArr[i],
-                camZone,
-                0,
-                true,
-                2,
-              );
-              if (cost >= 2) continue;
             }
           }
         }

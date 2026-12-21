@@ -82,12 +82,20 @@ function computeGeometryGroupKey(
 
 function chooseStaticChunkCellSize(rootName: string): number {
   const n = rootName.toLowerCase();
-  if (n.includes("openingspartitions")) return 34;
-  if (n.includes("slabswalls")) return 48;
-  if (n.includes("roof")) return 52;
-  if (n.includes("ground_roads") || n.includes("perimeter") || n.includes("plaza")) return 72;
+  if (n.includes("openingspartitions")) return 32;
+  if (n.includes("slabswalls")) return 44;
+  if (n.includes("roof")) return 50;
+  if (n.includes("ground_roads") || n.includes("perimeter") || n.includes("plaza")) return 68;
   if (n.includes("town_harbor") || n.includes("terrain")) return 76;
   return 48;
+}
+
+function chooseMinTrisToSplit(rootName: string): number {
+  const n = rootName.toLowerCase();
+  // Split whole-floor wall, glass & window-frame groups (2k-34k tris) cleanly so exact
+  // conservative AABB frustum culling discards off-screen architectural segments.
+  if (n.includes("openingspartitions") || n.includes("slabswalls")) return 2000;
+  return 4500;
 }
 
 /**
@@ -299,15 +307,16 @@ export function optimizeCampusScene(
     const rootName = getTopLevelObjectName(mesh, campusRoot);
     const isLamp = mesh.name.includes("Lamp");
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const hasTransparent = mats.some((m) => m && m.transparent);
+    const allTransparent = mats.every((m) => !m || Boolean(m.transparent));
     const skipCast =
-      isLamp || hasTransparent || isGroundOrFarSiteName(rootName);
+      isLamp || allTransparent || isGroundOrFarSiteName(rootName);
 
     mesh.castShadow = !skipCast;
-    mesh.receiveShadow = !isLamp && !hasTransparent;
+    mesh.receiveShadow = !isLamp && !allTransparent;
 
     const cellSize = chooseStaticChunkCellSize(rootName);
-    const splitChunks = spatialChunkStaticMesh(mesh, rootName, cellSize, 5000);
+    const minTris = chooseMinTrisToSplit(rootName);
+    const splitChunks = spatialChunkStaticMesh(mesh, rootName, cellSize, minTris);
 
     if (splitChunks && splitChunks.length > 1) {
       // Replace huge un-cullable mesh with compact spatial chunks
@@ -330,6 +339,12 @@ export function optimizeCampusScene(
           mesh: ch,
           kind: chunkKind,
           floor: fl,
+          minX: tmpBox.min.x,
+          minY: tmpBox.min.y,
+          minZ: tmpBox.min.z,
+          maxX: tmpBox.max.x,
+          maxY: tmpBox.max.y,
+          maxZ: tmpBox.max.z,
           cx: tmpSphere.center.x,
           cy: tmpSphere.center.y,
           cz: tmpSphere.center.z,
@@ -357,6 +372,12 @@ export function optimizeCampusScene(
         mesh,
         kind: classifyStaticChunkKind(rootName),
         floor: fl,
+        minX: tmpBox.min.x,
+        minY: tmpBox.min.y,
+        minZ: tmpBox.min.z,
+        maxX: tmpBox.max.x,
+        maxY: tmpBox.max.y,
+        maxZ: tmpBox.max.z,
         cx: tmpSphere.center.x,
         cy: tmpSphere.center.y,
         cz: tmpSphere.center.z,
