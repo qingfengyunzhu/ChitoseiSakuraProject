@@ -77,6 +77,7 @@ DOOR_HEIGHT = 2.15
 DOOR_OPEN_DEG = 18.0      # Slight open angle for realistic interior views
 
 # Standalone building differentiated architectural profiles (meters)
+GYM1_SHIFT_X = 3.0        # Shift First Gymnasium 3.0m East clear of Main Building; linked via covered 1F corridor
 STANDALONE_SPECS = {
     "observatory": {
         "name_cn": "天文台",
@@ -107,7 +108,7 @@ STANDALONE_SPECS = {
     },
     "gym_1": {
         "name_cn": "第一体育馆",
-        "bbox": (92, 60, 118, 88),      # 39m x 42m (1F-2F only)
+        "bbox": (92, 60, 118, 88),      # 39m x 42m (1F-2F only; physically shifted East by GYM1_SHIFT_X + connected via covered corridor)
         "eave_h": 7.6,
         "ridge_h": 10.8,
         "roof_type": "barrel_ns",

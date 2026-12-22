@@ -181,6 +181,32 @@ export function openDatabase(dbPath = DB_PATH) {
       override_json TEXT NOT NULL,
       updated_at INTEGER NOT NULL
     );
+
+    -- Phase 2: Player-decorated room layouts (grid-placed furniture & desktop items)
+    CREATE TABLE IF NOT EXISTS room_decorations (
+      room_key TEXT PRIMARY KEY,
+      floor INTEGER NOT NULL,
+      room_name TEXT NOT NULL,
+      items_json TEXT NOT NULL DEFAULT '[]',
+      updated_by TEXT NOT NULL DEFAULT '',
+      updated_at INTEGER NOT NULL
+    );
+
+    -- Phase 3: Desktop Book Guestbook persistent history entries
+    CREATE TABLE IF NOT EXISTS guestbook_entries (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      book_key TEXT NOT NULL,
+      room_key TEXT NOT NULL DEFAULT '',
+      author_qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      author_nickname TEXT NOT NULL,
+      author_char_name TEXT NOT NULL DEFAULT '',
+      text TEXT NOT NULL DEFAULT '',
+      strokes_json TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_guestbook_book_time
+      ON guestbook_entries(book_key, created_at ASC);
   `);
 
   return db;
@@ -314,39 +340,6 @@ export function seedWhitelistIfNeeded(db) {
         now,
         now,
       );
-    }
-  }
-
-  // Seed default classroom blackboards if empty
-  const bbCount = db.prepare("SELECT COUNT(*) AS cnt FROM blackboards").get();
-  if (bbCount && bbCount.cnt === 0) {
-    const defaultBoards = [
-      [
-        "一年A班",
-        "一年A班 黑板",
-        "【今日值日】全体千岁樱同学\n放学后记得去影研社看照片墙，也可以在黑板上涂鸦留言哦！",
-      ],
-      [
-        "一年B班",
-        "一年B班 黑板",
-        "欢迎来到一年B班！\n按 E 可以在这块黑板上写字或画粉笔画（全服实时同步）",
-      ],
-      [
-        "影研社",
-        "影研社 活动黑板",
-        "📸 摄影研究社招新中\n在校园 BBS 标记为「精选」的照片会自动挂到社团照片墙！",
-      ],
-      [
-        "轻音部",
-        "轻音部 排练日程",
-        "🎸 放学后轻音部合奏\n广播点歌台已连线 2F 放送室，欢迎点播校园 BGM~",
-      ],
-    ];
-    const insBb = db.prepare(
-      "INSERT INTO blackboards (room_id, room_name, text, strokes_json, updated_by, updated_at) VALUES (?, ?, ?, '[]', '千岁樱学生会', ?)",
-    );
-    for (const [rid, rname, txt] of defaultBoards) {
-      insBb.run(rid, rname, txt, now);
     }
   }
 

@@ -179,3 +179,76 @@ LIBRARY_ROOM_NAMES = {
     "图书室_2F",
     "静音自习室",
 }
+
+# Fixed (non-decoratable) rooms with permanent architectural/functional furniture.
+# Every other room (grade classrooms, unlabeled 3F classrooms, club rooms, special classrooms,
+# reading/discussion/quiet-study/seminar zones) is OPEN for player interior decoration!
+FIXED_ROOM_NAMES = {
+    # 理科教室 & 家政教室
+    "理科教室_1F",
+    "理科教室_2F",
+    "理科教室_3F西",
+    "理科教室_3F南",
+    "家政教室",
+    # 准备室、资料室、档案室、图书室
+    "准备室_音乐",
+    "准备室_1F理科",
+    "准备室_2F北",
+    "准备室_2F南",
+    "准备室_3F北",
+    "准备室_3F西",
+    "准备室_3F南",
+    "资料室_1F西",
+    "资料室_1F东",
+    "档案室",
+    "图书室_1F",
+    "图书室_2F",
+    # WC (all 11)
+    "WC_1F北",
+    "WC_1F东",
+    "WC_1F西",
+    "WC_1F南",
+    "WC_2F北",
+    "WC_2F东",
+    "WC_2F西",
+    "WC_2F南",
+    "WC_3F北",
+    "WC_3F东",
+    "WC_3F西",
+    # 机械室、仓库、印刷室
+    "机械室_1F",
+    "机械室_2F",
+    "仓库_1F",
+    "仓库_2F",
+    "仓库_3F",
+    "印刷室",
+    # 校长室、第一/二接待室
+    "校长室",
+    "第一接待室",
+    "第二接待室",
+    # 办公室（含学生会办公室）
+    "办公室_1F东",
+    "办公室_1F西",
+    "办公室_2F",
+    "办公室_3F",
+    "学生会办公室",
+    # 校友会办公室、学生指导室
+    "校友会办公室",
+    "学生指导室",
+    # 教职工更衣室
+    "教职工更衣室",
+    # 保健室、教职工休息室
+    "保健室",
+    "教职工休息室",
+    # 会议室
+    "会议室_1F",
+    "会议室_2F",
+    # 放送室
+    "放送室",
+    # 和室
+    "和室",
+}
+
+
+def is_decoratable_room(room_name: str) -> bool:
+    return room_name not in FIXED_ROOM_NAMES

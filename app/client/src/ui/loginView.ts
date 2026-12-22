@@ -42,19 +42,112 @@ export function renderMinimalLogin(opts: MinimalLoginOptions): void {
   const savedServer = getServerBaseUrl();
 
   opts.container.innerHTML = `
-    <div id="ml-page" class="min-login-page">
-      <!-- Fixed Geometric Academic Color Blocks -->
-      <div class="ml-bg" aria-hidden="true">
-        <div class="ml-bg-arc anim-block" style="--from-x:-28px; --from-y:-18px; animation-delay:0ms;"></div>
-        <div class="ml-bg-band-navy anim-block" style="--from-y:-24px; animation-delay:60ms;"></div>
-        <div class="ml-bg-band-vermilion anim-block" style="--from-y:-20px; animation-delay:100ms;"></div>
-        <div class="ml-bg-stone-wrap">
-          <div class="ml-bg-stone anim-block" style="--from-x:28px; --from-y:24px; animation-delay:50ms;"></div>
+    <div class="min-login-page">
+      <div class="mondrian-login-grid">
+        <!-- Far-left slender column -->
+        <div class="mg-cell mg-deco mg-white" style="grid-column:1/2;grid-row:1/3;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-yellow" style="grid-column:1/2;grid-row:3/5;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:1/2;grid-row:5/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-blue" style="grid-column:1/2;grid-row:7/8;" aria-hidden="true"></div>
+
+        <!-- Upper-left above Brand -->
+        <div class="mg-cell mg-deco mg-red" style="grid-column:2/3;grid-row:1/3;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:3/4;grid-row:1/3;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-black" style="grid-column:4/5;grid-row:1/2;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:4/5;grid-row:2/3;" aria-hidden="true"></div>
+
+        <!-- LEFT PURE-WHITE BRAND CELL (Asymmetric higher) -->
+        <div class="mg-cell mg-brand-cell" style="grid-column:2/5;grid-row:3/5;">
+          <img class="ml-wordmark" src="/assets/ui/school_lockup_vermilion.png" alt="千岁樱学园高等学校" />
         </div>
-        <div class="ml-bg-blush anim-block" style="--from-y:18px; animation-delay:110ms;"></div>
-        <div class="ml-bg-hairline ml-bg-hairline-top"></div>
-        <div class="ml-bg-hairline ml-bg-hairline-bottom"></div>
-        <img class="ml-bg-crest" src="/assets/ui/school_crest_navy.png" alt="" draggable="false" />
+
+        <!-- Lower-left varied composition -->
+        <div class="mg-cell mg-deco mg-white" style="grid-column:2/3;grid-row:5/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-blue" style="grid-column:3/5;grid-row:5/6;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:3/4;grid-row:6/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-yellow" style="grid-column:4/5;grid-row:6/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:2/3;grid-row:7/8;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-red" style="grid-column:3/4;grid-row:7/8;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:4/5;grid-row:7/8;" aria-hidden="true"></div>
+
+        <!-- Central interlocking narrow spine -->
+        <div class="mg-cell mg-deco mg-white" style="grid-column:5/6;grid-row:1/3;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-yellow" style="grid-column:5/6;grid-row:3/4;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:5/6;grid-row:4/6;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-black" style="grid-column:5/6;grid-row:6/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:5/6;grid-row:7/8;" aria-hidden="true"></div>
+
+        <!-- Upper-right above Login -->
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:6/7;grid-row:1/2;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:6/7;grid-row:2/4;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-blue" style="grid-column:7/8;grid-row:1/4;" aria-hidden="true"></div>
+
+        <!-- RIGHT PURE-WHITE LOGIN CELL (Asymmetric lower) -->
+        <div class="mg-cell mg-login-cell" style="grid-column:6/8;grid-row:4/7;">
+          <div id="ml-error" class="error-box ${opts.initialError ? "show" : ""}">${escapeHtml(opts.initialError || "")}</div>
+
+          <form id="ml-form" class="ml-form" autocomplete="on">
+            <div class="ml-field">
+              <label for="ml-qq">账号</label>
+              <input
+                id="ml-qq"
+                class="ml-input"
+                type="text"
+                value="${escapeHtml(savedCreds?.qq || "")}"
+                autocomplete="username"
+                required
+              />
+            </div>
+
+            <div class="ml-field">
+              <label for="ml-pw">密码</label>
+              <input
+                id="ml-pw"
+                class="ml-input"
+                type="password"
+                value="${escapeHtml(savedCreds?.password || "")}"
+                autocomplete="current-password"
+                required
+              />
+            </div>
+
+            ${
+              opts.mode === "client"
+                ? `
+              <div id="ml-server-row" class="ml-field" style="display:none;">
+                <label for="ml-server">服务器</label>
+                <input
+                  id="ml-server"
+                  class="ml-input"
+                  type="text"
+                  placeholder="留空默认本地"
+                  value="${escapeHtml(savedServer)}"
+                />
+              </div>
+            `
+                : ""
+            }
+
+            <button id="ml-submit" type="submit" class="ml-submit">登录</button>
+          </form>
+
+          ${
+            opts.mode === "client"
+              ? `<button id="ml-server-btn" type="button" class="ml-corner-link">服务器</button>`
+              : ""
+          }
+        </div>
+
+        <!-- Bottom-right below Login -->
+        <div class="mg-cell mg-deco mg-red" style="grid-column:6/7;grid-row:7/8;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:7/8;grid-row:7/8;" aria-hidden="true"></div>
+
+        <!-- Far-right slender edge -->
+        <div class="mg-cell mg-deco mg-red" style="grid-column:8/9;grid-row:1/2;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:8/9;grid-row:2/4;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:8/9;grid-row:4/5;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-yellow" style="grid-column:8/9;grid-row:5/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-black" style="grid-column:8/9;grid-row:7/8;" aria-hidden="true"></div>
       </div>
 
       <!-- Main Centered Asymmetric Composition -->

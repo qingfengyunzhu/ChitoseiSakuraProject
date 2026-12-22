@@ -19,7 +19,7 @@ export type ExpressionName =
 
 export type TimePreset = "morning" | "afternoon" | "sunset" | "night";
 
-export type WeatherType = "clear" | "cloudy" | "rain" | "snow";
+export type WeatherType = "clear" | "cloudy" | "overcast" | "rain" | "snow";
 
 export type CameraViewMode = "third_back" | "first_person" | "third_front";
 
@@ -39,6 +39,10 @@ export interface RadioTrackInfo {
   title: string;
   artist: string;
   mood: string;
+  album?: string;
+  audioUrl?: string;
+  source?: "r2" | "synth";
+  durationSec?: number;
 }
 
 export interface RadioState {
@@ -52,6 +56,88 @@ export interface EnvironmentState {
   timePreset: TimePreset;
   weather: WeatherType;
   updatedBy: string;
+}
+
+export type DecorAssetId =
+  | "student_desk_set"
+  | "student_desk"
+  | "chair"
+  | "table_2"
+  | "table_4"
+  | "table_6"
+  | "bookshelf"
+  | "utility_rack"
+  | "metal_locker"
+  | "single_sofa"
+  | "pc_set"
+  | "piano"
+  | "guitar_stand"
+  | "drum_kit"
+  | "book_set"
+  | "gomoku_board"
+  | "blackboard_podium";
+
+export interface DecorItem {
+  id: string;
+  assetId: DecorAssetId;
+  gx: number;
+  gz: number;
+  rot: number; // 0 | 1 | 2 | 3 (multiples of 90 deg CCW around Y)
+  parentId?: string;
+  slotIndex?: number;
+}
+
+export interface RoomDecorationData {
+  roomKey: string;
+  floor: number;
+  roomName: string;
+  items: DecorItem[];
+  updatedBy: string;
+  updatedAt: number;
+}
+
+export interface RoomDecorLock {
+  qq: string;
+  nickname: string;
+}
+
+export interface DrawingStroke {
+  color: string;
+  width: number;
+  points: Array<[number, number]>;
+}
+
+export interface GuestbookEntry {
+  id: number;
+  bookKey: string;
+  roomKey: string;
+  authorQq: string;
+  authorNickname: string;
+  authorCharName: string;
+  text: string;
+  strokes: DrawingStroke[];
+  createdAt: number;
+}
+
+export interface GomokuRoomState {
+  boardKey: string;
+  board: number[]; // length 225: 0 empty, 1 black, 2 white
+  turn: 1 | 2;
+  black: { qq: string; nickname: string } | null;
+  white: { qq: string; nickname: string } | null;
+  winner: 0 | 1 | 2 | 3; // 0 playing, 1 black win, 2 white win, 3 draw
+  winLine: number[]; // winning 5 cell indices
+  lastMove: number; // -1 if none
+  moveCount: number;
+}
+
+export type InstrumentKind = "piano" | "guitar" | "drum";
+
+export interface PlayerInstrumentState {
+  qq: string;
+  instrument: InstrumentKind;
+  roomKey: string;
+  itemId: string;
 }
 
 export interface PairEmoteInvite {
@@ -172,6 +258,7 @@ export interface RoomMeta {
   name: string;
   category: string;
   open: boolean;
+  decoratable?: boolean;
   bbox_grid: [number, number, number, number];
   bounds_three: {
     minX: number;
@@ -249,10 +336,9 @@ export interface OpenStandaloneZoneMeta {
   /** Whether this venue is indoors (true for canteen/museum/observatory/gym_1, false for playground/rooftop_terrace). */
   isIndoors?: boolean;
   label: string;
-  /** Optional list of walkable floors inside this open venue (defaults to [1]). */
-  floors?: number[];
-  /** Optional per-floor Y elevation override (e.g. {"1": 0.5, "2": 4.1} for museum, {"4": 11.1} for rooftop). */
-  floorYMap?: Record<string, number>;
+  maxFloor?: number;
+  floorYs?: number[];
+  outdoorFloors?: number[];
   stage?: {
     minX: number;
     maxX: number;
@@ -263,6 +349,16 @@ export interface OpenStandaloneZoneMeta {
     stairMaxZ: number;
     topY: number;
   };
+}
+
+export interface ObservatoryTerminalMeta {
+  id: string;
+  floor: number;
+  label: string;
+  pos: [number, number, number];
+  deskPos?: [number, number, number];
+  towerPos?: [number, number, number];
+  rotY?: number;
 }
 
 export interface FloorGridMeta {
@@ -290,6 +386,16 @@ export interface ChairSpotMeta {
   pos: [number, number, number];
   standPos: [number, number, number];
   rotY: number;
+  seatAction?: ActionName;
+}
+
+export interface WcMirrorMeta {
+  floor: number;
+  roomName: string;
+  pos: [number, number, number];
+  rotY: number;
+  width: number;
+  height: number;
 }
 
 export interface CampusMeta {
@@ -302,12 +408,11 @@ export interface CampusMeta {
   outdoor_y: number;
   open_standalone_bounds?: {
     playground?: OpenStandaloneZoneMeta;
+    playground_shed?: OpenStandaloneZoneMeta;
     gym_1?: OpenStandaloneZoneMeta;
-    canteen?: OpenStandaloneZoneMeta;
+    gym_1_corridor?: OpenStandaloneZoneMeta;
     museum?: OpenStandaloneZoneMeta;
     observatory?: OpenStandaloneZoneMeta;
-    rooftop_terrace?: OpenStandaloneZoneMeta;
-    [key: string]: OpenStandaloneZoneMeta | undefined;
   };
   cell_types: {
     empty: number;
@@ -332,6 +437,9 @@ export interface CampusMeta {
   furniture_colliders?: FurnitureColliderMeta[];
   chairs?: ChairSpotMeta[];
   lamps?: LampSpotMeta[];
+  broadcast_console_pos?: [number, number, number] | null;
+  observatory_terminals?: ObservatoryTerminalMeta[];
+  wc_mirrors?: WcMirrorMeta[];
   landmarks: LandmarkMeta[];
   grid_b64: string;
   room_id_grid_b64: string;

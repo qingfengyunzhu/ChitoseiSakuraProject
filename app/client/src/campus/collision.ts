@@ -131,11 +131,10 @@ export class CampusNavigation {
   private readonly wallsByFloor = new Map<number, WallSegmentMeta[]>();
   private readonly doorsByFloor = new Map<number, DoorMeta[]>();
   private readonly furnitureByFloor = new Map<number, FurnitureColliderMeta[]>();
-  private readonly spatialByFloor = new Map<number, FloorSpatialBuckets>();
-  private readonly nearbyWallIdx: number[] = [];
-  private readonly nearbyDoorIdx: number[] = [];
-  private readonly nearbyFurnIdx: number[] = [];
-  private queryStamp = 1;
+  private readonly dynamicFurnitureByRoom = new Map<
+    string,
+    { floor: number; boxes: FurnitureColliderMeta[] }
+  >();
   private readonly stairs: StairFlightMeta[];
   private readonly openDoorIds = new Set<string>();
   private seatedChairId: string | null = null;
@@ -165,10 +164,13 @@ export class CampusNavigation {
       this.floorY.set(1, meta.floor1_y);
     }
 
-    for (const fnum of this.floors) {
+    for (const fnum of [1, 2, 3, 4]) {
       this.wallsByFloor.set(fnum, []);
       this.doorsByFloor.set(fnum, []);
       this.furnitureByFloor.set(fnum, []);
+    }
+    if (!this.floorY.has(4)) {
+      this.floorY.set(4, (this.floorY.get(1) ?? meta.floor1_y) + (meta.floor_height ?? 3.6) * 3);
     }
 
     for (const rm of meta.rooms) {
@@ -273,33 +275,30 @@ export class CampusNavigation {
     this.seatedChairId = chairId;
   }
 
-  /** Exposes decoded per-floor architectural grids (read-only) for the visibility culler. */
-  getVisibilityGridData(): {
-    gridW: number;
-    gridH: number;
-    cellM: number;
-    grids: Map<number, Uint8Array>;
-    roomIdGrids: Map<number, Uint8Array>;
-  } {
-    return {
-      gridW: this.meta.grid_w,
-      gridH: this.meta.grid_h,
-      cellM: this.meta.cell_m,
-      grids: this.grids,
-      roomIdGrids: this.roomIdGrids,
-    };
+  setDynamicRoomColliders(roomKey: string, floor: number, boxes: FurnitureColliderMeta[]): void {
+    if (boxes.length === 0) {
+      this.dynamicFurnitureByRoom.delete(roomKey);
+    } else {
+      this.dynamicFurnitureByRoom.set(roomKey, { floor, boxes });
+    }
   }
 
-  getFloorY(floor: number): number {
-    const stored = this.floorY.get(floor);
-    if (stored !== undefined) return stored;
-    const f1 = this.floorY.get(1) ?? this.meta.floor1_y;
-    return f1 + (floor - 1) * this.floorH;
+  getRoomAt(x: number, z: number, y: number): RoomMeta | null {
+    const floor = this.floorFromY(y);
+    const col = Math.floor(x / this.meta.cell_m);
+    const row = Math.floor(this.meta.grid_h + z / this.meta.cell_m);
+    if (col < 0 || col >= this.meta.grid_w || row < 0 || row >= this.meta.grid_h) {
+      return null;
+    }
+    const rgrid = this.roomIdGrids.get(floor) || this.roomIdGrids.get(1)!;
+    const rid = rgrid[row * this.meta.grid_w + col];
+    if (!rid) return null;
+    return this.roomByFloorAndId.get(`${floor}_${rid}`) || null;
   }
 
   floorFromY(y: number): number {
     const f1 = this.floorY.get(1) ?? 0.3;
-    const fh = this.floorH;
+    const fh = this.meta.floor_height ?? 3.6;
     if (y >= f1 + fh * 2.5) return 4;
     if (y >= f1 + fh * 1.5) return 3;
     if (y >= f1 + fh * 0.5) return 2;
@@ -416,19 +415,17 @@ export class CampusNavigation {
       };
     }
 
-    // 1. Check active staircase / exterior ramp first (smooth 1F <-> 2F <-> 3F <-> 4F elevation)
+    // 1. Check active interior staircase flight first (smooth 1F <-> 2F <-> 3F <-> 4F elevation)
     const stairHit = this.findActiveStair(x, z, currentY);
     if (stairHit) {
-      const st = stairHit.stair;
-      const fl = stairHit.t >= 0.5 ? st.toFloor : st.fromFloor;
-      const isExteriorRamp =
-        st.fromFloor === 1 && st.toFloor === 1 && Math.abs(st.y1 - st.y0) <= 0.8;
+      const fl = stairHit.t >= 0.5 ? stairHit.stair.toFloor : stairHit.stair.fromFloor;
+      const isDomeExit = stairHit.stair.toFloor === 4 && stairHit.t >= 0.85;
       return {
         ok: true,
         groundY: stairHit.y,
         floor: fl,
-        isIndoors: !isExteriorRamp,
-        zone: `${fl}F · ${st.name}`,
+        isIndoors: !isDomeExit,
+        zone: `${fl}F · ${stairHit.stair.name}`,
       };
     }
 
@@ -547,7 +544,32 @@ export class CampusNavigation {
       };
     }
 
-    // 6. On 2F/3F/4F, prevent walking off atrium railing or into outside air
+    // 5. Open Multi-Floor Standalone Venues (School History Museum 1F-2F, Observatory 1F-4F, Gym 1, Equipment Shed, Playground)
+    const openVenues = this.meta.open_standalone_bounds;
+    const multiFloorVenues = [openVenues?.museum, openVenues?.observatory];
+    for (const venue of multiFloorVenues) {
+      if (!venue) continue;
+      if (x >= venue.minX && x <= venue.maxX && z >= venue.minZ && z <= venue.maxZ) {
+        const maxFl = venue.maxFloor ?? 1;
+        if (floor <= maxFl) {
+          const gy = venue.floorYs?.[floor - 1] ?? venue.groundY + (floor - 1) * (this.meta.floor_height ?? 3.6);
+          const isOutdoorFloor = Boolean(venue.outdoorFloors?.includes(floor));
+          const zoneLabel =
+            floor === 4 && venue === openVenues?.observatory
+              ? "4F · 天文台穹顶层"
+              : `${floor}F · ${venue.label}`;
+          return {
+            ok: true,
+            groundY: gy,
+            floor,
+            isIndoors: isOutdoorFloor ? false : venue.isIndoors,
+            zone: zoneLabel,
+          };
+        }
+      }
+    }
+
+    // 6. On 2F/3F (Main Building), prevent walking off atrium railing or into outside air
     if (floor >= 2) {
       if (ct.atrium !== undefined && cid === ct.atrium) {
         return {
@@ -562,8 +584,95 @@ export class CampusNavigation {
         ok: false,
         groundY: zf,
         floor,
-        isIndoors: floor !== 4,
-        zone: floor === 4 ? "屋上 · 护栏边界" : `${floor}F · 教学楼`,
+        isIndoors: true,
+        zone: `${floor}F · 教学楼`,
+      };
+    }
+
+    // 7. Open 1F Standalone Venues: First Gymnasium Corridor, First Gymnasium (第一体育馆), Equipment Shed & Playground
+    const gym1Corr = openVenues?.gym_1_corridor;
+    if (
+      gym1Corr &&
+      x >= gym1Corr.minX &&
+      x <= gym1Corr.maxX &&
+      z >= gym1Corr.minZ &&
+      z <= gym1Corr.maxZ
+    ) {
+      return {
+        ok: true,
+        groundY: gym1Corr.groundY,
+        floor: 1,
+        isIndoors: true,
+        zone: gym1Corr.label,
+      };
+    }
+
+    const gym1 = openVenues?.gym_1;
+    if (gym1 && x >= gym1.minX && x <= gym1.maxX && z >= gym1.minZ && z <= gym1.maxZ) {
+      const stg = gym1.stage;
+      if (stg && x >= stg.minX && x <= stg.maxX && z >= stg.minZ && z <= stg.stairMaxZ) {
+        if (z <= stg.maxZ) {
+          // On stage deck — block climbing sheer front apron directly unless already elevated via center stairs
+          if (currentY < stg.topY - 0.42 && (x < stg.stairMinX - 0.1 || x > stg.stairMaxX + 0.1)) {
+            return {
+              ok: false,
+              groundY: gym1.groundY,
+              floor: 1,
+              isIndoors: true,
+              zone: "1F · 第一体育馆",
+            };
+          }
+          return {
+            ok: true,
+            groundY: stg.topY,
+            floor: 1,
+            isIndoors: true,
+            zone: "1F · 第一体育馆舞台",
+          };
+        }
+        // Center wooden stage stairs (smooth ramp from floor to stage deck)
+        if (x >= stg.stairMinX && x <= stg.stairMaxX) {
+          const t = Math.max(
+            0,
+            Math.min(1, (stg.stairMaxZ - z) / Math.max(0.2, stg.stairMaxZ - stg.maxZ)),
+          );
+          return {
+            ok: true,
+            groundY: gym1.groundY + t * (stg.topY - gym1.groundY),
+            floor: 1,
+            isIndoors: true,
+            zone: "1F · 第一体育馆舞台台阶",
+          };
+        }
+      }
+      return {
+        ok: true,
+        groundY: gym1.groundY,
+        floor: 1,
+        isIndoors: true,
+        zone: gym1.label,
+      };
+    }
+
+    const shed = openVenues?.playground_shed;
+    if (shed && x >= shed.minX && x <= shed.maxX && z >= shed.minZ && z <= shed.maxZ) {
+      return {
+        ok: true,
+        groundY: shed.groundY,
+        floor: 1,
+        isIndoors: true,
+        zone: shed.label,
+      };
+    }
+
+    const pg = openVenues?.playground;
+    if (pg && x >= pg.minX && x <= pg.maxX && z >= pg.minZ && z <= pg.maxZ) {
+      return {
+        ok: true,
+        groundY: pg.groundY,
+        floor: 1,
+        isIndoors: false,
+        zone: pg.label,
       };
     }
 
@@ -737,39 +846,46 @@ export class CampusNavigation {
         }
       }
 
-      // 3. Furniture AABBs on current floor (spatially indexed)
-      for (let fi = 0; fi < furnIndices.length; fi++) {
-        const f = furniture[furnIndices[fi]];
-        if (this.seatedChairId && f.chairId === this.seatedChairId) continue;
-        if (
-          x < f.minX - PLAYER_RADIUS ||
-          x > f.maxX + PLAYER_RADIUS ||
-          z < f.minZ - PLAYER_RADIUS ||
-          z > f.maxZ + PLAYER_RADIUS
-        ) {
-          continue;
+      // 3. Static + dynamic player-decorated Furniture AABBs on current floor
+      const dynLists: FurnitureColliderMeta[][] = [furniture];
+      for (const entry of this.dynamicFurnitureByRoom.values()) {
+        if (entry.floor === floor && entry.boxes.length > 0) {
+          dynLists.push(entry.boxes);
         }
-        const clampedX = Math.max(f.minX, Math.min(f.maxX, x));
-        const clampedZ = Math.max(f.minZ, Math.min(f.maxZ, z));
-        const dx = x - clampedX;
-        const dz = z - clampedZ;
-        const distSq = dx * dx + dz * dz;
-        if (distSq < PLAYER_RADIUS * PLAYER_RADIUS) {
-          if (distSq > 1e-7) {
-            const dist = Math.sqrt(distSq);
-            const push = PLAYER_RADIUS - dist;
-            x += (dx / dist) * push;
-            z += (dz / dist) * push;
-          } else {
-            const dl = Math.abs(x - f.minX);
-            const dr = Math.abs(f.maxX - x);
-            const dt = Math.abs(z - f.minZ);
-            const db = Math.abs(f.maxZ - z);
-            const m = Math.min(dl, dr, dt, db);
-            if (m === dl) x = f.minX - PLAYER_RADIUS;
-            else if (m === dr) x = f.maxX + PLAYER_RADIUS;
-            else if (m === dt) z = f.minZ - PLAYER_RADIUS;
-            else z = f.maxZ + PLAYER_RADIUS;
+      }
+      for (const flist of dynLists) {
+        for (const f of flist) {
+          if (this.seatedChairId && f.chairId === this.seatedChairId) continue;
+          if (
+            x < f.minX - PLAYER_RADIUS ||
+            x > f.maxX + PLAYER_RADIUS ||
+            z < f.minZ - PLAYER_RADIUS ||
+            z > f.maxZ + PLAYER_RADIUS
+          ) {
+            continue;
+          }
+          const clampedX = Math.max(f.minX, Math.min(f.maxX, x));
+          const clampedZ = Math.max(f.minZ, Math.min(f.maxZ, z));
+          const dx = x - clampedX;
+          const dz = z - clampedZ;
+          const distSq = dx * dx + dz * dz;
+          if (distSq < PLAYER_RADIUS * PLAYER_RADIUS) {
+            if (distSq > 1e-7) {
+              const dist = Math.sqrt(distSq);
+              const push = PLAYER_RADIUS - dist;
+              x += (dx / dist) * push;
+              z += (dz / dist) * push;
+            } else {
+              const dl = Math.abs(x - f.minX);
+              const dr = Math.abs(f.maxX - x);
+              const dt = Math.abs(z - f.minZ);
+              const db = Math.abs(f.maxZ - z);
+              const m = Math.min(dl, dr, dt, db);
+              if (m === dl) x = f.minX - PLAYER_RADIUS;
+              else if (m === dr) x = f.maxX + PLAYER_RADIUS;
+              else if (m === dt) z = f.minZ - PLAYER_RADIUS;
+              else z = f.maxZ + PLAYER_RADIUS;
+            }
           }
         }
       }

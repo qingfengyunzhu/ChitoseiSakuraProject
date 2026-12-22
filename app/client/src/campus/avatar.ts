@@ -3,6 +3,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import type { ActionName, ExpressionName, PlayerSnapshot } from "../types";
+import { buildHeldGuitarMesh } from "./decorAssets";
 
 const gltfCache = new Map<string, Promise<GLTF>>();
 
@@ -180,17 +181,25 @@ export class CharacterAvatar {
   private readonly tmpHeadPos = new THREE.Vector3();
 
   private disposed = false;
+  private readonly onModelLoaded?: (root: THREE.Object3D) => void;
+  private heldGuitarGroup: THREE.Group | null = null;
+  private instrumentStrumKick = 0;
+  private readonly tmpHeadPos = new THREE.Vector3();
+  private lastTagVisible = false;
+  private lastTagLeft = "";
+  private lastTagTop = "";
+  private lastTagTransform = "";
 
   constructor(
     snapshot: PlayerSnapshot,
     isLocal: boolean,
     loader: GLTFLoader,
     nameplateLayer: HTMLElement,
-    onMaterialReady?: (mat: THREE.Material) => THREE.Material | void,
+    onModelLoaded?: (root: THREE.Object3D) => void,
   ) {
     this.qq = snapshot.qq;
     this.isLocal = isLocal;
-    this.onMaterialReady = onMaterialReady;
+    this.onModelLoaded = onModelLoaded;
     this.nickname = snapshot.nickname;
     this.charId = snapshot.charId;
     this.charName = snapshot.charName;
@@ -313,6 +322,7 @@ export class CharacterAvatar {
       this.modelRoot = cloned;
       this.applyRenderLayer();
       this.root.add(cloned);
+      this.onModelLoaded?.(cloned);
 
       this.mixer = new THREE.AnimationMixer(cloned);
 
@@ -463,6 +473,26 @@ export class CharacterAvatar {
     this.stickerExpiresAt = Date.now() + durationMs;
   }
 
+  setHeldGuitar(holding: boolean): void {
+    if (holding) {
+      if (!this.heldGuitarGroup) {
+        const g = buildHeldGuitarMesh();
+        g.position.set(0.02, 0.90, 0.24);
+        this.root.add(g);
+        this.onModelLoaded?.(g);
+        this.heldGuitarGroup = g;
+      }
+      this.heldGuitarGroup.visible = true;
+    } else if (this.heldGuitarGroup) {
+      this.root.remove(this.heldGuitarGroup);
+      this.heldGuitarGroup = null;
+    }
+  }
+
+  pulseInstrumentMotion(): void {
+    this.instrumentStrumKick = 1.0;
+  }
+
   update(dt: number, camera: THREE.Camera, viewportW: number, viewportH: number): void {
     if (!this.isLocal) {
       const alpha = 1 - Math.exp(-12 * dt);
@@ -498,14 +528,14 @@ export class CharacterAvatar {
       this.mixer.update(dt);
     }
 
-    // Subtle dynamic scale on grounded contact shadow when jumping/sitting
-    const contactScale =
-      this.currentAction === "Act_Jump"
-        ? 0.62
-        : this.currentAction === "Act_Lie"
-          ? 1.18
-          : 1.0;
-    this.contactShadow.scale.set(contactScale, 1, contactScale);
+    if (this.heldGuitarGroup) {
+      if (this.instrumentStrumKick > 0) {
+        this.instrumentStrumKick = Math.max(0, this.instrumentStrumKick - dt * 5.2);
+      }
+      const k = this.instrumentStrumKick;
+      this.heldGuitarGroup.rotation.x = Math.sin(k * Math.PI) * 0.14;
+      this.heldGuitarGroup.position.y = 0.90 + Math.sin(k * Math.PI) * 0.025;
+    }
 
     if (this.bubbleExpiresAt > 0 && Date.now() > this.bubbleExpiresAt) {
       this.bubbleExpiresAt = 0;
@@ -517,7 +547,16 @@ export class CharacterAvatar {
       this.stickerEl.classList.remove("pop");
     }
 
-    // Project head anchor to 2D screen space (YSM avatar height ~1.74m, zero per-frame alloc)
+    // Skip nameplate DOM updates completely when local avatar is hidden in first-person
+    if (!this.root.visible) {
+      if (this.lastTagVisible) {
+        this.lastTagVisible = false;
+        this.tagEl.style.display = "none";
+      }
+      return;
+    }
+
+    // Project head anchor to 2D screen space (YSM avatar height ~1.74m)
     const headPos = this.tmpHeadPos.set(
       this.root.position.x,
       this.root.position.y + 1.94,
@@ -528,17 +567,35 @@ export class CharacterAvatar {
 
     const visible = headPos.z < 1 && dist < 48;
     if (!visible) {
-      this.tagEl.style.display = "none";
+      if (this.lastTagVisible) {
+        this.lastTagVisible = false;
+        this.tagEl.style.display = "none";
+      }
       return;
     }
 
     const sx = (headPos.x * 0.5 + 0.5) * viewportW;
     const sy = (-headPos.y * 0.5 + 0.5) * viewportH;
-    this.tagEl.style.display = "flex";
-    this.tagEl.style.left = `${sx.toFixed(1)}px`;
-    this.tagEl.style.top = `${sy.toFixed(1)}px`;
+    const leftStr = `${sx.toFixed(1)}px`;
+    const topStr = `${sy.toFixed(1)}px`;
     const scale = Math.max(0.72, Math.min(1.0, 1.05 - dist * 0.012));
-    this.tagEl.style.transform = `translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+    const tfStr = `translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+    if (!this.lastTagVisible) {
+      this.lastTagVisible = true;
+      this.tagEl.style.display = "flex";
+    }
+    if (leftStr !== this.lastTagLeft) {
+      this.lastTagLeft = leftStr;
+      this.tagEl.style.left = leftStr;
+    }
+    if (topStr !== this.lastTagTop) {
+      this.lastTagTop = topStr;
+      this.tagEl.style.top = topStr;
+    }
+    if (tfStr !== this.lastTagTransform) {
+      this.lastTagTransform = tfStr;
+      this.tagEl.style.transform = tfStr;
+    }
   }
 
   dispose(): void {

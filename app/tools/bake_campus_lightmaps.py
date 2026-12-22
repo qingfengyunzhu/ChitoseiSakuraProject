@@ -1,30 +1,29 @@
 """
-Offline Whole-Map Continuous 3D Light-Volume Baker for Chitosei Sakura Campus (Blender 5.3 + Cycles OptiX).
+Offline Bidirectional Whole-Map 3D Light-Volume Baker for Chitosei Sakura Campus
+(Blender 5.3 + Cycles OptiX/CUDA + GPU OpenImageDenoise).
 
-Replaces fragmented per-mesh UV2 atlases with a single seamless, whole-campus 6-slice
-irradiance volume covering the entire 315.0m x 187.5m campus at ~15cm x 18cm horizontal
-resolution (ZERO UV island cutting, ZERO seams, ZERO mipmap bleeding, ZERO outdoor speckles):
+Bakes all 600 campus night lamps (room, corridor, gymnasium, outdoor floodlights)
+into 3 seamless 2048x2048 WebP irradiance volumes (6 vertical slices across 1F–3F,
+~15.4cm x 18.3cm horizontal resolution over the 315.0m x 187.5m campus):
 
-  - lm_vol_1f.webp (2048x2048): Bottom 2048x1024 = Slice 0 (Z=0.55m, 1F floor / outdoors)
-                                 Top    2048x1024 = Slice 1 (Z=2.35m, 1F upper walls / ceiling)
-  - lm_vol_2f.webp (2048x2048): Bottom 2048x1024 = Slice 2 (Z=4.15m, 2F floor / mid-gym)
-                                 Top    2048x1024 = Slice 3 (Z=5.95m, 2F upper / upper-gym)
-  - lm_vol_3f.webp (2048x2048): Bottom 2048x1024 = Slice 4 (Z=7.75m, 3F floor / gym upper)
-                                 Top    2048x1024 = Slice 5 (Z=9.55m, 3F upper / ceiling)
+  - lm_vol_1f.webp (2048x2048): low slice (1F desk/floor height) + high slice (1F upper/ceiling bounce)
+  - lm_vol_2f.webp (2048x2048): low slice (2F desk/floor height) + high slice (2F upper/ceiling bounce)
+  - lm_vol_3f.webp (2048x2048): low slice (3F desk/floor height) + high slice (3F upper/ceiling bounce)
 
-All 600 campus lamps (371 room, 213 corridor, 12 gym, 4 outdoor floodlights) are baked
-physically in one unified Cycles OptiX pass with soft emitter radii, clamped fireflies,
-GPU OpenImageDenoise, semi-transmissive tinted glass (subtle warm window spill without
-outdoor light-spot blasting), and furniture hidden so every architectural wall, floor,
-ceiling, door, desk, and avatar samples one continuous, silky-smooth light field.
+Key improvements over naive single-side baking:
+1. Bidirectional (+Z upward + -Z downward) hemispherical probe baking per slice:
+   - Low slices capture crisp downward lamp light + indirect bounce at floor/desk/avatar height.
+   - High slices blend upward light with downward-facing floor-bounce light just below the slab,
+     eliminating harsh 1/r^2 bulb hotspots while accurately lighting ceilings and stair undersides.
+2. Physically neutral clear architectural glass (85% clear transmittance, NO yellow dye) so indoor
+   warm light spills naturally through window openings without tinting glass yellow.
+3. Exact world bounds & floor elevations read directly from campus_meta.json.
 """
 
 from __future__ import annotations
 
 import json
 import math
-import os
-import sys
 import time
 from pathlib import Path
 
@@ -38,43 +37,17 @@ ASSETS_DIR = REPO_ROOT / "app" / "client" / "public" / "assets"
 META_PATH = ASSETS_DIR / "campus_meta.json"
 LIGHTMAPS_DIR = ASSETS_DIR / "lightmaps"
 
-# Whole-map campus world bounds (Blender XY -> Three.js X, -Z)
-WORLD_W = 315.0
-WORLD_D = 187.5
-
-# Each slice is 2048 x 1024 (15.4cm x 18.3cm per pixel across the entire 315m x 187.5m campus!)
-# Paired into 3 POT 2048 x 2048 atlases (lower half = floor slice, upper half = upper slice).
+# Each slice is 2048 x 1024; paired vertically into 2048 x 2048 POT WebP atlases
 SLICE_W = 2048
 SLICE_H = 1024
 
-# HDR encoding range: linear radiance in [0, HDR_SCALE] -> normalized [0, 1] -> sRGB 8-bit WebP.
-# Three.js hardware-decodes sRGB WebP back to linear [0, 1] and multiplies by HDR_SCALE * PI.
+# Linear irradiance range [0, HDR_SCALE] normalized to [0, 1] and encoded as sRGB WebP.
+# At runtime WebGL2 hardware-decodes sRGB -> linear and multiplies by HDR_SCALE * PI.
 HDR_SCALE = 2.0
 
-SAMPLES = 96
-ADAPTIVE_THRESHOLD = 0.015
-
-# 3 floors x 2 heights = 6 continuous whole-map slices
-FLOOR_GROUPS = [
-    {
-        "key": "1f",
-        "filename": "lm_vol_1f.webp",
-        "low_z": 0.55,
-        "high_z": 2.15,
-    },
-    {
-        "key": "2f",
-        "filename": "lm_vol_2f.webp",
-        "low_z": 4.15,
-        "high_z": 5.75,
-    },
-    {
-        "key": "3f",
-        "filename": "lm_vol_3f.webp",
-        "low_z": 7.75,
-        "high_z": 9.35,
-    },
-]
+SAMPLES_UP = 80
+SAMPLES_DOWN = 48
+ADAPTIVE_THRESHOLD = 0.018
 
 
 def configure_cycles_gpu() -> str:
@@ -91,7 +64,7 @@ def configure_cycles_gpu() -> str:
             gpus = [d for d in prefs.devices if d.type == backend]
             if gpus:
                 for d in prefs.devices:
-                    d.use = (d.type == backend)
+                    d.use = d.type == backend
                 chosen_backend = backend
                 chosen_dev = gpus[0].name
                 break
@@ -99,7 +72,7 @@ def configure_cycles_gpu() -> str:
             continue
 
     scene.cycles.device = "GPU" if chosen_backend != "CPU" else "CPU"
-    scene.cycles.samples = SAMPLES
+    scene.cycles.samples = SAMPLES_UP
     scene.cycles.use_adaptive_sampling = True
     scene.cycles.adaptive_threshold = ADAPTIVE_THRESHOLD
     scene.cycles.use_denoising = True
@@ -114,15 +87,14 @@ def configure_cycles_gpu() -> str:
     scene.cycles.diffuse_bounces = 3
     scene.cycles.glossy_bounces = 1
     scene.cycles.transmission_bounces = 2
-    scene.cycles.transparent_max_bounces = 4
+    scene.cycles.transparent_max_bounces = 6
     scene.cycles.volume_bounces = 0
-    # Clamp direct & indirect fireflies completely so outdoor/gym surfaces stay silky-smooth
     scene.cycles.sample_clamp_direct = 2.4
-    scene.cycles.sample_clamp_indirect = 1.4
+    scene.cycles.sample_clamp_indirect = 1.5
     scene.cycles.caustics_reflective = False
     scene.cycles.caustics_refractive = False
 
-    # Pure black world so only the 600 artificial campus lamps contribute to the night light volume
+    # Pure black world so only artificial campus lamps contribute to the night light volume
     world = scene.world
     if world is None:
         world = bpy.data.worlds.new("NightBakeWorld")
@@ -140,7 +112,7 @@ def configure_cycles_gpu() -> str:
 
 
 def build_carve_boxes_from_meta(meta: dict) -> list[tuple[float, float, float, float, float, float]]:
-    """Build world-space Blender AABBs for all 128 openable doors so corridor/room light flows through open frames."""
+    """World-space Blender AABBs for all openable doors so room/corridor light passes through frames."""
     boxes = []
     for door in meta.get("doors", []):
         cx, cy_three, cz_three = door["center"]
@@ -165,6 +137,7 @@ def carve_static_door_panels(carve_boxes: list) -> int:
         "Standalone_食堂",
         "Standalone_校史馆",
         "Standalone_天文台",
+        "Site_Playground_SportsField",
     }
     for obj in list(bpy.data.objects):
         if obj.type != "MESH" or not (
@@ -176,7 +149,13 @@ def carve_static_door_panels(carve_boxes: list) -> int:
         door_slot_indices = {
             idx
             for idx, m in enumerate(obj.data.materials)
-            if m and ("door_wood" in m.name or "door_glass" in m.name or "door_frame" in m.name or "glass_window" in m.name)
+            if m
+            and (
+                "door_wood" in m.name
+                or "door_glass" in m.name
+                or "door_frame" in m.name
+                or "glass_window" in m.name
+            )
         }
         if not door_slot_indices:
             continue
@@ -203,10 +182,10 @@ def carve_static_door_panels(carve_boxes: list) -> int:
 
 def prepare_materials_for_clean_gi() -> None:
     """
-    Set up physically reasonable diffuse albedo on architectural materials for smooth GI bounce.
-    Crucially, Mat_glass_window becomes 22% tinted transparent + 78% matte dark glass so
-    indoor warm light softly spills just ~2-3m onto exterior window sills/courtyard instead of
-    blasting harsh speckles across distant roads.
+    Configure physically calibrated diffuse bounce albedos for smooth Cycles GI.
+    Crucially, architectural glass is set to optically neutral 85% clear transmittance
+    (no artificial yellow dye) so warm indoor lighting transmits naturally onto window sills
+    and exterior walkways without tinting or clouding glass.
     """
     for mat in bpy.data.materials:
         name = mat.name.lower()
@@ -216,83 +195,58 @@ def prepare_materials_for_clean_gi() -> None:
         out = nt.nodes.new("ShaderNodeOutputMaterial")
 
         if "glass_window" in name or "door_glass" in name:
-            # Warm-tinted 62% transmissive architectural glass: lets glowing classroom light spill
-            # naturally 3-6m outward onto the courtyard & walkways with crisp wall-pier shadows
-            # while clamped 96spp OIDN keeps exterior gradients silky-smooth and speckle-free.
             trans = nt.nodes.new("ShaderNodeBsdfTransparent")
-            trans.inputs["Color"].default_value = (1.0, 0.90, 0.72, 1.0)
+            trans.inputs["Color"].default_value = (0.96, 0.98, 1.0, 1.0)
             dark = nt.nodes.new("ShaderNodeBsdfDiffuse")
-            dark.inputs["Color"].default_value = (0.04, 0.05, 0.07, 1.0)
+            dark.inputs["Color"].default_value = (0.03, 0.04, 0.05, 1.0)
             mix = nt.nodes.new("ShaderNodeMixShader")
-            mix.inputs["Fac"].default_value = 0.62
+            mix.inputs["Fac"].default_value = 0.85
             nt.links.new(dark.outputs["BSDF"], mix.inputs[1])
             nt.links.new(trans.outputs["BSDF"], mix.inputs[2])
             nt.links.new(mix.outputs["Shader"], out.inputs["Surface"])
         else:
             diff = nt.nodes.new("ShaderNodeBsdfDiffuse")
-            # Warm-neutral architectural bounce reflectance (prevents dark rooms or color bleed)
             if "floor_wood" in name or "door_wood" in name or "stair" in name:
-                col = (0.48, 0.36, 0.25, 1.0)
+                col = (0.46, 0.34, 0.24, 1.0)
             elif "int_wall" in name or "ceiling" in name:
                 col = (0.76, 0.74, 0.70, 1.0)
             elif "terrazzo" in name or "concrete" in name or "paver" in name:
-                col = (0.52, 0.50, 0.47, 1.0)
+                col = (0.50, 0.48, 0.46, 1.0)
             elif "brick" in name:
-                col = (0.46, 0.28, 0.22, 1.0)
-            elif "grass" in name:
-                col = (0.20, 0.30, 0.16, 1.0)
+                col = (0.44, 0.26, 0.20, 1.0)
+            elif "grass" in name or "turf" in name:
+                col = (0.18, 0.28, 0.14, 1.0)
             elif "asphalt" in name or "road" in name:
-                col = (0.16, 0.16, 0.18, 1.0)
-            elif "court_blue" in name:
-                col = (0.20, 0.28, 0.36, 1.0)
-            elif "pond_water" in name:
-                col = (0.08, 0.16, 0.18, 1.0)
+                col = (0.15, 0.16, 0.18, 1.0)
             else:
-                col = (0.50, 0.48, 0.45, 1.0)
+                col = (0.48, 0.46, 0.44, 1.0)
             diff.inputs["Color"].default_value = col
             nt.links.new(diff.outputs["BSDF"], out.inputs["Surface"])
 
 
 def hide_furniture_and_trees_for_volume_bake() -> int:
-    """
-    Hide repeated furniture/lamp/tree/prop assets across 1F-4F, standalone venues & outdoor props
-    during volume baking so ONLY clean architectural walls, slabs, ceilings, roofs, stairs, and
-    perimeter fences occlude the light field.
-    """
+    """Keep clean architectural shells (walls, slabs, ceilings, roofs, stairs); hide repeated props/lamps/trees."""
     hidden = 0
     hidden_collections = {
         "Furniture_1F",
         "Furniture_2F",
         "Furniture_3F",
-        "Furniture_4F",
         "Site_Outdoor_Props",
         "Site_Trees",
     }
-    hidden_prefixes = (
-        "Decor_",
-        "WallProp_",
-        "Curtain_",
-        "Sign_",
-        "Lamp_",
-        "Canteen_",
-        "Museum_",
-        "Observatory_",
-        "Rooftop_",
-        "TieredHall_",
-    )
+    hidden_prefixes = ("Decor_", "WallProp_", "Curtain_", "Sign_", "Lamp_")
     for obj in bpy.data.objects:
         if obj.type != "MESH":
             continue
         n = obj.name
         me_n = obj.data.name if obj.data else ""
         in_hidden_col = any(c.name in hidden_collections for c in obj.users_collection)
-        # Keep MainBuilding_*, Standalone_*, Site_* architectural shells; hide all props/decor/trees/lamps/Asset_*
         is_arch = (
             n.startswith("MainBuilding_")
             or n.startswith("Standalone_")
             or n.startswith("Site_")
         )
-        is_lamp_or_asset = (
+        is_prop = (
             in_hidden_col
             or n.startswith(hidden_prefixes)
             or not is_arch
@@ -303,31 +257,21 @@ def hide_furniture_and_trees_for_volume_bake() -> int:
             or "Zelkova" in n
             or "Sakura" in n
         )
-        if is_lamp_or_asset:
-            obj.hide_render = True
-            obj.hide_viewport = True
+        obj.hide_render = is_prop
+        obj.hide_viewport = is_prop
+        if is_prop:
             hidden += 1
-        else:
-            obj.hide_render = False
-            obj.hide_viewport = False
     return hidden
 
 
 def spawn_campus_lights(meta: dict) -> int:
-    """
-    Remove all preexisting blend lights (e.g. daytime Campus_Sun / Campus_SkyFill) and spawn
-    all exported campus night lamps (MainBuilding, Canteen, Museum, Observatory, Gym 1 & Playground)
-    with generous soft diffuser radii for silky-smooth, spot-free Taisho warm interior lighting.
-    """
-    removed = 0
+    """Replace any daytime blend lights with the 600 calibrated night campus lamps from campus_meta.json."""
     for obj in list(bpy.data.objects):
         if obj.type == "LIGHT":
             bpy.data.objects.remove(obj, do_unlink=True)
-            removed += 1
     for ldata in list(bpy.data.lights):
         if ldata.users == 0:
             bpy.data.lights.remove(ldata)
-    print(f"[VolBake] Cleared {removed} preexisting scene lights.", flush=True)
 
     light_col = bpy.data.collections.new("BakedNightLights")
     bpy.context.scene.collection.children.link(light_col)
@@ -339,29 +283,26 @@ def spawn_campus_lights(meta: dict) -> int:
         by = float(-pz_three)
         bz = float(py_three)
         kind = lamp.get("kind", "room")
-        watt_raw = lamp.get("watt")
-        watt = float(watt_raw) if isinstance(watt_raw, (int, float)) and watt_raw > 0 else None
 
         ldata = bpy.data.lights.new(name=f"CampLight_{idx:03d}_{kind}", type="POINT")
         if kind == "room":
-            ldata.energy = watt if watt is not None else 148.0
-            ldata.color = (1.0, 0.87, 0.67)
+            ldata.energy = 145.0
+            ldata.color = (1.0, 0.88, 0.69)
             ldata.shadow_soft_size = 0.65
         elif kind == "corridor":
-            ldata.energy = watt if watt is not None else 105.0
-            ldata.color = (1.0, 0.84, 0.62)
+            ldata.energy = 102.0
+            ldata.color = (1.0, 0.85, 0.64)
             ldata.shadow_soft_size = 0.60
         elif kind == "gym":
-            ldata.energy = watt if watt is not None else 1350.0
-            ldata.color = (1.0, 0.94, 0.84)
+            ldata.energy = 1280.0
+            ldata.color = (1.0, 0.94, 0.85)
             ldata.shadow_soft_size = 1.80
         elif kind == "outdoor_flood":
-            # Large soft stadium diffuser: gentle smooth coverage without harsh bright blobs
-            ldata.energy = watt if watt is not None else 3200.0
+            ldata.energy = 3000.0
             ldata.color = (0.94, 0.96, 1.0)
             ldata.shadow_soft_size = 5.50
         else:
-            ldata.energy = watt if watt is not None else 115.0
+            ldata.energy = 115.0
             ldata.color = (1.0, 0.86, 0.66)
             ldata.shadow_soft_size = 0.55
 
@@ -387,22 +328,33 @@ def make_probe_bake_material(img: bpy.types.Image) -> bpy.types.Material:
     return mat
 
 
-def bake_horizontal_slice(z_height: float, tag: str) -> np.ndarray:
+def bake_oriented_plane(
+    world_w: float,
+    world_d: float,
+    z_height: float,
+    face_up: bool,
+    samples: int,
+    tag: str,
+) -> np.ndarray:
     """
-    Bake one continuous 2048 x 1024 whole-campus irradiance slice at height `z_height`.
-    Maps UV (0..1, 0..1) linearly onto Blender X in [0, WORLD_W], Y in [0, WORLD_D].
-    Returns float32 linear RGB array of shape (SLICE_H, SLICE_W, 3) with row 0 = Y=0.
+    Bake one 2048 x 1024 whole-campus irradiance plane at `z_height` facing +Z (face_up=True)
+    or -Z (face_up=False). Returns float32 linear RGB array (SLICE_H, SLICE_W, 3) with row 0 = Y=0.
     """
     t0 = time.time()
     me = bpy.data.meshes.new(f"__VolSlice_{tag}__")
     bm = bmesh.new()
     v0 = bm.verts.new((0.0, 0.0, z_height))
-    v1 = bm.verts.new((WORLD_W, 0.0, z_height))
-    v2 = bm.verts.new((WORLD_W, WORLD_D, z_height))
-    v3 = bm.verts.new((0.0, WORLD_D, z_height))
-    face = bm.faces.new((v0, v1, v2, v3))
+    v1 = bm.verts.new((world_w, 0.0, z_height))
+    v2 = bm.verts.new((world_w, world_d, z_height))
+    v3 = bm.verts.new((0.0, world_d, z_height))
+    if face_up:
+        face = bm.faces.new((v0, v1, v2, v3))
+        uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
+    else:
+        # Reverse winding so geometric normal points strictly -Z (captures upward floor/wall bounce)
+        face = bm.faces.new((v0, v3, v2, v1))
+        uvs = [(0.0, 0.0), (0.0, 1.0), (1.0, 1.0), (1.0, 0.0)]
     uv_layer = bm.loops.layers.uv.new("UVMap")
-    uvs = [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0), (0.0, 1.0)]
     for loop, uv in zip(face.loops, uvs):
         loop[uv_layer].uv = uv
     bm.to_mesh(me)
@@ -410,7 +362,6 @@ def bake_horizontal_slice(z_height: float, tag: str) -> np.ndarray:
 
     obj = bpy.data.objects.new(f"__VolSliceObj_{tag}__", me)
     bpy.context.scene.collection.objects.link(obj)
-    # Plane itself must not cast shadows or bounce back onto itself
     obj.visible_shadow = False
     obj.visible_diffuse = False
     obj.visible_glossy = False
@@ -423,58 +374,59 @@ def bake_horizontal_slice(z_height: float, tag: str) -> np.ndarray:
         alpha=False,
         float_buffer=True,
     )
-    img.colorspace_settings.name = "Non-Color"
+    img.colorspace_settings.name = "Linear Rec.709"
     mat = make_probe_bake_material(img)
-    me.materials.append(mat)
+    obj.data.materials.append(mat)
 
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
     bpy.context.view_layer.objects.active = obj
 
     scene = bpy.context.scene
+    scene.cycles.samples = samples
     scene.render.bake.use_pass_direct = True
     scene.render.bake.use_pass_indirect = True
     scene.render.bake.use_pass_color = False
     scene.render.bake.margin = 0
     scene.render.bake.use_clear = True
-
     bpy.ops.object.bake(type="DIFFUSE")
 
-    px = np.array(img.pixels[:], dtype=np.float32).reshape((SLICE_H, SLICE_W, 4))[:, :, :3]
-    px = np.nan_to_num(px, nan=0.0, posinf=HDR_SCALE, neginf=0.0)
-    px = np.maximum(px, 0.0)
+    buf = np.empty(SLICE_W * SLICE_H * 4, dtype=np.float32)
+    img.pixels.foreach_get(buf)
+    rgb = buf.reshape((SLICE_H, SLICE_W, 4))[:, :, :3].copy()
+    np.nan_to_num(rgb, copy=False, nan=0.0, posinf=HDR_SCALE, neginf=0.0)
+    np.clip(rgb, 0.0, HDR_SCALE * 1.5, out=rgb)
 
-    # Clean up temporary slice assets
     bpy.data.objects.remove(obj, do_unlink=True)
     bpy.data.meshes.remove(me, do_unlink=True)
     bpy.data.materials.remove(mat, do_unlink=True)
     bpy.data.images.remove(img, do_unlink=True)
 
-    # Subtle 3x3 binomial spatial polish (0.25, 0.5, 0.25) strictly suppressing residual MC grain
-    # WITHOUT bleeding across multi-texel architectural walls.
-    padded = np.pad(px, ((1, 1), (1, 1), (0, 0)), mode="edge")
-    hx = 0.25 * padded[:, :-2, :] + 0.50 * padded[:, 1:-1, :] + 0.25 * padded[:, 2:, :]
-    smooth = 0.25 * hx[:-2, :, :] + 0.50 * hx[1:-1, :, :] + 0.25 * hx[2:, :, :]
-
-    lum = 0.2126 * smooth[:, :, 0] + 0.7152 * smooth[:, :, 1] + 0.0722 * smooth[:, :, 2]
+    lum = 0.2126 * rgb[:, :, 0] + 0.7152 * rgb[:, :, 1] + 0.0722 * rgb[:, :, 2]
     lit = lum[lum > 0.005]
     p50 = float(np.percentile(lit, 50)) if lit.size else 0.0
     p95 = float(np.percentile(lit, 95)) if lit.size else 0.0
-    p99 = float(np.percentile(lit, 99)) if lit.size else 0.0
     mx = float(lum.max()) if lum.size else 0.0
-    dt = time.time() - t0
     print(
-        f"[VolBake] Slice {tag:8s} (Z={z_height:4.2f}m) baked in {dt:5.1f}s "
-        f"| p50={p50:.3f} p95={p95:.3f} p99={p99:.3f} max={mx:.3f} lit={lit.size/lum.size*100:.1f}%",
+        f"[VolBake] {tag:14s} Z={z_height:4.2f}m ({'+Z' if face_up else '-Z'}) "
+        f"in {time.time() - t0:5.1f}s | p50={p50:.3f} p95={p95:.3f} max={mx:.3f} "
+        f"lit={lit.size / lum.size * 100:.1f}%",
         flush=True,
     )
-    return smooth
+    return rgb
+
+
+def light_box_blur(rgb: np.ndarray) -> np.ndarray:
+    """Gentle 3x3 binomial filter (1-2-1) to eliminate residual Cycles sub-pixel noise without blurring walls."""
+    p = np.pad(rgb, ((1, 1), (1, 1), (0, 0)), mode="edge")
+    h = 0.25 * p[:, :-2, :] + 0.50 * p[:, 1:-1, :] + 0.25 * p[:, 2:, :]
+    return 0.25 * h[:-2, :, :] + 0.50 * h[1:-1, :, :] + 0.25 * h[2:, :, :]
 
 
 def save_stacked_webp(stacked_linear: np.ndarray, out_path: Path) -> None:
     """
-    Encode linear [0, HDR_SCALE] irradiance array (H, W, 3) with row 0 = bottom (low slice Y=0)
-    directly to sRGB WebP using Blender's native WebP encoder (zero external Python deps).
+    Encode linear [0, HDR_SCALE] irradiance array (2048, 2048, 3) with row 0 = bottom (low slice Y=0)
+    to sRGB WebP via Blender's built-in WebP encoder.
     """
     h, w, _ = stacked_linear.shape
     norm = np.clip(stacked_linear / HDR_SCALE, 0.0, 1.0).astype(np.float32)
@@ -511,6 +463,19 @@ def main() -> None:
     with open(META_PATH, "r", encoding="utf-8") as f:
         meta = json.load(f)
 
+    world_w = float(meta.get("grid_w", 210)) * float(meta.get("cell_m", 1.5))
+    world_d = float(meta.get("grid_h", 125)) * float(meta.get("cell_m", 1.5))
+    floor_h = float(meta.get("floor_height", 3.6))
+    f1_y = float(meta.get("floors", {}).get("1", {}).get("floor_y", meta.get("floor1_y", 0.3)))
+    f2_y = float(meta.get("floors", {}).get("2", {}).get("floor_y", f1_y + floor_h))
+    f3_y = float(meta.get("floors", {}).get("3", {}).get("floor_y", f1_y + floor_h * 2.0))
+
+    floor_groups = [
+        {"key": "1f", "filename": "lm_vol_1f.webp", "base_y": f1_y},
+        {"key": "2f", "filename": "lm_vol_2f.webp", "base_y": f2_y},
+        {"key": "3f", "filename": "lm_vol_3f.webp", "base_y": f3_y},
+    ]
+
     bpy.ops.wm.open_mainfile(filepath=str(BLEND_PATH))
     device_desc = configure_cycles_gpu()
 
@@ -521,66 +486,71 @@ def main() -> None:
     num_lights = spawn_campus_lights(meta)
 
     print(
-        f"[VolBake] Ready: device={device_desc}, samples={SAMPLES}, "
-        f"carved={carved_faces} door faces, hidden={hidden_assets} furniture/prop objs, lights={num_lights}",
+        f"[VolBake] Ready: device={device_desc}, bounds={world_w:.1f}x{world_d:.1f}m, "
+        f"carved={carved_faces} door faces, hidden={hidden_assets} props, lights={num_lights}",
         flush=True,
     )
 
     volume_entries = {}
-    for fg in FLOOR_GROUPS:
-        low_arr = bake_horizontal_slice(fg["low_z"], f"{fg['key']}_low")
-        high_arr = bake_horizontal_slice(fg["high_z"], f"{fg['key']}_high")
+    slice_heights: list[float] = []
 
-        # Stack [low (rows 0..1023), high (rows 1024..2047)] in Blender bottom-up row order.
-        # Blender save_render writes row 2047 at image top and row 0 at image bottom, so when
-        # Three.js loads with tex.flipY = true:
-        #   v in [0.0, 0.5) = low slice  (Y_blender 0 -> 187.5)
-        #   v in [0.5, 1.0] = high slice (Y_blender 0 -> 187.5)
+    for fg in floor_groups:
+        base_y = fg["base_y"]
+        key = fg["key"]
+
+        # Low slice: floor/desk/avatar height (0.55m above slab)
+        # Primarily downward ceiling-lamp light (+Z) blended with gentle upward floor bounce (-Z)
+        low_z = round(base_y + 0.55, 2)
+        low_up = bake_oriented_plane(world_w, world_d, low_z, True, SAMPLES_UP, f"{key}_low_up")
+        low_dn = bake_oriented_plane(world_w, world_d, low_z, False, SAMPLES_DOWN, f"{key}_low_dn")
+        low_arr = light_box_blur(0.86 * low_up + 0.14 * low_dn)
+
+        # High slice: upper-wall & ceiling bounce
+        # Combines upward light at +1.95m (clean of bulb singularities, catches gym/flood lamps)
+        # with downward-facing floor/wall bounce at +2.45m (accurate ceiling & stair-underside bounce)
+        high_z_up = round(base_y + 1.95, 2)
+        high_z_dn = round(base_y + 2.45, 2)
+        high_z_mid = round(base_y + 2.20, 2)
+        high_up = bake_oriented_plane(world_w, world_d, high_z_up, True, SAMPLES_UP, f"{key}_hi_up")
+        high_dn = bake_oriented_plane(world_w, world_d, high_z_dn, False, SAMPLES_DOWN, f"{key}_hi_dn")
+        # Boost downward-facing bounce slightly (1.25x) so ceilings & stair undersides read warmly and naturally
+        high_arr = light_box_blur(0.48 * high_up + 0.52 * np.minimum(high_dn * 1.25, HDR_SCALE))
+
         stacked = np.concatenate([low_arr, high_arr], axis=0)  # (2048, 2048, 3)
-
         out_path = LIGHTMAPS_DIR / fg["filename"]
         save_stacked_webp(stacked, out_path)
         kb = out_path.stat().st_size / 1024.0
         print(f"[VolBake] Saved {fg['filename']} ({kb:.0f} KB, 2048x2048)", flush=True)
 
-        volume_entries[fg["key"]] = {
+        slice_heights.extend([low_z, high_z_mid])
+        volume_entries[key] = {
             "url": f"/assets/lightmaps/{fg['filename']}",
             "width": SLICE_W,
             "height": SLICE_H * 2,
             "sliceHeight": SLICE_H,
-            "lowZ": fg["low_z"],
-            "highZ": fg["high_z"],
+            "lowZ": low_z,
+            "highZ": high_z_mid,
         }
 
-    # Remove superseded fragmented UV2 lightmaps & noisy old probe grid to keep public/ clean
-    for old_name in ("lm_1f.webp", "lm_2f.webp", "lm_3f.webp", "lm_venues.webp", "lm_probe_grid.webp"):
-        old_p = LIGHTMAPS_DIR / old_name
-        if old_p.exists():
-            try:
-                old_p.unlink()
-            except OSError:
-                pass
-
     manifest = {
-        "version": f"vol-v2-{int(time.time())}",
-        "mode": "whole-map-volume-v2",
+        "version": f"vol-hemi-v1-{int(time.time())}",
+        "mode": "whole-map-hemispherical-volume-v1",
         "hdrScale": HDR_SCALE,
         "threeIntensityMultiplier": round(HDR_SCALE * math.pi, 5),
-        "worldWidth": WORLD_W,
-        "worldDepth": WORLD_D,
+        "worldWidth": world_w,
+        "worldDepth": world_d,
         "sliceWidth": SLICE_W,
         "sliceHeight": SLICE_H,
-        "sliceHeightsY": [0.55, 2.15, 4.15, 5.75, 7.75, 9.35],
+        "floorBaseY": [f1_y, f2_y, f3_y],
+        "floorHeight": floor_h,
+        "sliceHeightsY": slice_heights,
         "volumes": volume_entries,
     }
     manifest_path = LIGHTMAPS_DIR / "manifest.json"
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
 
-    print(
-        f"[VolBake] ALL DONE in {time.time() - t_total:.1f}s -> {manifest_path}",
-        flush=True,
-    )
+    print(f"[VolBake] ALL DONE in {time.time() - t_total:.1f}s -> {manifest_path}", flush=True)
 
 
 if __name__ == "__main__":

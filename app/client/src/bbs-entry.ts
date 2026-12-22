@@ -178,10 +178,24 @@ function renderPortalShell(): void {
 
   rootEl.innerHTML = `
     <div class="portal-shell">
-      <header class="portal-header">
-        <div class="portal-accent-bar" aria-hidden="true">
-          <div class="portal-accent-navy"></div>
-          <div class="portal-accent-vermilion"></div>
+      <header class="portal-nav">
+        <div class="portal-nav-left">
+          <div class="portal-logo">
+            <img class="portal-logo-crest" src="/assets/ui/school_crest_blue.png" alt="千岁樱学园校徽" />
+            <img class="portal-logo-name jb-wordmark-light" src="/assets/ui/school_name_blue.png" alt="千岁樱学园" />
+            <img class="portal-logo-name jb-wordmark-dark" src="/assets/ui/school_name_white.png" alt="千岁樱学园" />
+          </div>
+          <nav class="portal-tabs">
+            <button class="portal-tab ${activeTab === "bbs" ? "active" : ""}" data-tab="bbs">BBS</button>
+            <button class="portal-tab ${activeTab === "profile" ? "active" : ""}" data-tab="profile">个人档案</button>
+            <button class="portal-tab ${activeTab === "contacts" ? "active" : ""}" data-tab="contacts">通讯录</button>
+            <button class="portal-tab ${activeTab === "resources" ? "active" : ""}" data-tab="resources">VR校园资源</button>
+            ${
+              currentUser.role === "admin"
+                ? `<button class="portal-tab ${activeTab === "admin" ? "active" : ""}" data-tab="admin">控制台</button>`
+                : ""
+            }
+          </nav>
         </div>
 
         <div class="portal-header-inner">

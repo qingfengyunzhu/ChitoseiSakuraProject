@@ -97,12 +97,53 @@ function drawFittedRoomLabel(
   const lineH = fontSize * 1.16;
   const startY = cy - ((lines.length - 1) * lineH) * 0.5;
 
-  ctx.font = `600 ${fontSize.toFixed(2)}px system-ui, "Microsoft YaHei", sans-serif`;
+  ctx.font = `700 ${fontSize.toFixed(2)}px "FZPinShangHei", "方正品尚黑简体", "Microsoft YaHei", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "#263c54";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = Math.max(1.5, fontSize * 0.24);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
+  ctx.fillStyle = "#111111";
   for (let i = 0; i < lines.length; i++) {
-    ctx.fillText(lines[i], cx, startY + i * lineH);
+    const ly = startY + i * lineH;
+    ctx.strokeText(lines[i], cx, ly);
+    ctx.fillText(lines[i], cx, ly);
+  }
+}
+
+function drawOpenStandaloneLabels(
+  ctx: CanvasRenderingContext2D,
+  surface: CampusFloorplanSurface,
+  floor: number,
+  maxFont: number,
+  minFont: number,
+): void {
+  const ob = surface.meta.open_standalone_bounds;
+  if (!ob) return;
+  const entries: Array<{ zone?: { minX: number; maxX: number; minZ: number; maxZ: number; maxFloor?: number }; label: string }> = [];
+  if (floor === 1) {
+    entries.push({ zone: ob.gym_1, label: "第一体育馆" });
+    entries.push({ zone: ob.playground, label: "操场" });
+    entries.push({ zone: ob.playground_shed, label: "器材仓库" });
+  }
+  if (ob.museum && floor >= 1 && floor <= (ob.museum.maxFloor ?? 2)) {
+    entries.push({ zone: ob.museum, label: "校史馆" });
+  }
+  if (ob.observatory && floor >= 1 && floor <= (ob.observatory.maxFloor ?? 4)) {
+    entries.push({
+      zone: ob.observatory,
+      label: floor === 4 ? "天文台穹顶" : "天文台",
+    });
+  }
+  for (const item of entries) {
+    const z = item.zone;
+    if (!z) continue;
+    const tl = surface.worldToPixel(z.minX, z.minZ);
+    const br = surface.worldToPixel(z.maxX, z.maxZ);
+    const rw = Math.abs(br.px - tl.px);
+    const rh = Math.abs(br.py - tl.py);
+    const cp = surface.worldToPixel(0.5 * (z.minX + z.maxX), 0.5 * (z.minZ + z.maxZ));
+    drawFittedRoomLabel(ctx, item.label, cp.px, cp.py, rw, rh, maxFont, minFont);
   }
 }
 
@@ -114,17 +155,18 @@ function decodeBase64Bytes(b64: string): Uint8Array {
 }
 
 /**
- * Pre-renders clean flat Japan Blues architectural floorplans for 1F, 2F, and 3F
+ * Pre-renders crisp Mondrian Flat architectural floorplans for 1F–4F
  * onto offscreen canvases so minimap & full map draw smoothly at 60 FPS.
  */
 export class CampusFloorplanSurface {
   readonly meta: CampusMeta;
   readonly canvases = new Map<number, HTMLCanvasElement>();
-  readonly labeledCanvases = new Map<number, HTMLCanvasElement>();
+  readonly minimapLabeledCanvases = new Map<number, HTMLCanvasElement>();
   readonly scale = 4; // pixels per grid cell
   readonly labelSupersample = 2; // 2x crisp offscreen bake for minimap room labels
   readonly worldMaxX: number;
   readonly worldMaxY: number;
+  labelVersion = 0;
 
   constructor(meta: CampusMeta) {
     this.meta = meta;
@@ -138,16 +180,23 @@ export class CampusFloorplanSurface {
       this.bakeFloor(fnum, c);
       this.canvases.set(fnum, c);
 
-      // Pre-bake room names onto a 2x supersampled minimap surface ONCE so HUD minimap
-      // never calls ctx.font / fillText in its rAF loop!
       const lc = document.createElement("canvas");
-      lc.width = c.width * this.labelSupersample;
-      lc.height = c.height * this.labelSupersample;
-      const lctx = lc.getContext("2d")!;
-      lctx.scale(this.labelSupersample, this.labelSupersample);
-      lctx.drawImage(c, 0, 0);
-      this.bakeMinimapLabels(fnum, lctx);
-      this.labeledCanvases.set(fnum, lc);
+      lc.width = c.width;
+      lc.height = c.height;
+      this.minimapLabeledCanvases.set(fnum, lc);
+      this.bakeMinimapLabels(fnum, c, lc);
+    }
+
+    // Re-bake cached minimap labels once custom web fonts finish loading
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        for (const fnum of [1, 2, 3, 4]) {
+          const base = this.canvases.get(fnum);
+          const lc = this.minimapLabeledCanvases.get(fnum);
+          if (base && lc) this.bakeMinimapLabels(fnum, base, lc);
+        }
+        this.labelVersion += 1;
+      });
     }
   }
 
@@ -155,11 +204,18 @@ export class CampusFloorplanSurface {
     return this.canvases.get(floor) || this.canvases.get(1)!;
   }
 
-  getLabeledCanvas(floor: number): HTMLCanvasElement {
-    return this.labeledCanvases.get(floor) || this.labeledCanvases.get(1)!;
+  getMinimapLabeledCanvas(floor: number): HTMLCanvasElement {
+    return this.minimapLabeledCanvases.get(floor) || this.minimapLabeledCanvases.get(1)!;
   }
 
-  private bakeMinimapLabels(fnum: number, ctx: CanvasRenderingContext2D): void {
+  private bakeMinimapLabels(
+    fnum: number,
+    baseCanvas: HTMLCanvasElement,
+    outCanvas: HTMLCanvasElement,
+  ): void {
+    const ctx = outCanvas.getContext("2d")!;
+    ctx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+    ctx.drawImage(baseCanvas, 0, 0);
     for (const rm of this.meta.rooms) {
       if ((rm.floor || 1) !== fnum) continue;
       const b = rm.bounds_three;
@@ -168,32 +224,9 @@ export class CampusFloorplanSurface {
       const rw = Math.abs(br.px - tl.px);
       const rh = Math.abs(br.py - tl.py);
       const rp = this.worldToPixel(rm.center[0], rm.center[2]);
-      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, 6.8, 3.6);
+      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, 7.6, 4.1);
     }
-    if (this.meta.open_standalone_bounds) {
-      ctx.font = "600 7.2px system-ui, sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = "#2f4258";
-      const labelMap: Record<string, string> = {
-        gym_1: "第一体育馆",
-        playground: "操场",
-        canteen: "食堂",
-        museum: "校史馆",
-        observatory: fnum === 4 ? "天文台穹顶" : "天文台",
-        rooftop_terrace: "观海天台",
-      };
-      for (const [key, zone] of Object.entries(this.meta.open_standalone_bounds)) {
-        if (!zone) continue;
-        const allowed = zone.floors && zone.floors.length > 0 ? zone.floors : [1];
-        if (!allowed.includes(fnum)) continue;
-        const p = this.worldToPixel(
-          0.5 * (zone.minX + zone.maxX),
-          0.5 * (zone.minZ + zone.maxZ),
-        );
-        ctx.fillText(labelMap[key] || zone.label || key, p.px, p.py);
-      }
-    }
+    drawOpenStandaloneLabels(ctx, this, fnum, 8.4, 4.4);
   }
 
   worldToPixel(x: number, z: number): { px: number; py: number } {
@@ -207,16 +240,17 @@ export class CampusFloorplanSurface {
     const ctx = canvas.getContext("2d")!;
     const { grid_w, grid_h, cell_types: ct } = this.meta;
     const fg = this.meta.floors?.[String(fnum)];
-    const grid = decodeBase64Bytes(fg ? fg.grid_b64 : this.meta.grid_b64);
-    const roomGrid = decodeBase64Bytes(
-      fg ? fg.room_id_grid_b64 : this.meta.room_id_grid_b64,
-    );
+    const hasGrid = Boolean(fg || fnum === 1);
+    const grid = hasGrid ? decodeBase64Bytes(fg ? fg.grid_b64 : this.meta.grid_b64) : null;
+    const roomGrid = hasGrid
+      ? decodeBase64Bytes(fg ? fg.room_id_grid_b64 : this.meta.room_id_grid_b64)
+      : null;
     const s = this.scale;
 
-    ctx.fillStyle = fnum === 1 ? "#ecebe4" : "#e3e5e8";
+    ctx.fillStyle = fnum === 1 ? "#e6e6e6" : "#dedede";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    if (fg || fnum === 1) {
+    if (grid && roomGrid) {
       for (let r = 0; r < grid_h; r++) {
         for (let c = 0; c < grid_w; c++) {
           const idx = r * grid_w + c;
@@ -225,21 +259,18 @@ export class CampusFloorplanSurface {
 
           let fill = "";
           if (rid > 0) {
-            fill = "#d3e2ef";
-          } else if (
-            cid === ct.corridor ||
-            (ct.skybridge !== undefined && cid === ct.skybridge)
-          ) {
-            fill = "#faf9f5";
+            fill = "#ffffff";
+          } else if (cid === ct.corridor || (ct.skybridge !== undefined && cid === ct.skybridge)) {
+            fill = "#f2f2f2";
           } else if (cid === ct.stair) {
-            fill = "#b8cbe0";
+            fill = "#dbeafe";
           } else if (ct.atrium !== undefined && cid === ct.atrium) {
-            fill = "#d8dce2";
+            fill = "#dcdcdc";
           } else if (fnum === 1) {
-            if (cid === ct.courtyard) fill = "#dfe8df";
-            else if (cid === ct.road) fill = "#e3e1d8";
-            else if (cid === ct.parking) fill = "#d8d8d2";
-            else if (cid === ct.orange_l || cid === ct.orange_d) fill = "#d6d3c9";
+            if (cid === ct.courtyard) fill = "#ececec";
+            else if (cid === ct.road) fill = "#e0e0e0";
+            else if (cid === ct.parking) fill = "#d4d4d4";
+            else if (cid === ct.orange_l || cid === ct.orange_d) fill = "#d8d8d8";
           }
 
           if (fill) {
@@ -250,44 +281,83 @@ export class CampusFloorplanSurface {
       }
     }
 
-    // Highlight open standalone venues & 4F rooftop terrace cleanly across their active floors
-    if (this.meta.open_standalone_bounds) {
-      for (const [key, zone] of Object.entries(this.meta.open_standalone_bounds)) {
-        if (!zone) continue;
-        const allowed = zone.floors && zone.floors.length > 0 ? zone.floors : [1];
-        if (!allowed.includes(fnum)) continue;
-        const tl = this.worldToPixel(zone.minX, zone.minZ);
-        const br = this.worldToPixel(zone.maxX, zone.maxZ);
+    // Highlight open standalone venues across their active floors (Playground, Gym 1, Shed, Museum, Observatory)
+    const ob = this.meta.open_standalone_bounds;
+    if (ob) {
+      const drawZoneRect = (
+        z: { minX: number; maxX: number; minZ: number; maxZ: number } | undefined,
+        fill: string,
+        stroke?: string,
+      ) => {
+        if (!z) return null;
+        const tl = this.worldToPixel(z.minX, z.minZ);
+        const br = this.worldToPixel(z.maxX, z.maxZ);
         const x = Math.min(tl.px, br.px);
         const y = Math.min(tl.py, br.py);
         const w = Math.abs(br.px - tl.px);
         const h = Math.abs(br.py - tl.py);
+        ctx.fillStyle = fill;
+        ctx.fillRect(x, y, w, h);
+        if (stroke) {
+          ctx.strokeStyle = stroke;
+          ctx.lineWidth = 1.3;
+          ctx.strokeRect(x, y, w, h);
+        }
+        return { x, y, w, h };
+      };
 
-        if (key === "playground") {
-          ctx.fillStyle = "#d5e4cf";
-          ctx.fillRect(x, y, w, h);
-          ctx.strokeStyle = "#d4a595";
-          ctx.lineWidth = Math.max(4, s * 2.2);
-          const padX = w * 0.14;
-          const padY = h * 0.13;
-          const rw = Math.max(4, w - padX * 2);
-          const rh = Math.max(4, h - padY * 2);
+      if (fnum === 1) {
+        const pgRect = drawZoneRect(ob.playground, "#ededed", "#262626");
+        if (pgRect) {
+          // Crisp Vermilion-accented athletic running track ring
+          ctx.strokeStyle = "rgba(217, 56, 41, 0.72)";
+          ctx.lineWidth = Math.max(4, s * 2.0);
+          const padX = pgRect.w * 0.14;
+          const padY = pgRect.h * 0.13;
+          const rw = Math.max(4, pgRect.w - padX * 2);
+          const rh = Math.max(4, pgRect.h - padY * 2);
           const rad = Math.min(rw, rh) * 0.45;
           ctx.beginPath();
-          ctx.roundRect(x + padX, y + padY, rw, rh, rad);
+          ctx.roundRect(pgRect.x + padX, pgRect.y + padY, rw, rh, rad);
           ctx.stroke();
-        } else {
-          ctx.fillStyle = key === "rooftop_terrace" ? "#dbe7ec" : "#d3e2ef";
-          ctx.fillRect(x, y, w, h);
+        }
+        drawZoneRect(ob.gym_1_corridor, "#f2f2f2", "#262626");
+        drawZoneRect(ob.gym_1, "#ffffff", "#111111");
+        drawZoneRect(ob.playground_shed, "#ffffff", "#111111");
+      }
+
+      if (ob.museum && fnum >= 1 && fnum <= (ob.museum.maxFloor ?? 2)) {
+        drawZoneRect(ob.museum, "#ffffff", "#111111");
+      }
+      if (ob.observatory && fnum >= 1 && fnum <= (ob.observatory.maxFloor ?? 4)) {
+        const obsRect = drawZoneRect(
+          ob.observatory,
+          fnum === 4 ? "#f4f6ff" : "#ffffff",
+          "#111111",
+        );
+        if (fnum === 4 && obsRect) {
+          // Royal Blue dome circle outline on 4F rooftop terrace
+          const domeCenter = this.worldToPixel(
+            0.5 * (ob.observatory.minX + ob.observatory.maxX) - 0.75,
+            0.5 * (ob.observatory.minZ + ob.observatory.maxZ),
+          );
+          const domeRad = (3.45 / this.meta.cell_m) * s;
+          ctx.beginPath();
+          ctx.arc(domeCenter.px, domeCenter.py, domeRad, 0, Math.PI * 2);
+          ctx.fillStyle = "rgba(29, 78, 216, 0.16)";
+          ctx.fill();
+          ctx.strokeStyle = "#1d4ed8";
+          ctx.lineWidth = 1.6;
+          ctx.stroke();
         }
       }
     }
 
     // Crisp wall segments for this floor
     if (this.meta.walls && this.meta.walls.length > 0) {
-      ctx.strokeStyle = "#485a70";
-      ctx.lineWidth = Math.max(1.5, s * 0.28);
-      ctx.lineCap = "round";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = Math.max(1.6, s * 0.3);
+      ctx.lineCap = "square";
       ctx.beginPath();
       for (const w of this.meta.walls) {
         if ((w.floor || 1) !== fnum) continue;
@@ -299,8 +369,8 @@ export class CampusFloorplanSurface {
       ctx.stroke();
     }
 
-    // Room outlines for this floor (skip phantom internal lines for open-plan zones)
-    ctx.strokeStyle = "#5a7496";
+    // Room outlines for this floor (skip phantom internal lines for open-plan Library & Seminar zones!)
+    ctx.strokeStyle = "#262626";
     ctx.lineWidth = 1.2;
     for (const rm of this.meta.rooms) {
       if ((rm.floor || 1) !== fnum) continue;
@@ -327,13 +397,7 @@ export class CampusMinimap {
   private readonly world: CampusWorld;
   private rafId = 0;
   private disposed = false;
-  private lastDrawMs = 0;
-  private lastX = NaN;
-  private lastZ = NaN;
-  private lastRotY = NaN;
-  private lastFloor = -1;
-  private lastW = 0;
-  private lastH = 0;
+  private lastDrawKey = "";
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -350,8 +414,8 @@ export class CampusMinimap {
   private loop = (now: number) => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
-    if (now - this.lastDrawMs < 32) return;
-    this.draw(now);
+    if (document.hidden) return;
+    this.draw();
   };
 
   private draw(now: number): void {
@@ -361,29 +425,12 @@ export class CampusMinimap {
     const pose = this.world.getLocalPose();
     const curFloor = pose.floor || 1;
 
-    if (
-      w === this.lastW &&
-      h === this.lastH &&
-      curFloor === this.lastFloor &&
-      Math.abs(pose.x - this.lastX) < 0.04 &&
-      Math.abs(pose.z - this.lastZ) < 0.04 &&
-      Math.abs(pose.rotY - this.lastRotY) < 0.015
-    ) {
-      return;
-    }
+    // Skip expensive 2D canvas redraws when player pose, floor, and size haven't changed
+    const drawKey = `${pose.x.toFixed(2)}|${pose.z.toFixed(2)}|${pose.rotY.toFixed(2)}|${curFloor}|${w}x${h}|${dpr}|${this.surface.labelVersion}`;
+    if (drawKey === this.lastDrawKey) return;
+    this.lastDrawKey = drawKey;
 
-    this.lastDrawMs = now;
-    this.lastX = pose.x;
-    this.lastZ = pose.z;
-    this.lastRotY = pose.rotY;
-    this.lastFloor = curFloor;
-    this.lastW = w;
-    this.lastH = h;
-
-    if (
-      this.canvas.width !== Math.round(w * dpr) ||
-      this.canvas.height !== Math.round(h * dpr)
-    ) {
+    if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr);
       this.canvas.height = Math.round(h * dpr);
     }
@@ -392,7 +439,7 @@ export class CampusMinimap {
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = curFloor === 1 ? "#ecebe4" : "#e3e5e8";
+    ctx.fillStyle = curFloor === 1 ? "#e6e6e6" : "#dedede";
     ctx.fillRect(0, 0, w, h);
 
     const { px, py } = this.surface.worldToPixel(pose.x, pose.z);
@@ -402,11 +449,11 @@ export class CampusMinimap {
 
     ctx.save();
     ctx.translate(w / 2 - px * zoom, h / 2 - py * zoom);
-    ctx.scale(zoom * invSuper, zoom * invSuper);
-    ctx.drawImage(labeled, 0, 0);
+    ctx.scale(zoom, zoom);
+    ctx.drawImage(this.surface.getMinimapLabeledCanvas(curFloor), 0, 0);
     ctx.restore();
 
-    // Player heading cone & dot at center
+    // Player heading cone (Royal Blue) & directional arrow (Vermilion Red) at center
     const dirX = Math.sin(pose.rotY);
     const dirY = Math.cos(pose.rotY);
     const angle = Math.atan2(dirY, dirX);
@@ -417,35 +464,35 @@ export class CampusMinimap {
 
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.arc(0, 0, 22, -0.45, 0.45);
+    ctx.arc(0, 0, 23, -0.45, 0.45);
     ctx.closePath();
-    ctx.fillStyle = "rgba(0, 122, 255, 0.24)";
+    ctx.fillStyle = "rgba(29, 78, 216, 0.22)";
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(7, 0);
-    ctx.lineTo(-4.5, -4.5);
+    ctx.moveTo(7.5, 0);
+    ctx.lineTo(-4.8, -4.8);
     ctx.lineTo(-2.5, 0);
-    ctx.lineTo(-4.5, 4.5);
+    ctx.lineTo(-4.8, 4.8);
     ctx.closePath();
-    ctx.fillStyle = "#007AFF";
+    ctx.fillStyle = "#d93829";
     ctx.fill();
     ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.restore();
 
-    // Crisp floor pill in top-left corner of minimap
-    ctx.fillStyle = "rgba(255,255,255,0.9)";
-    ctx.fillRect(6, 6, 26, 16);
-    ctx.strokeStyle = "rgba(72,90,112,0.3)";
+    // Mondrian Royal Blue floor badge in top-left corner of minimap
+    ctx.fillStyle = "#1d4ed8";
+    ctx.fillRect(6, 6, 30, 18);
+    ctx.strokeStyle = "#111111";
     ctx.lineWidth = 1;
-    ctx.strokeRect(6, 6, 26, 16);
-    ctx.fillStyle = "#162b45";
-    ctx.font = "700 10px ui-monospace, monospace";
+    ctx.strokeRect(6, 6, 30, 18);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '700 11px "FZPinShangHei", ui-monospace, monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${curFloor}F`, 19, 14.5);
+    ctx.fillText(`${curFloor}F`, 21, 15.5);
 
     ctx.restore();
   }
@@ -522,6 +569,10 @@ export class CampusFullMapOverlay {
   private rafId = 0;
   private canvas2D: HTMLCanvasElement | null = null;
   private pinsLayer3D: HTMLElement | null = null;
+  private last2DKey = "";
+  private readonly onWindowMouseUp = () => {
+    this.dragging2D = false;
+  };
 
   private readonly onWindowPointerUp = () => {
     this.dragging2D = false;
@@ -545,9 +596,8 @@ export class CampusFullMapOverlay {
     this.isOpen = true;
     this.viewMode = mode;
     this.viewFloor = this.opts.world.getLocalPose().floor || 1;
-    this.searchQuery = "";
-    this.selectedPlace = null;
-    this.sheetCollapsed = false;
+    this.last2DKey = "";
+    window.addEventListener("mouseup", this.onWindowMouseUp);
     this.opts.onVisibilityChange(true);
     this.center2DOnPlayer(false);
     this.render();
@@ -558,6 +608,7 @@ export class CampusFullMapOverlay {
   close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    window.removeEventListener("mouseup", this.onWindowMouseUp);
     cancelAnimationFrame(this.rafId);
     window.removeEventListener("pointerup", this.onWindowPointerUp);
     this.opts.world.setMap3DMode(false);
@@ -712,9 +763,32 @@ export class CampusFullMapOverlay {
   private render(): void {
     window.removeEventListener("pointerup", this.onWindowPointerUp);
     const is3D = this.viewMode === "3d";
-    const modeTitle = is3D
-      ? "千歳桜学園 · 3D 立体地图"
-      : `千歳桜学園 · 2D 平面视图 · ${this.viewFloor === 4 ? "RF 屋上" : `${this.viewFloor}F`}`;
+    this.opts.rootEl.innerHTML = `
+      <div class="fullmap-overlay ${is3D ? "mode-3d" : "mode-2d"}">
+        <div class="fullmap-topbar">
+          <div style="display:flex; gap:8px; align-items:center;">
+            <div class="fullmap-seg">
+              <button class="fullmap-seg-btn ${!is3D ? "active" : ""}" data-map-mode="2d">平面</button>
+              <button class="fullmap-seg-btn ${is3D ? "active" : ""}" data-map-mode="3d">3D</button>
+            </div>
+            ${
+              !is3D
+                ? `
+              <div class="fullmap-seg">
+                <button class="fullmap-seg-btn ${this.viewFloor === 1 ? "active" : ""}" data-map-floor="1">1F</button>
+                <button class="fullmap-seg-btn ${this.viewFloor === 2 ? "active" : ""}" data-map-floor="2">2F</button>
+                <button class="fullmap-seg-btn ${this.viewFloor === 3 ? "active" : ""}" data-map-floor="3">3F</button>
+                <button class="fullmap-seg-btn ${this.viewFloor === 4 ? "active" : ""}" data-map-floor="4">4F</button>
+              </div>
+            `
+                : ""
+            }
+          </div>
+          <div class="fullmap-right-ops">
+            <button id="fm-center" class="hud-icon-pill" title="定位当前位置">◎</button>
+            <button id="fm-close" class="hud-icon-pill" title="关闭地图 [M / ESC]">✕</button>
+          </div>
+        </div>
 
     this.opts.rootEl.innerHTML = `
       <div class="fullmap-overlay ${is3D ? "mode-3d" : "mode-2d"}" role="dialog" aria-label="千歳桜学園地图">
@@ -986,8 +1060,7 @@ export class CampusFullMapOverlay {
       this.targetPanY = null;
       this.targetZoom = null;
     };
-    window.addEventListener("pointerup", this.onWindowPointerUp);
-    canvas.onpointermove = (e) => {
+    canvas.onmousemove = (e) => {
       if (!this.dragging2D) return;
       const dx = e.clientX - this.lastX;
       const dy = e.clientY - this.lastY;
@@ -1096,10 +1169,12 @@ export class CampusFullMapOverlay {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
-    if (
-      canvas.width !== Math.round(w * dpr) ||
-      canvas.height !== Math.round(h * dpr)
-    ) {
+    const pose = this.opts.world.getLocalPose();
+    const key2D = `${this.viewFloor}|${this.panX.toFixed(1)}|${this.panY.toFixed(1)}|${this.zoom.toFixed(3)}|${pose.x.toFixed(2)}|${pose.z.toFixed(2)}|${pose.rotY.toFixed(2)}|${pose.floor}|${w}x${h}`;
+    if (key2D === this.last2DKey) return;
+    this.last2DKey = key2D;
+
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
     }
@@ -1108,7 +1183,7 @@ export class CampusFullMapOverlay {
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = this.viewFloor === 1 ? "#e6e4dc" : "#dde0e5";
+    ctx.fillStyle = this.viewFloor === 1 ? "#e5e5e5" : "#dcdcdc";
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
@@ -1116,8 +1191,8 @@ export class CampusFullMapOverlay {
     ctx.scale(this.zoom, this.zoom);
     ctx.drawImage(this.opts.surface.getCanvas(this.viewFloor), 0, 0);
 
-    // Room labels for active floor
-    const maxFont = Math.max(6.4, 9.2 / Math.sqrt(this.zoom));
+    // Room labels for active floor (dynamically sized & wrapped to fit strictly inside each room!)
+    const maxFont = Math.max(7.2, 10.6 / Math.sqrt(this.zoom));
     for (const rm of this.opts.surface.meta.rooms) {
       if ((rm.floor || 1) !== this.viewFloor) continue;
       const b = rm.bounds_three;
@@ -1126,63 +1201,17 @@ export class CampusFullMapOverlay {
       const rw = Math.abs(br.px - tl.px);
       const rh = Math.abs(br.py - tl.py);
       const rp = this.opts.surface.worldToPixel(rm.center[0], rm.center[2]);
-      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, maxFont, 3.2);
+      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, maxFont, 3.8);
     }
-    if (this.viewFloor === 1 && this.opts.surface.meta.open_standalone_bounds) {
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.font = `700 ${Math.max(9.0, 12.0 / Math.sqrt(this.zoom))}px system-ui, sans-serif`;
-      ctx.fillStyle = "#263c54";
-      const g1 = this.opts.surface.meta.open_standalone_bounds.gym_1;
-      if (g1) {
-        const gp = this.opts.surface.worldToPixel(
-          0.5 * (g1.minX + g1.maxX),
-          0.5 * (g1.minZ + g1.maxZ),
-        );
-        ctx.fillText("第一体育馆", gp.px, gp.py);
-      }
-      const pg = this.opts.surface.meta.open_standalone_bounds.playground;
-      if (pg) {
-        const pp = this.opts.surface.worldToPixel(
-          0.5 * (pg.minX + pg.maxX),
-          0.5 * (pg.minZ + pg.maxZ),
-        );
-        ctx.fillText("操场", pp.px, pp.py);
-      }
-    }
+    drawOpenStandaloneLabels(
+      ctx,
+      this.opts.surface,
+      this.viewFloor,
+      Math.max(9.6, 13.0 / Math.sqrt(this.zoom)),
+      4.4,
+    );
 
-    // Selected room/landmark pin highlight on 2D floorplan
-    if (this.selectedPlace && this.selectedPlace.floor === this.viewFloor) {
-      const sp = this.opts.surface.worldToPixel(
-        this.selectedPlace.x,
-        this.selectedPlace.z,
-      );
-      const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.006);
-      const invZ = 1 / this.zoom;
-
-      ctx.save();
-      ctx.translate(sp.px, sp.py);
-
-      // Soft pulsing Apple Maps blue halo
-      ctx.beginPath();
-      ctx.arc(0, 0, (12 + pulse * 8) * invZ, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(0, 122, 255, ${(0.28 - pulse * 0.14).toFixed(3)})`;
-      ctx.fill();
-
-      // Solid vermilion/blue pin dot
-      ctx.beginPath();
-      ctx.arc(0, 0, 6.5 * invZ, 0, Math.PI * 2);
-      ctx.fillStyle = "#007AFF";
-      ctx.fill();
-      ctx.strokeStyle = "#ffffff";
-      ctx.lineWidth = 2.2 * invZ;
-      ctx.stroke();
-
-      ctx.restore();
-    }
-
-    // Player marker (Apple Maps blue GPS arrow on current floor, translucent on other floors)
-    const pose = this.opts.world.getLocalPose();
+    // Player marker (Vermilion Red arrow + Royal Blue heading cone on player's current floor)
     const { px, py } = this.opts.surface.worldToPixel(pose.x, pose.z);
     const angle = Math.atan2(Math.cos(pose.rotY), Math.sin(pose.rotY));
     ctx.save();
@@ -1196,12 +1225,18 @@ export class CampusFullMapOverlay {
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(9 / this.zoom + 3, 0);
-    ctx.lineTo(-6 / this.zoom - 2, -6 / this.zoom - 2);
-    ctx.lineTo(-3 / this.zoom - 1, 0);
-    ctx.lineTo(-6 / this.zoom - 2, 6 / this.zoom + 2);
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 22 / this.zoom + 6, -0.45, 0.45);
     ctx.closePath();
-    ctx.fillStyle = "#007AFF";
+    ctx.fillStyle = "rgba(29, 78, 216, 0.22)";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(9 / this.zoom + 3.5, 0);
+    ctx.lineTo(-6 / this.zoom - 2.2, -6 / this.zoom - 2.2);
+    ctx.lineTo(-3 / this.zoom - 1, 0);
+    ctx.lineTo(-6 / this.zoom - 2.2, 6 / this.zoom + 2.2);
+    ctx.closePath();
+    ctx.fillStyle = "#d93829";
     ctx.fill();
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 2 / this.zoom;

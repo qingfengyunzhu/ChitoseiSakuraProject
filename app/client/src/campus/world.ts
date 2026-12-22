@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { WebGPURenderer } from "three/webgpu";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 
 import type { PhotoWallEntry } from "../bbs/api";
 import type {
@@ -9,24 +10,130 @@ import type {
   BlackboardData,
   CampusMeta,
   ExpressionName,
+  InstrumentKind,
   PairEmoteType,
+  PlayerInstrumentState,
   PlayerSnapshot,
+  RoomMeta,
   TimePreset,
+  WcMirrorMeta,
   WeatherType,
 } from "../types";
 import { CharacterAvatar } from "./avatar";
+import { CampusAmbientAudio, type FootstepSurface } from "./campusAudio";
 import { CampusNavigation } from "./collision";
-import { CampusVisibilityCuller } from "./culling";
-import { optimizeCampusScene } from "./instancing";
+import { CampusDecorManager, type RoomGridSpec } from "./decorManager";
 import { CampusInteractables, type CampusInteractSpot } from "./interactables";
 import { CampusLightmapSystem } from "./lightmapSystem";
 import {
   TohokuAtmosphereController,
   computeTohokuSunState,
   fetchTohokuLiveWeather,
+  type TohokuSunState,
 } from "./skyAndLighting";
 
 export type PhotoModeType = "off" | "rear" | "selfie" | "tripod";
+export type GraphicsQuality = "low" | "balanced" | "high";
+export type TargetFps = 30 | 60 | 120 | 0;
+
+export interface PerfDiagnostics {
+  gpuRenderer: string;
+  isIntegratedGpu: boolean;
+  fps: number;
+  frameTimeMs: number;
+  drawCalls: number;
+  triangles: number;
+  quality: GraphicsQuality;
+  targetFps: TargetFps;
+  baseFov: number;
+  headBobEnabled: boolean;
+  sfxMuted: boolean;
+  sfxVolume: number;
+}
+
+const GFX_QUALITY_STORAGE_KEY = "chitosei_gfx_quality_v1";
+const TARGET_FPS_STORAGE_KEY = "chitosei_target_fps_v1";
+const BASE_FOV_STORAGE_KEY = "chitosei_base_fov_v1";
+const HEAD_BOB_STORAGE_KEY = "chitosei_head_bob_v1";
+
+interface QualityProfile {
+  dprCap: number;
+  shadows: boolean;
+  shadowMapSize: number;
+  anisotropy: number;
+}
+
+const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
+  low: { dprCap: 1.0, shadows: false, shadowMapSize: 1024, anisotropy: 2 },
+  balanced: { dprCap: 1.5, shadows: true, shadowMapSize: 1024, anisotropy: 4 },
+  high: { dprCap: 2.0, shadows: true, shadowMapSize: 2048, anisotropy: 8 },
+};
+
+const NO_CAST_SHADOW_PATTERNS = [
+  "Lamp",
+  "Site_Ground_Roads",
+  "Site_Onagawa_Coastal_Terrain",
+  "Site_Playground_SportsField",
+  "Site_Surrounding_Town_Harbor",
+  "Asset_CampusShrub_",
+  "Asset_Bookshelf",
+  "Asset_UtilityRack",
+  "Asset_LabBench",
+  "Asset_WCStall",
+  "Asset_WCSink",
+  "Asset_MetalLocker",
+  "Asset_SingleSofa",
+  "Asset_OfficeDesk",
+  "Site_Coastal_Forest",
+  "Site_Coastal_Shoreline",
+];
+
+function shouldMeshCastShadow(name: string): boolean {
+  for (let i = 0; i < NO_CAST_SHADOW_PATTERNS.length; i++) {
+    if (name.includes(NO_CAST_SHADOW_PATTERNS[i])) return false;
+  }
+  return true;
+}
+
+function loadSavedQuality(): GraphicsQuality {
+  try {
+    const raw = localStorage.getItem(GFX_QUALITY_STORAGE_KEY);
+    if (raw === "low" || raw === "balanced" || raw === "high") return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "balanced";
+}
+
+function loadSavedTargetFps(): TargetFps {
+  try {
+    const raw = Number(localStorage.getItem(TARGET_FPS_STORAGE_KEY));
+    if (raw === 30 || raw === 60 || raw === 120 || raw === 0) return raw;
+  } catch {
+    // ignore
+  }
+  return 60;
+}
+
+function loadSavedBaseFov(): number {
+  try {
+    const raw = Number(localStorage.getItem(BASE_FOV_STORAGE_KEY));
+    if (raw === 55 || raw === 64 || raw === 75) return raw;
+  } catch {
+    // ignore
+  }
+  return 64;
+}
+
+function loadSavedHeadBob(): boolean {
+  try {
+    const raw = localStorage.getItem(HEAD_BOB_STORAGE_KEY);
+    if (raw === "0" || raw === "false") return false;
+  } catch {
+    // ignore
+  }
+  return true;
+}
 
 export interface NearbyPeerInfo {
   qq: string;
@@ -44,7 +151,9 @@ export interface WorldCallbacks {
     expr: ExpressionName,
   ) => void;
   onNearbyInteractChange?: (spot: CampusInteractSpot | null) => void;
+  onNearbySeatChange?: (spot: CampusInteractSpot | null) => void;
   onNearbyPeerChange?: (peer: NearbyPeerInfo | null) => void;
+  onDecoratableRoomChange?: (room: RoomMeta | null) => void;
   onPointerLockChange?: (locked: boolean) => void;
   onLoadProgress: (text: string) => void;
   onReady: (meta: CampusMeta) => void;
@@ -68,12 +177,23 @@ export class CampusWorld {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly gltfLoader: GLTFLoader;
-  private culler: CampusVisibilityCuller | null = null;
+  private dracoLoader: DRACOLoader | null = null;
+  private campusRoot: THREE.Object3D | null = null;
 
   private sunLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
   private ambientLight!: THREE.AmbientLight;
   private atmosphere!: TohokuAtmosphereController;
+  private readonly lightmaps = new CampusLightmapSystem();
+  private readonly ambientAudio = new CampusAmbientAudio();
+  private readonly treeLodPairs: Array<{
+    lod0: THREE.InstancedMesh;
+    lod1: THREE.InstancedMesh;
+    center: THREE.Vector3;
+    switchDistSq: number;
+  }> = [];
+  private lastLodUpdateSec = -999;
+  private lastAmbientUpdateSec = -999;
 
   private rainLines: THREE.LineSegments | null = null;
   private snowPoints: THREE.Points | null = null;
@@ -85,9 +205,28 @@ export class CampusWorld {
 
   private nav: CampusNavigation | null = null;
   private interactables: CampusInteractables | null = null;
+  private decorManager: CampusDecorManager | null = null;
   private avatars = new Map<string, CharacterAvatar>();
   private readonly remoteShadowPos = new Map<string, THREE.Vector3>();
   private localQq = "";
+  private wcMirrorsMeta: WcMirrorMeta[] = [];
+  private wcMirrorReflector: Reflector | null = null;
+  private activeWcMirrorKey = "";
+  private lastDecorRoomKey = "";
+
+  // 90-degree Top-Down Cutaway Room Decoration Camera state
+  private decorMode = false;
+  private decorTarget = new THREE.Vector3();
+  private decorYaw = 0;
+  private decorDist = 13.5;
+
+  // Phase 4: Musical Instrument Stage Camera & Held Guitar state
+  private instrumentMode = false;
+  private instrumentCamPos = new THREE.Vector3();
+  private instrumentCamTarget = new THREE.Vector3();
+  private instrumentAutoSeated = false;
+  private activeGuitarStand: { roomKey: string; itemId: string } | null = null;
+  private remoteInstruments = new Map<string, PlayerInstrumentState>();
 
   // First-person controls state
   private keys = new Set<string>();
@@ -108,15 +247,19 @@ export class CampusWorld {
   private currentAction: ActionName = "Act_Idle";
   private manualPose: ActionName | null = null;
   private currentExpr: ExpressionName = "Neutral";
+  private isSeated = false;
   private seatedChairId: string | null = null;
   private seatedStandPos: THREE.Vector3 | null = null;
   private seatedY: number | null = null;
+  private seatedBodyRotY: number | null = null;
   private isPointerLocked = false;
 
   private lastZone = "";
   private lastBlockedToastAt = 0;
   private lastSpotId = "";
   private lastSpotLabel = "";
+  private lastSeatId = "";
+  private lastSeatLabel = "";
   private lastPeerQq = "";
   private syncAccumulator = 0;
   private clock = new THREE.Clock();
@@ -169,6 +312,33 @@ export class CampusWorld {
   private readonly tmpEye = new THREE.Vector3();
   private readonly tmpLookAt = new THREE.Vector3();
 
+  // Performance, GPU diagnostics, FPS pacing & first-person feel
+  private graphicsQuality: GraphicsQuality = loadSavedQuality();
+  private targetFps: TargetFps = loadSavedTargetFps();
+  private baseFov: number = loadSavedBaseFov();
+  private headBobEnabled: boolean = loadSavedHeadBob();
+  private headBobPhase = 0;
+  private headBobAmp = 0;
+  private landingDip = 0;
+  private indoorExposureBoost = 0;
+  private gpuRendererName = "Unknown GPU";
+  private isIntegratedGpu = false;
+  private readonly texturedMaterials: THREE.MeshStandardMaterial[] = [];
+  private shadowDirty = true;
+  private lastShadowUpdateSec = -999;
+  private lastSunStateSec = -999;
+  private cachedSunState: TohokuSunState = computeTohokuSunState(new Date());
+  private lastRenderDrawCalls = 0;
+  private lastRenderTriangles = 0;
+  private fpsFrames = 0;
+  private fpsAccum = 0;
+  private currentFps = 60;
+  private smoothedFrameMs = 16.6;
+  private lastFrameTimestamp = 0;
+  private isPageHidden = typeof document !== "undefined" ? document.hidden : false;
+  private readonly tmpVecA = new THREE.Vector3();
+  private readonly tmpVecB = new THREE.Vector3();
+
   constructor(
     canvas: HTMLCanvasElement,
     nameplateLayer: HTMLElement,
@@ -184,32 +354,37 @@ export class CampusWorld {
     this.renderer = new WebGPURenderer({
       canvas,
       antialias: true,
-      alpha: false,
+      preserveDrawingBuffer: false,
       powerPreference: "high-performance",
       forceWebGL,
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const profile = QUALITY_PROFILES[this.graphicsQuality];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dprCap));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.baseExposure;
-    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.enabled = profile.shadows;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = profile.shadows;
+    this.detectGpuRenderer();
 
     this.camera = new THREE.PerspectiveCamera(
-      64,
+      this.baseFov,
       window.innerWidth / window.innerHeight,
-      0.1,
-      2600,
+      0.22,
+      1150,
     );
 
     const draco = new DRACOLoader();
     draco.setDecoderPath("/draco/");
+    this.dracoLoader = draco;
     this.gltfLoader = new GLTFLoader();
     this.gltfLoader.setDRACOLoader(draco);
 
     this.setupLights();
-    this.atmosphere = new TohokuAtmosphereController(this.scene);
+    this.atmosphere = new TohokuAtmosphereController(this.scene, this.renderer);
     this.setupRainSystem();
     this.setupSnowSystem();
     this.startLiveWeatherSync();
@@ -340,6 +515,140 @@ export class CampusWorld {
     };
   }
 
+  private detectGpuRenderer(): void {
+    try {
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      const raw = dbg
+        ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "")
+        : String(gl.getParameter(gl.RENDERER) || "");
+      this.gpuRendererName = raw || "WebGL2 Renderer";
+      const lower = this.gpuRendererName.toLowerCase();
+      this.isIntegratedGpu =
+        (lower.includes("intel") && !lower.includes("arc")) ||
+        lower.includes("uhd graphics") ||
+        lower.includes("iris") ||
+        lower.includes("radeon(tm) graphics") ||
+        lower.includes("vega") ||
+        lower.includes("swiftshader") ||
+        lower.includes("basic render driver");
+      console.info(
+        `[GPU] WebGL2 Renderer: ${this.gpuRendererName} (${this.isIntegratedGpu ? "Integrated/Low-Power" : "Discrete/High-Perf"})`,
+      );
+    } catch {
+      this.gpuRendererName = "WebGL2";
+    }
+  }
+
+  getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
+  }
+
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    try {
+      localStorage.setItem(GFX_QUALITY_STORAGE_KEY, quality);
+    } catch {
+      // ignore storage errors
+    }
+    const profile = QUALITY_PROFILES[quality];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dprCap));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const maxAniso = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
+    for (let i = 0; i < this.texturedMaterials.length; i++) {
+      const m = this.texturedMaterials[i];
+      if (m.map && m.map.anisotropy !== maxAniso) {
+        m.map.anisotropy = maxAniso;
+        m.map.needsUpdate = true;
+      }
+    }
+
+    this.renderer.shadowMap.enabled = profile.shadows;
+    this.sunLight.castShadow = profile.shadows;
+    if (profile.shadows) {
+      if (
+        this.sunLight.shadow.mapSize.x !== profile.shadowMapSize ||
+        this.sunLight.shadow.mapSize.y !== profile.shadowMapSize
+      ) {
+        this.sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
+      this.markShadowDirty();
+    } else if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+  }
+
+  setTargetFps(fps: TargetFps): void {
+    this.targetFps = fps;
+    try {
+      localStorage.setItem(TARGET_FPS_STORAGE_KEY, String(fps));
+    } catch {
+      // ignore
+    }
+  }
+
+  setBaseFov(fov: number): void {
+    const clamped = Math.max(50, Math.min(85, Math.round(fov)));
+    this.baseFov = clamped;
+    try {
+      localStorage.setItem(BASE_FOV_STORAGE_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+    if (this.photoMode === "off") {
+      this.camera.fov = this.baseFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  setHeadBobEnabled(enabled: boolean): void {
+    this.headBobEnabled = enabled;
+    if (!enabled) {
+      this.headBobAmp = 0;
+      this.landingDip = 0;
+    }
+    try {
+      localStorage.setItem(HEAD_BOB_STORAGE_KEY, enabled ? "1" : "0");
+    } catch {
+      // ignore
+    }
+  }
+
+  setSfxMuted(muted: boolean): void {
+    this.ambientAudio.setMuted(muted);
+  }
+
+  setSfxVolume(vol: number): void {
+    this.ambientAudio.setVolume(vol);
+  }
+
+  getPerfDiagnostics(): PerfDiagnostics {
+    return {
+      gpuRenderer: this.gpuRendererName,
+      isIntegratedGpu: this.isIntegratedGpu,
+      fps: this.currentFps,
+      frameTimeMs: Math.round(this.smoothedFrameMs * 10) / 10,
+      drawCalls: this.lastRenderDrawCalls,
+      triangles: this.lastRenderTriangles,
+      quality: this.graphicsQuality,
+      targetFps: this.targetFps,
+      baseFov: this.baseFov,
+      headBobEnabled: this.headBobEnabled,
+      sfxMuted: this.ambientAudio.isMuted(),
+      sfxVolume: this.ambientAudio.getVolume(),
+    };
+  }
+
+  markShadowDirty(): void {
+    this.shadowDirty = true;
+  }
+
   private setupLights(): void {
     this.hemiLight = new THREE.HemisphereLight(0xeef6ff, 0x9b8672, 1.05);
     this.scene.add(this.hemiLight);
@@ -347,25 +656,19 @@ export class CampusWorld {
     this.ambientLight = new THREE.AmbientLight(0xfff9f2, 0.36);
     this.scene.add(this.ambientLight);
 
+    const profile = QUALITY_PROFILES[this.graphicsQuality];
     this.sunLight = new THREE.DirectionalLight(0xfff4e2, 2.05);
     this.sunLight.position.set(190, 150, -45);
-    this.sunLight.castShadow = true;
-    // Tight texel-snapped local frustum (38m indoors / 64m outdoors) with 5-tap Vogel-disk PCFShadowMap
-    this.sunLight.shadow.mapSize.set(2048, 2048);
-    this.sunLight.shadow.camera.near = 10;
-    this.sunLight.shadow.camera.far = 360;
-    const d = 64;
+    this.sunLight.castShadow = profile.shadows;
+    this.sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+    this.sunLight.shadow.camera.near = 20;
+    this.sunLight.shadow.camera.far = 480;
+    const d = 165;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.radius = 2.0;
-    this.sunLight.shadow.bias = -0.0003;
-    this.sunLight.shadow.normalBias = 0.045;
-    this.sunLight.shadow.autoUpdate = false;
-    this.sunLight.shadow.needsUpdate = true;
-    // Enable Layer 2 so the local player's first-person avatar STILL casts its real 3D shadow!
-    this.sunLight.shadow.camera.layers.enable(2);
+    this.sunLight.shadow.bias = -0.0006;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
   }
@@ -445,12 +748,12 @@ export class CampusWorld {
     this.scene.add(this.rainLines);
   }
 
-  setWeather(weather: WeatherType): void {
-    if (this.currentWeather !== weather) {
-      this.currentWeather = weather;
-      this.syncPrecipitationVisibility();
-      this.atmosphere?.invalidateShadows();
+  setWeather(weather: WeatherType, cloudCover?: number): void {
+    this.currentWeather = weather;
+    if (cloudCover !== undefined) {
+      this.cloudCover = Math.max(0, Math.min(1, cloudCover));
     }
+    this.syncPrecipitationVisibility();
   }
 
   setTimePreset(_preset: TimePreset): void {
@@ -471,50 +774,94 @@ export class CampusWorld {
     if (this.disposed) return meta;
     this.nav = new CampusNavigation(meta);
 
-    const maxAniso = Math.min(16, this.renderer.getMaxAnisotropy() || 8);
-
-    this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园...");
-    const gltf = await this.gltfLoader.loadAsync("/assets/campus.glb?v=p12-webgpu");
+    this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园与烘焙光场...");
+    const [gltf] = await Promise.all([
+      this.gltfLoader.loadAsync("/assets/campus.glb?v=p15"),
+      this.lightmaps.preloadVolumes(),
+    ]);
     if (this.disposed) return meta;
 
-    const optReport = optimizeCampusScene(gltf.scene, maxAniso);
+    const profile = QUALITY_PROFILES[this.graphicsQuality];
+    const maxAniso = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
+    const seenTexMats = new Set<THREE.Material>();
+
+    gltf.scene.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        const parentName = mesh.parent?.name || "";
+        const fullName = `${parentName} ${mesh.name}`;
+        const isLampMesh = fullName.includes("Lamp");
+        mesh.receiveShadow = !isLampMesh;
+        let canCast = !isLampMesh && shouldMeshCastShadow(fullName);
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const m of mats) {
+          const std = m as THREE.MeshStandardMaterial;
+          if (!std) continue;
+          if (std.map && !seenTexMats.has(std)) {
+            seenTexMats.add(std);
+            std.map.anisotropy = maxAniso;
+            this.texturedMaterials.push(std);
+          }
+          if (std.transparent) {
+            canCast = false;
+            // Keep vintage glass windows crisp and non-occluding
+            std.depthWrite = false;
+          }
+        }
+        mesh.castShadow = canCast;
+      }
+    });
+
+    // Collapse thousands of repeated static glTF primitives (lamps, trees, shelves, benches...)
+    // into spatially-chunked GPU InstancedMesh batches (~3,900 draw calls -> ~270 draw calls + frustum culling!).
+    this.batchStaticCampusMeshes(gltf.scene);
+
+    // Free Draco WASM worker threads now that campus.glb is decoded (YSM character GLBs don't use Draco)
+    if (this.dracoLoader) {
+      this.dracoLoader.dispose();
+      this.dracoLoader = null;
+    }
+
+    this.lightmaps.attachToObject(gltf.scene);
+    this.campusRoot = gltf.scene;
     this.scene.add(gltf.scene);
 
     this.interactables = new CampusInteractables(meta);
+    this.lightmaps.attachToObject(this.interactables.group);
+    this.atmosphere.registerReflectiveObject(this.interactables.group);
     this.scene.add(this.interactables.group);
 
-    this.callbacks.onLoadProgress("正在绑定 WebGPU 600 盏夜景光影体积与可见性剔除树...");
-    await this.lightmapSystem.loadAndApply(
-      optReport.staticMeshes,
-      optReport.instancedMeshes,
-      maxAniso,
+    this.decorManager = new CampusDecorManager(
+      meta,
+      this.nav,
+      this.interactables,
+      this.lightmaps,
+      () => this.markShadowDirty(),
     );
-    if (this.disposed) return meta;
-    this.lightmapSystem.attachProbeGridToObject(this.interactables.group);
+    this.scene.add(this.decorManager.group);
+    this.markShadowDirty();
 
-    // Register lamp & glass materials AFTER lightmap material upgrade so references match active materials
-    this.atmosphere.registerCampusLamps(
-      meta.lamps || [],
-      gltf.scene,
-      meta.rooms || [],
-      (x, z) => (this.nav ? this.nav.getZoneAt(x, z, 0.3).isIndoors : false),
-    );
-
-    // Build architectural 2D DDA + frustum + vertical slab + instanced culling system
-    const culler = new CampusVisibilityCuller(meta, this.nav);
-    for (const chunk of optReport.staticChunks) {
-      culler.registerStaticChunk(chunk);
+    // Single proximity-gated real planar mirror for WC sinks (0 ms cost outside WC!)
+    this.wcMirrorsMeta = meta.wc_mirrors || [];
+    if (this.wcMirrorsMeta.length > 0 && !this.wcMirrorReflector) {
+      const refl = new Reflector(new THREE.PlaneGeometry(2.16, 0.74), {
+        clipBias: 0.003,
+        textureWidth: 512,
+        textureHeight: 512,
+        color: 0xc2ced6,
+      });
+      refl.visible = false;
+      const origBeforeRender = refl.onBeforeRender.bind(refl);
+      refl.onBeforeRender = (renderer, scene, camera, geometry, material, group) => {
+        const localAv = this.avatars.get(this.localQq);
+        const wasHidden = Boolean(localAv && !localAv.root.visible);
+        if (wasHidden && localAv) localAv.root.visible = true;
+        origBeforeRender(renderer, scene, camera, geometry, material, group);
+        if (wasHidden && localAv) localAv.root.visible = false;
+      };
+      this.wcMirrorReflector = refl;
+      this.scene.add(refl);
     }
-    for (const pool of optReport.instancedPools) {
-      culler.registerInstancedPool(pool);
-    }
-    this.interactables.registerWithCuller(culler);
-    this.culler = culler;
-
-    this.optInstancedMeshes =
-      optReport.instancedMeshCount + this.interactables.getInstancedMeshes().length;
-    this.optStaticMeshes = optReport.staticMeshCount;
-    this.atmosphere.invalidateShadows();
 
     this.localPos.set(
       meta.default_spawn[0],
@@ -535,15 +882,414 @@ export class CampusWorld {
       localAvatar.root.rotation.y = this.localRotY;
     }
     this.emitCurrentZone();
+
+    // Pre-compile WebGL shaders during the loading screen to eliminate first-turn frame stutters
+    this.callbacks.onLoadProgress("正在预编译着色器与光影管线...");
+    try {
+      if (typeof this.renderer.compileAsync === "function") {
+        await this.renderer.compileAsync(this.scene, this.camera);
+      } else {
+        this.renderer.compile(this.scene, this.camera);
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+    if (this.disposed) return meta;
+
     this.callbacks.onReady(meta);
     return meta;
   }
 
+  /**
+   * Batches repeated static meshes (same BufferGeometry + Material + shadow flags) into
+   * GPU-instanced Three.InstancedMesh objects. High-poly batches (>30k total tris, e.g. trees/lamps)
+   * are split into 60m×60m spatial chunks so Three.js frustum culling drops off-screen geometry.
+   */
+  private batchStaticCampusMeshes(root: THREE.Object3D): void {
+    root.updateMatrixWorld(true);
+    const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    this.treeLodPairs.length = 0;
+
+    // 1. Extract optional __LOD1_* decimated proxy templates exported by Blender (hidden from scene)
+    const lod1Templates = new Map<string, Map<string, THREE.BufferGeometry>>();
+    const lod1NodesToRemove: THREE.Object3D[] = [];
+    root.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const m = obj as THREE.Mesh;
+      const pName = m.parent?.name || "";
+      const rawName = pName.startsWith("__LOD1_") ? pName : m.name.startsWith("__LOD1_") ? m.name : "";
+      if (!rawName) return;
+      const baseKey = rawName.replace(/^__LOD1_/, "").replace(/\.\d+$/, "");
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (mat && m.geometry) {
+        let byMat = lod1Templates.get(baseKey);
+        if (!byMat) {
+          byMat = new Map();
+          lod1Templates.set(baseKey, byMat);
+        }
+        byMat.set(mat.uuid, m.geometry);
+      }
+      lod1NodesToRemove.push(pName.startsWith("__LOD1_") && m.parent ? m.parent : m);
+    });
+    for (const node of lod1NodesToRemove) {
+      node.parent?.remove(node);
+    }
+
+    const groups = new Map<string, THREE.Mesh[]>();
+
+    root.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        return;
+      }
+      const mesh = obj as THREE.Mesh;
+      if (Array.isArray(mesh.material) || !mesh.geometry || !mesh.material) return;
+      const key = `${mesh.geometry.uuid}|${mesh.material.uuid}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}`;
+      let list = groups.get(key);
+      if (!list) {
+        list = [];
+        groups.set(key, list);
+      }
+      list.push(mesh);
+    });
+
+    const localMat = new THREE.Matrix4();
+    const posTmp = new THREE.Vector3();
+    let collapsedMeshes = 0;
+    let createdBatches = 0;
+
+    const findLod1Geo = (mesh: THREE.Mesh): THREE.BufferGeometry | null => {
+      const mat = mesh.material as THREE.Material;
+      const candidates = [
+        (mesh.geometry.name || "").replace(/\.\d+$/, ""),
+        (mesh.parent?.name || "").replace(/\.\d+$/, ""),
+        (mesh.name || "").replace(/\.\d+$/, ""),
+      ];
+      for (const c of candidates) {
+        for (const [k, map] of lod1Templates) {
+          if (c.includes(k)) {
+            const g = map.get(mat.uuid);
+            if (g) return g;
+          }
+        }
+      }
+      return null;
+    };
+
+    const createInstancedBatch = (meshes: THREE.Mesh[], suffix: string) => {
+      const first = meshes[0];
+      const inst = new THREE.InstancedMesh(first.geometry, first.material, meshes.length);
+      inst.name = `${first.parent?.name || first.name || "Batch"}_${suffix}_${meshes.length}`;
+      inst.castShadow = first.castShadow;
+      inst.receiveShadow = first.receiveShadow;
+      for (let i = 0; i < meshes.length; i++) {
+        localMat.multiplyMatrices(rootInv, meshes[i].matrixWorld);
+        inst.setMatrixAt(i, localMat);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingBox();
+      inst.computeBoundingSphere();
+      inst.frustumCulled = true;
+      root.add(inst);
+      createdBatches += 1;
+
+      // Pair with decimated LOD1 chunk if available (auto-swapped at >= 58m from camera!)
+      const lod1Geo = findLod1Geo(first);
+      if (lod1Geo && inst.boundingSphere) {
+        const instLod1 = new THREE.InstancedMesh(lod1Geo, first.material, meshes.length);
+        instLod1.name = `${inst.name}_LOD1`;
+        instLod1.castShadow = false;
+        instLod1.receiveShadow = first.receiveShadow;
+        instLod1.instanceMatrix.copy(inst.instanceMatrix);
+        instLod1.instanceMatrix.needsUpdate = true;
+        instLod1.boundingBox = inst.boundingBox?.clone() ?? null;
+        instLod1.boundingSphere = inst.boundingSphere.clone();
+        instLod1.frustumCulled = true;
+        instLod1.visible = false;
+        root.add(instLod1);
+        const switchDist = 58 + inst.boundingSphere.radius * 0.45;
+        this.treeLodPairs.push({
+          lod0: inst,
+          lod1: instLod1,
+          center: inst.boundingSphere.center.clone(),
+          switchDistSq: switchDist * switchDist,
+        });
+      }
+    };
+
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const firstGeo = list[0].geometry;
+      const trisPerMesh = firstGeo.index
+        ? firstGeo.index.count / 3
+        : (firstGeo.attributes.position?.count || 0) / 3;
+      const totalGroupTris = trisPerMesh * list.length;
+
+      // Partition heavy instanced groups (trees, lamps, shrubs, shelves) into 60m spatial chunks
+      // so off-camera instances are frustum-culled instead of rasterized from across the campus.
+      if (totalGroupTris > 30000 && list.length >= 16) {
+        const CHUNK_M = 60;
+        const cells = new Map<string, THREE.Mesh[]>();
+        for (let i = 0; i < list.length; i++) {
+          posTmp.setFromMatrixPosition(list[i].matrixWorld);
+          const ck = `${Math.floor(posTmp.x / CHUNK_M)}_${Math.floor(posTmp.z / CHUNK_M)}`;
+          let bucket = cells.get(ck);
+          if (!bucket) {
+            bucket = [];
+            cells.set(ck, bucket);
+          }
+          bucket.push(list[i]);
+        }
+        for (const [ck, bucket] of cells) {
+          createInstancedBatch(bucket, `Chunk${ck}`);
+        }
+      } else {
+        createInstancedBatch(list, "Instanced");
+      }
+
+      for (let i = 0; i < list.length; i++) {
+        list[i].parent?.remove(list[i]);
+      }
+      collapsedMeshes += list.length;
+    }
+
+    // Prune now-empty container nodes so per-frame frustum traversal stays lean
+    const pruneEmpty = (node: THREE.Object3D): void => {
+      for (let i = node.children.length - 1; i >= 0; i--) {
+        const child = node.children[i];
+        pruneEmpty(child);
+        if (
+          !(child as THREE.Mesh).isMesh &&
+          !(child as THREE.Light).isLight &&
+          child.children.length === 0
+        ) {
+          node.remove(child);
+        }
+      }
+    };
+    pruneEmpty(root);
+
+    if (createdBatches > 0) {
+      console.info(
+        `[Perf] Instanced batching collapsed ${collapsedMeshes} meshes into ${createdBatches} InstancedMesh draw calls`,
+      );
+    }
+  }
+
+  getDecorManager(): CampusDecorManager | null {
+    return this.decorManager;
+  }
+
+  getCamera(): THREE.PerspectiveCamera {
+    return this.camera;
+  }
+
+  getCanvas(): HTMLCanvasElement {
+    return this.canvas;
+  }
+
+  addSceneHelper(obj: THREE.Object3D): void {
+    this.scene.add(obj);
+  }
+
+  enterDecorView(grid: RoomGridSpec): void {
+    this.releasePointerLock();
+    this.keys.clear();
+    this.decorMode = true;
+    this.modalOpen = true;
+    this.nameplateLayer.style.display = "none";
+
+    const b = grid.room.bounds_three;
+    const cx = (b.minX + b.maxX) * 0.5;
+    const cz = (b.minZ + b.maxZ) * 0.5;
+    const roomW = Math.max(4, b.maxX - b.minX);
+    const roomD = Math.max(4, b.maxZ - b.minZ);
+    const vFovRad = (this.camera.fov * Math.PI) / 180;
+    const tanHalfV = Math.tan(vFovRad * 0.5);
+    const tanHalfH = tanHalfV * Math.max(0.8, this.camera.aspect);
+    // Fit entire room cleanly inside the 90° top-down view with breathing room for top/bottom UI bars
+    const fitH = (roomD * 0.72) / tanHalfV;
+    const fitW = (roomW * 0.62) / tanHalfH;
+
+    this.decorTarget.set(cx, grid.floorY, cz);
+    this.decorYaw = 0; // North up, East right (matches 2D floorplan!)
+    this.decorDist = Math.max(7.5, Math.min(22.0, Math.max(fitH, fitW)));
+
+    // Horizontal ceiling cutaway clipping plane at floorY + 2.75m so ceiling & upper floors stay hidden
+    this.renderer.localClippingEnabled = true;
+    this.renderer.clippingPlanes = [
+      new THREE.Plane(new THREE.Vector3(0, -1, 0), grid.floorY + 2.75),
+    ];
+
+    const localAv = this.avatars.get(this.localQq);
+    if (localAv) localAv.root.visible = true;
+
+    // Snap camera immediately to 90° top-down view
+    this.camera.up.set(-Math.sin(this.decorYaw), 0, -Math.cos(this.decorYaw));
+    this.camera.position.set(cx, grid.floorY + this.decorDist, cz);
+    this.camera.lookAt(this.decorTarget);
+  }
+
+  orbitDecorView(dYaw: number, dZoom = 0): void {
+    if (!this.decorMode) return;
+    this.decorYaw += dYaw;
+    if (dZoom !== 0) {
+      this.decorDist = Math.max(5.5, Math.min(24.0, this.decorDist + dZoom));
+    }
+  }
+
+  exitDecorView(): void {
+    this.decorMode = false;
+    this.modalOpen = false;
+    this.camera.up.set(0, 1, 0);
+    this.renderer.clippingPlanes = [];
+    this.renderer.localClippingEnabled = false;
+    this.nameplateLayer.style.display = this.photoMode === "off" ? "block" : "none";
+    const localAv = this.avatars.get(this.localQq);
+    if (localAv && this.photoMode === "off" && !this.map3DMode && !this.instrumentMode) {
+      localAv.root.visible = false;
+    }
+  }
+
+  // ==================== Phase 4: Musical Instrument Performance Stage ====================
+  enterInstrumentPerformance(
+    instrument: InstrumentKind,
+    roomKey: string,
+    itemId: string,
+  ): void {
+    this.releasePointerLock();
+    this.keys.clear();
+    this.modalOpen = true;
+    this.instrumentMode = true;
+    this.instrumentAutoSeated = false;
+
+    const localAv = this.avatars.get(this.localQq);
+    if (instrument === "piano" || instrument === "drum") {
+      const seatSpot = this.interactables?.findSeatSpotForItem(roomKey, itemId);
+      if (seatSpot) {
+        const alreadyHere = this.isSeated && this.seatedChairId === seatSpot.chairId;
+        this.instrumentAutoSeated = !alreadyHere;
+        if (!alreadyHere) {
+          this.sitAtSpot(seatSpot);
+        }
+      }
+      const facing = this.seatedBodyRotY ?? this.localRotY;
+      // 3/4 side-rear stage camera so it stays inside the room even if piano is against a wall
+      const camYaw = facing + Math.PI * 0.72;
+      const dist = 1.95;
+      this.instrumentCamTarget.set(
+        this.localPos.x + Math.sin(facing) * 0.28,
+        this.localPos.y + 0.92,
+        this.localPos.z + Math.cos(facing) * 0.28,
+      );
+      this.instrumentCamPos.set(
+        this.localPos.x + Math.sin(camYaw) * dist,
+        this.localPos.y + 1.56,
+        this.localPos.z + Math.cos(camYaw) * dist,
+      );
+    } else {
+      // Guitar: stand up if seated, take guitar off stand & hold across character torso
+      if (this.isSeated) {
+        this.standUp();
+      }
+      this.activeGuitarStand = { roomKey, itemId };
+      this.decorManager?.setGuitarTaken(roomKey, itemId, true);
+      localAv?.setHeldGuitar(true);
+      const facing = this.localRotY;
+      const camYaw = facing + 0.34;
+      const dist = 1.82;
+      this.instrumentCamTarget.set(
+        this.localPos.x,
+        this.localPos.y + 1.02,
+        this.localPos.z,
+      );
+      this.instrumentCamPos.set(
+        this.localPos.x + Math.sin(camYaw) * dist,
+        this.localPos.y + 1.38,
+        this.localPos.z + Math.cos(camYaw) * dist,
+      );
+    }
+
+    if (localAv) {
+      localAv.root.visible = true;
+    }
+  }
+
+  exitInstrumentPerformance(): void {
+    if (!this.instrumentMode) return;
+    this.instrumentMode = false;
+    this.modalOpen = false;
+
+    const localAv = this.avatars.get(this.localQq);
+    if (this.activeGuitarStand) {
+      this.decorManager?.setGuitarTaken(
+        this.activeGuitarStand.roomKey,
+        this.activeGuitarStand.itemId,
+        false,
+      );
+      this.activeGuitarStand = null;
+      localAv?.setHeldGuitar(false);
+    }
+
+    if (this.instrumentAutoSeated) {
+      this.instrumentAutoSeated = false;
+      this.standUp();
+    }
+
+    if (localAv && this.photoMode === "off" && !this.map3DMode && !this.decorMode) {
+      localAv.root.visible = false;
+    }
+  }
+
+  applyPlayerInstrumentState(
+    qq: string,
+    instrument: InstrumentKind | null,
+    roomKey = "",
+    itemId = "",
+  ): void {
+    if (qq === this.localQq) return;
+    const prev = this.remoteInstruments.get(qq);
+    if (prev && prev.instrument === "guitar") {
+      this.decorManager?.setGuitarTaken(prev.roomKey, prev.itemId, false);
+    }
+    const av = this.avatars.get(qq);
+    if (!instrument) {
+      this.remoteInstruments.delete(qq);
+      av?.setHeldGuitar(false);
+      return;
+    }
+    const state: PlayerInstrumentState = { qq, instrument, roomKey, itemId };
+    this.remoteInstruments.set(qq, state);
+    if (instrument === "guitar") {
+      this.decorManager?.setGuitarTaken(roomKey, itemId, true);
+      av?.setHeldGuitar(true);
+    } else {
+      av?.setHeldGuitar(false);
+    }
+  }
+
+  /** Pulses avatar performance feedback and returns world distance to local player (meters). */
+  pulsePlayerInstrument(qq: string, icon: string): number {
+    const av = this.avatars.get(qq);
+    if (!av) return 999;
+    av.pulseInstrumentMotion();
+    av.showEmoteSticker(icon, 1100);
+    if (qq === this.localQq) return 0;
+    return Math.hypot(
+      av.root.position.x - this.localPos.x,
+      av.root.position.y - this.localPos.y,
+      av.root.position.z - this.localPos.z,
+    );
+  }
+
   // ==================== Doors & Phase 3 Sync Helpers ====================
-  setDoorOpen(doorId: string, open: boolean): void {
+  setDoorOpen(doorId: string, open: boolean, playSound = false): void {
     this.nav?.setDoorOpen(doorId, open);
     this.interactables?.setDoorOpen(doorId, open);
-    this.atmosphere?.invalidateShadows();
+    this.markShadowDirty();
+    if (playSound) {
+      this.ambientAudio.playDoorToggle(open);
+    }
     // Refresh prompt text immediately if player is standing next to this door
     this.lastSpotLabel = "";
   }
@@ -568,30 +1314,59 @@ export class CampusWorld {
     return this.interactables?.getPhotoWallEntries() || [];
   }
 
+  isPlayerSeated(): boolean {
+    return this.isSeated;
+  }
+
   sitAtSpot(spot: CampusInteractSpot): void {
+    const fallbackStand = this.localPos.clone();
     this.localPos.set(spot.pos.x, spot.pos.y, spot.pos.z);
     if (spot.seatRotY !== undefined) this.localRotY = spot.seatRotY;
     this.verticalVel = 0;
     this.isGrounded = true;
     const act = spot.seatAction || "Act_Sit";
     this.manualPose = act;
+    this.isSeated = true;
     this.seatedChairId = spot.chairId || null;
-    this.seatedStandPos = spot.standPos ? spot.standPos.clone() : null;
+    this.seatedStandPos = spot.standPos ? spot.standPos.clone() : fallbackStand;
     this.seatedY = spot.pos.y;
+    this.seatedBodyRotY = spot.seatRotY !== undefined ? spot.seatRotY : this.localRotY;
+    if (act === "Act_Lie") {
+      this.fpPitch = 0.28;
+    }
     this.nav?.setSeatedChairId(this.seatedChairId);
     this.setLocalAction(act);
+    this.ambientAudio.playSeatTransition(true);
+    // Force seat prompt to immediately switch to "[R] 起身"
+    this.lastSeatId = "";
+    this.lastSeatLabel = "";
+    this.forceEmitState();
+  }
+
+  standUp(): void {
+    if (!this.isSeated && !this.seatedChairId && !this.seatedStandPos) return;
+    if (this.seatedStandPos) {
+      this.localPos.copy(this.seatedStandPos);
+    }
+    this.isSeated = false;
+    this.seatedChairId = null;
+    this.seatedStandPos = null;
+    this.seatedY = null;
+    this.seatedBodyRotY = null;
+    this.nav?.setSeatedChairId(null);
+    if (this.manualPose === "Act_Sit" || this.manualPose === "Act_Lie") {
+      this.manualPose = null;
+    }
+    this.setLocalAction("Act_Idle");
+    this.ambientAudio.playSeatTransition(false);
+    this.lastSeatId = "";
+    this.lastSeatLabel = "";
+    this.emitCurrentZone();
     this.forceEmitState();
   }
 
   private standUpFromChair(): void {
-    if (!this.seatedChairId && !this.seatedStandPos) return;
-    if (this.seatedStandPos) {
-      this.localPos.copy(this.seatedStandPos);
-    }
-    this.seatedChairId = null;
-    this.seatedStandPos = null;
-    this.seatedY = null;
-    this.nav?.setSeatedChairId(null);
+    this.standUp();
   }
 
   releasePointerLock(): void {
@@ -665,7 +1440,7 @@ export class CampusWorld {
       isLocal,
       this.gltfLoader,
       this.nameplateLayer,
-      (mat) => this.lightmapSystem.attachProbeGridToMaterial(mat),
+      (modelRoot) => this.lightmaps.attachToObject(modelRoot),
     );
     // Pure First-Person: hide local body from main camera (Layer 0) while STILL casting real 3D shadows (Layer 2)!
     if (isLocal && this.photoMode === "off") {
@@ -680,6 +1455,11 @@ export class CampusWorld {
   }
 
   removeAvatar(qq: string): void {
+    const prevInst = this.remoteInstruments.get(qq);
+    if (prevInst && prevInst.instrument === "guitar") {
+      this.decorManager?.setGuitarTaken(prevInst.roomKey, prevInst.itemId, false);
+    }
+    this.remoteInstruments.delete(qq);
     const av = this.avatars.get(qq);
     if (!av) return;
     this.scene.remove(av.root);
@@ -726,8 +1506,12 @@ export class CampusWorld {
     };
   }
 
+  getOnlineCount(): number {
+    return Math.max(1, this.avatars.size);
+  }
+
   projectWorldToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
-    const v = new THREE.Vector3(x, y, z);
+    const v = this.tmpVecA.set(x, y, z);
     v.project(this.camera);
     const visible = v.z < 1 && v.x >= -1.15 && v.x <= 1.15 && v.y >= -1.15 && v.y <= 1.15;
     return {
@@ -740,7 +1524,7 @@ export class CampusWorld {
   setVirtualKey(code: string, down: boolean): void {
     if (down) {
       this.keys.add(code);
-      if (code === "Space" && this.isGrounded && !this.modalOpen && !this.map3DMode) {
+      if (code === "Space" && this.isGrounded && !this.isSeated && !this.modalOpen && !this.map3DMode) {
         this.triggerLocalAction("Act_Jump");
       }
     } else {
@@ -761,8 +1545,8 @@ export class CampusWorld {
       clearTimeout(this.actionRevertTimer);
       this.actionRevertTimer = null;
     }
-    if (this.seatedChairId && action === "Act_Lie") {
-      this.standUpFromChair();
+    if (this.isSeated && action === "Act_Lie") {
+      this.standUp();
     }
     this.manualPose = action;
     this.setLocalAction(action);
@@ -771,8 +1555,13 @@ export class CampusWorld {
     this.actionRevertTimer = window.setTimeout(() => {
       this.actionRevertTimer = null;
       if (this.manualPose === action) {
-        this.manualPose = null;
-        this.setLocalAction("Act_Idle");
+        if (this.isSeated) {
+          this.manualPose = "Act_Sit";
+          this.setLocalAction("Act_Sit");
+        } else {
+          this.manualPose = null;
+          this.setLocalAction("Act_Idle");
+        }
         this.forceEmitState();
       }
     }, durationMs);
@@ -830,8 +1619,7 @@ export class CampusWorld {
       return;
     }
     if (action === "Act_Jump") {
-      if (this.isGrounded) {
-        this.standUpFromChair();
+      if (this.isGrounded && !this.isSeated) {
         this.verticalVel = 4.6;
         this.isGrounded = false;
         this.manualPose = null;
@@ -901,7 +1689,7 @@ export class CampusWorld {
     this.photoMode = mode;
     const localAv = this.avatars.get(this.localQq);
     if (mode === "off") {
-      this.camera.fov = 64;
+      this.camera.fov = this.baseFov;
       this.camera.updateProjectionMatrix();
       this.photoHeightOffset = 0;
       this.photoExposureScale = 1.0;
@@ -1021,9 +1809,10 @@ export class CampusWorld {
   }
 
   private forceEmitState(): void {
+    const bodyRot = this.isSeated && this.seatedBodyRotY !== null ? this.seatedBodyRotY : this.localRotY;
     this.callbacks.onLocalStateEmit(
       [this.localPos.x, this.localPos.y, this.localPos.z],
-      this.localRotY,
+      bodyRot,
       this.currentAction,
       this.currentExpr,
     );
@@ -1040,6 +1829,18 @@ export class CampusWorld {
       this.lastZone = zInfo.zoneLabel;
       this.callbacks.onZoneChange(zInfo.zoneLabel);
     }
+    this.checkDecoratableRoom();
+  }
+
+  private checkDecoratableRoom(): void {
+    if (!this.nav || !this.callbacks.onDecoratableRoomChange) return;
+    const rm = this.nav.getRoomAt(this.localPos.x, this.localPos.z, this.localPos.y);
+    const decorRm = rm && rm.decoratable ? rm : null;
+    const key = decorRm ? `${decorRm.floor}F_${decorRm.name}` : "";
+    if (key !== this.lastDecorRoomKey) {
+      this.lastDecorRoomKey = key;
+      this.callbacks.onDecoratableRoomChange(decorRm);
+    }
   }
 
   private isTypingInInput(): boolean {
@@ -1050,10 +1851,11 @@ export class CampusWorld {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    this.ambientAudio.unlock();
     if (this.isTypingInInput() || this.modalOpen) return;
     const code = e.code;
     this.keys.add(code);
-    if (code === "Space" && this.isGrounded) {
+    if (code === "Space" && this.isGrounded && !this.isSeated) {
       e.preventDefault();
       this.triggerLocalAction("Act_Jump");
     }
@@ -1069,6 +1871,7 @@ export class CampusWorld {
   };
 
   private onMouseDown = (e: MouseEvent) => {
+    this.ambientAudio.unlock();
     if (e.button === 0 || e.button === 2) {
       this.isDragging = true;
       this.lastMouseX = e.clientX;
@@ -1200,7 +2003,20 @@ export class CampusWorld {
   private onResize = () => {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    const profile = QUALITY_PROFILES[this.graphicsQuality];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dprCap));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+
+  private onVisibilityChange = () => {
+    this.isPageHidden = document.hidden;
+    if (this.isPageHidden) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    } else if (!this.disposed && this.rafId === 0) {
+      this.clock.getDelta();
+      this.animate();
+    }
   };
 
   private bindInputEvents(): void {
@@ -1210,6 +2026,7 @@ export class CampusWorld {
     window.addEventListener("mouseup", this.onMouseUp);
     window.addEventListener("mousemove", this.onMouseMove);
     document.addEventListener("pointerlockchange", this.onPointerLockChange);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.canvas.addEventListener("mousedown", this.onMouseDown);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: true });
     this.canvas.addEventListener("contextmenu", this.onContextMenu);
@@ -1217,6 +2034,18 @@ export class CampusWorld {
     this.canvas.addEventListener("touchmove", this.onTouchMove, { passive: true });
     this.canvas.addEventListener("touchend", this.onTouchEnd, { passive: true });
     this.canvas.addEventListener("touchcancel", this.onTouchEnd, { passive: true });
+  }
+
+  private detectFootstepSurface(): FootstepSurface {
+    const z = this.lastZone || "";
+    if (z.includes("和室")) return "tatami";
+    if (z.includes("操场")) return "track";
+    if (z.includes("中庭") || z.includes("走廊") || z.includes("大厅") || z.includes("WC") || z.includes("连廊")) {
+      return "stone";
+    }
+    if (this.isIndoors) return "wood";
+    if (z.includes("道路") || z.includes("停车")) return "asphalt";
+    return "grass";
   }
 
   private updateLocalMovement(dt: number): void {
@@ -1227,6 +2056,7 @@ export class CampusWorld {
       !this.isTypingInInput() &&
       !this.modalOpen &&
       !this.map3DMode &&
+      !this.isSeated &&
       this.photoMode !== "selfie";
 
     // Both WASD and Arrow keys move relative to character's own facing (no arrow-key turning!)
@@ -1249,6 +2079,8 @@ export class CampusWorld {
     this.currentFloor = initZone.floor;
     this.isIndoors = initZone.isIndoors;
 
+    const prevPosX = this.localPos.x;
+    const prevPosZ = this.localPos.z;
     if (isMoving) {
       this.manualPose = null;
       this.standUpFromChair();
@@ -1287,6 +2119,7 @@ export class CampusWorld {
           this.lastZone = res.zoneLabel;
           this.callbacks.onZoneChange(res.zoneLabel);
         }
+        this.checkDecoratableRoom();
         if (res.blockedReason && Date.now() - this.lastBlockedToastAt > 1600) {
           this.lastBlockedToastAt = Date.now();
           this.callbacks.onLockedNotice(res.blockedReason);
@@ -1301,6 +2134,12 @@ export class CampusWorld {
       this.verticalVel -= 14.0 * dt;
       this.localPos.y += this.verticalVel * dt;
       if (this.localPos.y <= groundY) {
+        if (this.verticalVel < -1.5) {
+          if (this.headBobEnabled) {
+            this.landingDip = Math.min(0.085, Math.abs(this.verticalVel) * 0.014);
+          }
+          this.ambientAudio.playLanding(this.detectFootstepSurface(), this.verticalVel);
+        }
         this.localPos.y = groundY;
         this.verticalVel = 0;
         this.isGrounded = true;
@@ -1308,6 +2147,25 @@ export class CampusWorld {
     } else {
       this.localPos.y += (groundY - this.localPos.y) * Math.min(1, dt * 15);
     }
+
+    const movedStepDist = Math.hypot(this.localPos.x - prevPosX, this.localPos.z - prevPosZ);
+    this.ambientAudio.tickMovement(
+      movedStepDist,
+      isRunning && moveForward > 0,
+      this.isGrounded,
+      this.detectFootstepSurface(),
+    );
+
+    // Subtle natural first-person walking/running head-bob & landing cushion
+    if (this.headBobEnabled && isMoving && this.isGrounded && this.photoMode === "off" && !this.decorMode && !this.map3DMode && !this.instrumentMode) {
+      const bobFreq = isRunning && moveForward > 0 ? 11.5 : 8.2;
+      const targetAmp = isRunning && moveForward > 0 ? 0.042 : 0.024;
+      this.headBobPhase += dt * bobFreq;
+      this.headBobAmp += (targetAmp - this.headBobAmp) * Math.min(1, dt * 10);
+    } else {
+      this.headBobAmp += (0 - this.headBobAmp) * Math.min(1, dt * 12);
+    }
+    this.landingDip += (0 - this.landingDip) * Math.min(1, dt * 11);
 
     if (!this.isGrounded) {
       this.setLocalAction("Act_Jump");
@@ -1320,13 +2178,26 @@ export class CampusWorld {
     }
 
     localAv.root.position.copy(this.localPos);
-    localAv.root.rotation.y = this.localRotY;
+    // Keep seated/lying body cleanly aligned with the chair or bed while camera looks around freely
+    localAv.root.rotation.y =
+      this.isSeated && this.seatedBodyRotY !== null ? this.seatedBodyRotY : this.localRotY;
 
     // Smooth smartphone pull-out focus ease
     this.phoneFocusLerp += (this.phoneOpenTarget - this.phoneFocusLerp) * Math.min(1, dt * 9);
 
-    // ==================== Camera Placement (3D Map / Photo Modes / First-Person) ====================
-    if (this.map3DMode) {
+    // ==================== Camera Placement (Decor 90° Top-Down / Instrument Stage / 3D Map / Photo / First-Person) ====================
+    if (this.decorMode) {
+      this.camera.up.set(-Math.sin(this.decorYaw), 0, -Math.cos(this.decorYaw));
+      this.camera.position.lerp(
+        this.tmpVecA.set(this.decorTarget.x, this.decorTarget.y + this.decorDist, this.decorTarget.z),
+        1 - Math.exp(-14 * dt),
+      );
+      this.camera.lookAt(this.decorTarget);
+    } else if (this.instrumentMode) {
+      this.camera.up.set(0, 1, 0);
+      this.camera.position.lerp(this.instrumentCamPos, 1 - Math.exp(-10 * dt));
+      this.camera.lookAt(this.instrumentCamTarget);
+    } else if (this.map3DMode) {
       const cx =
         this.map3DTarget.x +
         Math.sin(this.map3DYaw) * Math.cos(this.map3DPitch) * this.map3DDist;
@@ -1334,13 +2205,13 @@ export class CampusWorld {
       const cz =
         this.map3DTarget.z +
         Math.cos(this.map3DYaw) * Math.cos(this.map3DPitch) * this.map3DDist;
-      this.camera.position.lerp(this.tmpCamTarget.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
+      this.camera.position.lerp(this.tmpVecA.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
       this.camera.lookAt(this.map3DTarget);
     } else if (this.photoMode === "tripod") {
       this.camera.position.lerp(this.tripodPos, 1 - Math.exp(-16 * dt));
       this.camera.lookAt(this.tripodLookAt);
     } else if (this.photoMode === "selfie") {
-      const lookTarget = this.tmpLookTarget.set(
+      const lookTarget = this.tmpVecA.set(
         this.localPos.x,
         this.localPos.y + 1.38 + this.photoHeightOffset,
         this.localPos.z,
@@ -1351,30 +2222,38 @@ export class CampusWorld {
       const camZ =
         lookTarget.z + Math.cos(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDistance;
       this.camera.position.lerp(
-        this.tmpCamTarget.set(camX, Math.max(groundY + 0.35, camY), camZ),
+        this.tmpVecB.set(camX, Math.max(groundY + 0.35, camY), camZ),
         1 - Math.exp(-16 * dt),
       );
       this.camera.lookAt(lookTarget);
     } else {
       // Pure First-Person View OR Rear Phone Camera (shoot forward!)
-      const baseEye =
-        this.currentAction === "Act_Lie"
-          ? 0.65
-          : this.currentAction === "Act_Sit"
-            ? 1.18
-            : 1.56;
-      const eye = this.tmpEye.set(
-        this.localPos.x,
+      const isLying = this.currentAction === "Act_Lie";
+      const baseEye = isLying ? 0.50 : this.currentAction === "Act_Sit" ? 1.18 : 1.56;
+      // When lying down, shift eye from feet origin toward pillow/head along -forward(bodyRot)
+      const lieRot = this.seatedBodyRotY ?? this.localRotY;
+      const lieHeadOffset = isLying ? 1.15 : 0;
+      const bobY =
+        this.photoMode === "off" && this.headBobEnabled
+          ? Math.sin(this.headBobPhase) * this.headBobAmp - this.landingDip
+          : 0;
+      const bobSide =
+        this.photoMode === "off" && this.headBobEnabled
+          ? Math.cos(this.headBobPhase * 0.5) * this.headBobAmp * 0.45
+          : 0;
+      const eye = this.tmpVecA.set(
+        this.localPos.x - Math.sin(lieRot) * lieHeadOffset - Math.cos(this.localRotY) * bobSide,
         this.localPos.y +
           baseEye +
+          bobY +
           (this.photoMode === "rear" ? this.photoHeightOffset : 0) -
           this.phoneFocusLerp * 0.08,
-        this.localPos.z,
+        this.localPos.z - Math.cos(lieRot) * lieHeadOffset + Math.sin(this.localRotY) * bobSide,
       );
       this.camera.position.copy(eye);
       const pitchWithPhone = this.fpPitch - this.phoneFocusLerp * 0.24;
       const cosP = Math.cos(pitchWithPhone);
-      const lookAt = this.tmpLookAt.set(
+      const lookAt = this.tmpVecB.set(
         eye.x + Math.sin(this.localRotY) * cosP * 5,
         eye.y + Math.sin(pitchWithPhone) * 5,
         eye.z + Math.cos(this.localRotY) * cosP * 5,
@@ -1382,15 +2261,36 @@ export class CampusWorld {
       this.camera.lookAt(lookAt);
     }
 
-    // Detect nearest 3D interactable spot (doors, front blackboards, rear photo walls, radio, seats)
-    if (this.interactables && this.callbacks.onNearbyInteractChange) {
-      const spot = this.interactables.findNearestSpot(this.localPos);
-      const sid = spot?.id || "";
-      const slabel = spot?.label || "";
-      if (sid !== this.lastSpotId || slabel !== this.lastSpotLabel) {
-        this.lastSpotId = sid;
-        this.lastSpotLabel = slabel;
-        this.callbacks.onNearbyInteractChange(spot);
+    // Detect nearby non-seat action spot ([E]) AND seat/bed spot ([R]) independently so
+    // seated players can interact with desktop items via [E] OR stand up via [R]!
+    if (this.interactables) {
+      const { actionSpot, seatSpot } = this.interactables.findNearestSpots(this.localPos);
+      if (this.callbacks.onNearbyInteractChange) {
+        const aid = actionSpot?.id || "";
+        const alabel = actionSpot?.label || "";
+        if (aid !== this.lastSpotId || alabel !== this.lastSpotLabel) {
+          this.lastSpotId = aid;
+          this.lastSpotLabel = alabel;
+          this.callbacks.onNearbyInteractChange(actionSpot);
+        }
+      }
+      if (this.callbacks.onNearbySeatChange) {
+        const activeSeat: CampusInteractSpot | null = this.isSeated
+          ? {
+              id: "__stand_up__",
+              kind: "seat",
+              label: "起身",
+              pos: this.localPos.clone(),
+              radius: 1.5,
+            }
+          : seatSpot;
+        const sid = activeSeat?.id || "";
+        const slabel = activeSeat?.label || "";
+        if (sid !== this.lastSeatId || slabel !== this.lastSeatLabel) {
+          this.lastSeatId = sid;
+          this.lastSeatLabel = slabel;
+          this.callbacks.onNearbySeatChange(activeSeat);
+        }
       }
     }
 
@@ -1418,13 +2318,52 @@ export class CampusWorld {
     this.syncAccumulator += dt;
     if (this.syncAccumulator >= 1 / 15) {
       this.syncAccumulator = 0;
+      const bodyRot = this.isSeated && this.seatedBodyRotY !== null ? this.seatedBodyRotY : this.localRotY;
       this.callbacks.onLocalStateEmit(
         [this.localPos.x, this.localPos.y, this.localPos.z],
-        this.localRotY,
+        bodyRot,
         this.currentAction,
         this.currentExpr,
       );
     }
+  }
+
+  private updateWcMirror(): void {
+    const refl = this.wcMirrorReflector;
+    if (!refl || this.wcMirrorsMeta.length === 0) return;
+
+    // Only activate the single reusable planar Reflector when the player is inside a WC near a sink
+    if (this.map3DMode || this.decorMode || !this.lastZone.includes("WC")) {
+      refl.visible = false;
+      return;
+    }
+
+    let best: WcMirrorMeta | null = null;
+    let bestDistSq = 6.5 * 6.5;
+    for (let i = 0; i < this.wcMirrorsMeta.length; i++) {
+      const m = this.wcMirrorsMeta[i];
+      if (m.floor !== this.currentFloor) continue;
+      const dx = m.pos[0] - this.localPos.x;
+      const dz = m.pos[2] - this.localPos.z;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestDistSq) {
+        bestDistSq = d2;
+        best = m;
+      }
+    }
+
+    if (!best) {
+      refl.visible = false;
+      return;
+    }
+
+    const key = `${best.floor}_${best.pos[0]}_${best.pos[2]}`;
+    if (key !== this.activeWcMirrorKey) {
+      this.activeWcMirrorKey = key;
+      refl.position.set(best.pos[0], best.pos[1], best.pos[2]);
+      refl.rotation.set(0, best.rotY, 0);
+    }
+    refl.visible = true;
   }
 
   private updatePrecipitation(dt: number): void {
@@ -1463,15 +2402,37 @@ export class CampusWorld {
     }
   }
 
-  private animate = () => {
-    if (this.disposed || !this.rendererReady) return;
-    const rawDt = this.clock.getDelta();
-    const dt = Math.min(0.05, rawDt);
+  private animate = (nowMs = performance.now()) => {
+    if (this.disposed || this.isPageHidden) {
+      this.rafId = 0;
+      return;
+    }
+    this.rafId = requestAnimationFrame(this.animate);
+
+    // Configurable FPS cap (e.g. 30 / 60 / 120 FPS; 0 = unlimited / native refresh rate)
+    if (this.targetFps > 0 && this.lastFrameTimestamp > 0) {
+      const minIntervalMs = 1000 / this.targetFps - 1.5;
+      if (nowMs - this.lastFrameTimestamp < minIntervalMs) {
+        return;
+      }
+    }
+    const frameStartMs = performance.now();
+    this.lastFrameTimestamp = nowMs;
+
+    const dt = Math.min(0.05, this.clock.getDelta());
     this.elapsedSec += dt;
     if (rawDt > 0.0005 && rawDt < 0.5) {
       const instMs = rawDt * 1000;
       this.frameMsSmoothed = this.frameMsSmoothed * 0.9 + instMs * 0.1;
       this.fpsSmoothed = 1000 / Math.max(0.5, this.frameMsSmoothed);
+    }
+
+    this.fpsFrames += 1;
+    this.fpsAccum += dt;
+    if (this.fpsAccum >= 0.5) {
+      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsFrames = 0;
+      this.fpsAccum = 0;
     }
 
     this.updateLocalMovement(dt);
@@ -1503,6 +2464,14 @@ export class CampusWorld {
     this.lastJstHour = sunState.jstHour;
     this.lightmapSystem.setNightFactor(sunState.nightFactor);
 
+    // Throttle astronomical sun calculation to 2 Hz (solar elevation moves ~0.004 deg/s)
+    if (this.elapsedSec - this.lastSunStateSec >= 0.5) {
+      this.lastSunStateSec = this.elapsedSec;
+      this.cachedSunState = computeTohokuSunState(new Date());
+    }
+    const sunState = this.cachedSunState;
+    const lightmapsReady = this.lightmaps.isReady();
+    this.lightmaps.setNightFactor(sunState.nightFactor);
     this.baseExposure = this.atmosphere.update({
       dt,
       elapsedSec: this.elapsedSec,
@@ -1520,38 +2489,76 @@ export class CampusWorld {
       hemiLight: this.hemiLight,
       ambientLight: this.ambientLight,
       scene: this.scene,
+      lightmapsReady,
     });
-    this.renderer.toneMappingExposure = this.baseExposure * this.photoExposureScale;
+    // Smooth eye-adaptation auto-exposure when stepping between sunlit outdoors and shaded interiors
+    const targetIndoorBoost = this.isIndoors ? 0.11 * sunState.dayFactor : 0;
+    this.indoorExposureBoost += (targetIndoorBoost - this.indoorExposureBoost) * Math.min(1, dt * 3.5);
+    this.renderer.toneMappingExposure =
+      (this.baseExposure + this.indoorExposureBoost) * this.photoExposureScale;
 
     this.updatePrecipitation(dt);
+    this.updateWcMirror();
+    this.interactables?.update(dt, this.elapsedSec);
 
-    // Multi-layer culling: Frustum + Floorplan DDA Wall Occlusion + Floor Slab + Distance + Per-Instance Compaction
-    this.culler?.update({
-      camera: this.camera,
-      playerPos: this.localPos,
-      playerFloor: this.currentFloor,
-      isIndoors: this.isIndoors,
-      map3DMode: this.map3DMode,
-      shadowPassActive: this.atmosphere.isShadowPassActive(),
-      shadowHalfSize: this.atmosphere.getShadowHalfSize(),
-    });
+    // Update ambient coastal breeze, ocean surf, nature chirps & rain soundscape (4 Hz)
+    if (this.elapsedSec - this.lastAmbientUpdateSec >= 0.25) {
+      this.lastAmbientUpdateSec = this.elapsedSec;
+      this.ambientAudio.updateEnvironment(
+        this.elapsedSec,
+        this.isIndoors,
+        this.currentWeather,
+        this.currentFloor === 4,
+        sunState.nightFactor > 0.5,
+      );
+    }
 
-    this.renderer.render(this.scene, this.camera);
-
-    if (this.perfHudVisible && this.perfHudEl) {
-      const nowMs = performance.now();
-      if (nowMs - this.lastPerfHudAt >= 250) {
-        this.lastPerfHudAt = nowMs;
-        const p = this.getPerfSnapshot();
-        this.perfHudEl.textContent =
-          `[${p.backend}] FPS ${p.fps} (${p.frameMs}ms) | DC ${p.drawCalls} | ` +
-          `Tris ${(p.triangles / 1000).toFixed(0)}k | ` +
-          `Inst ${p.instancedMeshes} (${p.instancedVisible}/${p.instancedTotal}) | ` +
-          `Chk ${p.staticChunksVisible}/${p.staticChunksTotal} | ` +
-          `JST ${p.jstHour.toFixed(1)}h`;
-        this.perfHudEl.dataset.campusPerf = JSON.stringify(p);
+    // Distance-based LOD swapping for distant tree chunks (4 Hz)
+    if (this.treeLodPairs.length > 0 && this.elapsedSec - this.lastLodUpdateSec >= 0.25) {
+      this.lastLodUpdateSec = this.elapsedSec;
+      const cx = this.camera.position.x;
+      const cy = this.camera.position.y;
+      const cz = this.camera.position.z;
+      for (let i = 0; i < this.treeLodPairs.length; i++) {
+        const pair = this.treeLodPairs[i];
+        const dx = pair.center.x - cx;
+        const dy = pair.center.y - cy;
+        const dz = pair.center.z - cz;
+        const useLod1 = dx * dx + dy * dy + dz * dz > pair.switchDistSq;
+        pair.lod0.visible = !useLod1;
+        pair.lod1.visible = useLod1;
       }
     }
+
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    let hasVisibleAvatars = false;
+    for (const av of this.avatars.values()) {
+      av.update(dt, this.camera, w, h);
+      if (av.root.visible) hasVisibleAvatars = true;
+    }
+
+    // Smart shadow-map scheduling: avoid re-rendering 1M+ tris into the shadow map every single frame
+    if (this.renderer.shadowMap.enabled) {
+      const sinceShadow = this.elapsedSec - this.lastShadowUpdateSec;
+      const doorsMoving = this.interactables?.hasActiveDoorMotion() ?? false;
+      const needShadowRefresh =
+        this.shadowDirty ||
+        (doorsMoving && sinceShadow >= 0.05) ||
+        (hasVisibleAvatars && sinceShadow >= 0.066) ||
+        sinceShadow >= 10.0;
+      if (needShadowRefresh) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.shadowDirty = false;
+        this.lastShadowUpdateSec = this.elapsedSec;
+      }
+    }
+
+    this.renderer.render(this.scene, this.camera);
+    this.lastRenderDrawCalls = this.renderer.info.render.calls;
+    this.lastRenderTriangles = this.renderer.info.render.triangles;
+    const cpuFrameMs = performance.now() - frameStartMs;
+    this.smoothedFrameMs = this.smoothedFrameMs * 0.9 + cpuFrameMs * 0.1;
   };
 
   dispose(): void {
@@ -1560,6 +2567,54 @@ export class CampusWorld {
       void this.renderer.setAnimationLoop(null);
     }
     if (this.weatherRefreshTimer !== null) clearInterval(this.weatherRefreshTimer);
+    if (this.dracoLoader) {
+      this.dracoLoader.dispose();
+      this.dracoLoader = null;
+    }
+    this.interactables?.dispose();
+    this.ambientAudio.dispose();
+    this.lightmaps.dispose();
+    if (this.rainLines) {
+      this.rainLines.geometry.dispose();
+      (this.rainLines.material as THREE.Material).dispose();
+      this.rainLines = null;
+    }
+    if (this.snowPoints) {
+      this.snowPoints.geometry.dispose();
+      (this.snowPoints.material as THREE.Material).dispose();
+      this.snowPoints = null;
+    }
+    if (this.campusRoot) {
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      this.campusRoot.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const m = obj as THREE.Mesh;
+        if (m.geometry && !disposedGeos.has(m.geometry)) {
+          disposedGeos.add(m.geometry);
+          m.geometry.dispose();
+        }
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (mat && !disposedMats.has(mat)) {
+            disposedMats.add(mat);
+            const std = mat as THREE.MeshStandardMaterial;
+            std.map?.dispose();
+            std.normalMap?.dispose();
+            std.roughnessMap?.dispose();
+            std.metalnessMap?.dispose();
+            std.aoMap?.dispose();
+            mat.dispose();
+          }
+        }
+      });
+      this.campusRoot = null;
+    }
+    if (this.wcMirrorReflector) {
+      this.wcMirrorReflector.geometry.dispose();
+      this.wcMirrorReflector.dispose();
+      this.wcMirrorReflector = null;
+    }
     this.atmosphere.dispose();
     this.lightmapSystem.dispose();
     window.removeEventListener("keydown", this.onPerfKeyDown);
@@ -1573,6 +2628,7 @@ export class CampusWorld {
     window.removeEventListener("mouseup", this.onMouseUp);
     window.removeEventListener("mousemove", this.onMouseMove);
     document.removeEventListener("pointerlockchange", this.onPointerLockChange);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.releasePointerLock();
     if (this.actionRevertTimer !== null) clearTimeout(this.actionRevertTimer);
     if (this.exprRevertTimer !== null) clearTimeout(this.exprRevertTimer);

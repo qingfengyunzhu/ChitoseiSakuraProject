@@ -1,4 +1,5 @@
 import type { ActionName, ExpressionName } from "../types";
+import { emoteFlatIcon, flatIcon } from "./flatIcons";
 
 export interface EmoteWheelItem {
   kind: "expr" | "action";
@@ -8,18 +9,18 @@ export interface EmoteWheelItem {
 }
 
 const WHEEL_EXPRESSIONS: EmoteWheelItem[] = [
-  { kind: "expr", id: "Smile", label: "微笑", sticker: "😊" },
-  { kind: "expr", id: "Surprised", label: "惊讶", sticker: "❗" },
-  { kind: "expr", id: "Thinking", label: "思索", sticker: "💭" },
-  { kind: "expr", id: "Angry", label: "生气", sticker: "💢" },
-  { kind: "expr", id: "Cry", label: "委屈", sticker: "💧" },
+  { kind: "expr", id: "Smile", label: "微笑", sticker: "微笑" },
+  { kind: "expr", id: "Surprised", label: "惊讶", sticker: "!" },
+  { kind: "expr", id: "Thinking", label: "思索", sticker: "..." },
+  { kind: "expr", id: "Angry", label: "生气", sticker: "×" },
+  { kind: "expr", id: "Cry", label: "委屈", sticker: "…" },
 ];
 
 const WHEEL_ACTIONS: EmoteWheelItem[] = [
-  { kind: "action", id: "Act_Wave", label: "挥手", sticker: "👋" },
-  { kind: "action", id: "Act_Think", label: "思考", sticker: "🤔" },
-  { kind: "action", id: "Act_Lie", label: "躺平", sticker: "🛌" },
-  { kind: "action", id: "Act_Jump", label: "跳跃", sticker: "⬆" },
+  { kind: "action", id: "Act_Wave", label: "挥手", sticker: "挥手" },
+  { kind: "action", id: "Act_Think", label: "思考", sticker: "?" },
+  { kind: "action", id: "Act_Lie", label: "躺平", sticker: "休" },
+  { kind: "action", id: "Act_Jump", label: "跳跃", sticker: "↑" },
 ];
 
 export interface EmoteWheelOptions {
@@ -140,7 +141,7 @@ export class FloatingEmoteWheel {
             <circle class="ew-cd-track" cx="24" cy="24" r="21" />
             <circle class="ew-cd-bar" id="ew-cd-bar" cx="24" cy="24" r="21" />
           </svg>
-          <span class="ew-orb-ico">☺</span>
+          <span class="ew-orb-ico">${flatIcon("smile", 20)}</span>
           <span class="ew-orb-key">C</span>
         </button>
       </div>
@@ -209,7 +210,7 @@ export class FloatingEmoteWheel {
       btn.style.setProperty("--dy", `${dy.toFixed(1)}px`);
       btn.innerHTML = `
         <span class="ew-item-key">${idx + 1}</span>
-        <span class="ew-item-ico">${item.sticker}</span>
+        <span class="ew-item-ico">${emoteFlatIcon(item.id, 16)}</span>
         <span class="ew-item-lbl">${item.label}</span>
       `;
       btn.onmouseenter = () => {

@@ -294,11 +294,16 @@ def _build_single_floor(
         if "SKYBRIDGE" in pair and "CORRIDOR" in pair:
             return None
         if "GYM1" in pair:
-            inner_k, _ = (k1, id1) if k2 == "GYM1" else (k2, id2)
-            if inner_k == "CORRIDOR":
+            inner_k, inner_id = (k1, id1) if k2 == "GYM1" else (k2, id2)
+            # Gym 1 is shifted 3.0m East & linked via a 1F covered corridor; only 1F corridor keeps GYM1_DOOR!
+            if fnum == 1 and inner_k == "CORRIDOR":
                 return ("GYM1_DOOR", 0, 0)
-            if inner_k in ("STAIR", "ROOM"):
-                return ("GYM1_SOLID", 0, 0)
+            if inner_k == "ROOM":
+                return ("EXT_ROOM", inner_id, 0)
+            if inner_k == "CORRIDOR":
+                return ("EXT_CORRIDOR", 0, 0)
+            if inner_k == "STAIR":
+                return ("EXT_STAIR", 0, 0)
             return None
         if "OUTSIDE" in pair:
             inner_k, inner_id = (k1, id1) if k2 == "OUTSIDE" else (k2, id2)
@@ -497,15 +502,21 @@ def _build_single_floor(
         if kind == "GYM1_DOOR":
             mid = 0.5 * (u0 + u1)
             ops = []
-            # Only 1F connects directly into the double-height 1F Gymnasium floor
+            # 1F East corridor links to shifted Gym 1 through a 3.0m glazed covered corridor (y = mid ± 1.60)
             if fnum == 1 and u1 - u0 >= 2.2:
                 ops.append({"u0": mid - 1.0, "u1": mid + 1.0, "z0": z_floor, "z1": z_floor + 2.30, "kind": "door_double"})
                 door_count += 1
+                # Flanking exterior windows outside the 3.2m connecting corridor footprint
+                if (mid - 2.1) - (u0 + 0.65) >= 1.2:
+                    ops.append({"u0": u0 + 0.65, "u1": mid - 2.1, "z0": z_floor + 0.95, "z1": z_floor + 2.82, "kind": "curtain_window"})
+                if (u1 - 0.65) - (mid + 2.1) >= 1.2:
+                    ops.append({"u0": mid + 2.1, "u1": u1 - 0.65, "z0": z_floor + 0.95, "z1": z_floor + 2.82, "kind": "curtain_window"})
             mesh_utils.add_wall_with_openings(
                 bm_openings if ops else bm_struct, axis, coord, u0, u1, z_floor, z_floor + config.FLOOR_HEIGHT, config.EXT_WALL_THICK, ops,
-                M["int_wall_white"], M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
-                mat_wainscot=M["wood_wainscot"], wainscot_h=1.15,
+                ext_wall_mat, M["frame_dark_alu"], M["glass_window"], M["door_wood"], M["metal_steel_light"],
+                mat_sill_stone=M["ext_wall_accent"],
             )
+            mesh_utils._wall_box(bm_struct, axis, coord, u0 - 0.04, u1 + 0.04, z_floor + config.FLOOR_HEIGHT - 0.20, z_floor + config.FLOOR_HEIGHT + 0.02, config.EXT_WALL_THICK + 0.10, M["ext_wall_accent"])
             return
 
         if kind == "ROOM_CORR":

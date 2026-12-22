@@ -26,34 +26,16 @@ import {
   vec3,
 } from "three/tsl";
 
-import type { LampSpotMeta, RoomMeta, WeatherType } from "../types";
+import type { LampSpotMeta, WeatherType } from "../types";
+import {
+  ONAGAWA_LAT_DEG,
+  ONAGAWA_LON_DEG,
+  OnagawaRealStarfield,
+} from "./starfield";
 
-interface FixedSpotAnchor {
-  key: string;
-  pos: THREE.Vector3;      // 100% FIXED world position (NEVER follows player!)
-  target: THREE.Vector3;   // 100% FIXED world aim point (NEVER rotates toward player!)
-  probePos: THREE.Vector3; // World point used for smooth distance fade weighting
-  colorHex: number;
-  decay: number;
-  distance: number;
-  angle: number;
-  penumbra: number;
-  baseIntensity: number;
-  fadeInner: number;
-  fadeOuter: number;
-  floor: number;
-}
-
-interface StationarySpotSlot {
-  light: THREE.SpotLight;
-  lockedKey: string | null;
-  intensity: number;
-  shadowBaked: boolean;
-}
-
-// Onagawa / Ishinomaki, Miyagi Prefecture (Tohoku, Northeast Japan, UTC+9)
-const TOHOKU_LAT_DEG = 38.44;
-const TOHOKU_LON_DEG = 141.44;
+// Onagawa-cho, Ishinomaki, Miyagi Prefecture (日本宫城县石卷市女川町, 38.5°N, 141.5°E, UTC+9)
+const TOHOKU_LAT_DEG = ONAGAWA_LAT_DEG;
+const TOHOKU_LON_DEG = ONAGAWA_LON_DEG;
 const JST_MERIDIAN_DEG = 135.0;
 
 export interface TohokuSunState {
@@ -67,9 +49,106 @@ export interface TohokuSunState {
   nightFactor: number; // 0 in daytime (alt >= 4°), smoothly 1 at night (alt <= -3°)
 }
 
+export interface DailyWeatherForecast {
+  date: string; // YYYY-MM-DD
+  dayOffset: number; // -1 = yesterday, 0 = today, 1..5 = next 5 days
+  weather: WeatherType;
+  weatherLabel: string;
+  weatherIcon: string;
+  tempMax: number;
+  tempMin: number;
+  precipProb: number;
+  precipMm: number;
+  windMaxKmh: number;
+  sunrise: string;
+  sunset: string;
+}
+
 export interface LiveWeatherState {
   weather: WeatherType;
+  weatherLabel: string;
+  weatherIcon: string;
   cloudCover: number; // 0..1
+  temperatureC: number;
+  humidityPct: number;
+  windKmh: number;
+  precipitationMm: number;
+  updatedAt: number;
+  source: "live" | "fallback";
+  daily: DailyWeatherForecast[];
+}
+
+export function classifyWmoWeather(
+  code: number,
+  cloudCoverPct = 25,
+): { weather: WeatherType; label: string; icon: string } {
+  if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
+    return { weather: "snow", label: "雪", icon: "❄️" };
+  }
+  if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || code >= 95) {
+    return { weather: "rain", label: "雨", icon: "🌧️" };
+  }
+  if (code === 3 || code === 45 || code === 48 || cloudCoverPct >= 82) {
+    return { weather: "overcast", label: "阴", icon: "☁️" };
+  }
+  if (code === 2 || cloudCoverPct >= 42) {
+    return { weather: "cloudy", label: "多云", icon: "⛅" };
+  }
+  return { weather: "clear", label: "晴", icon: "☀️" };
+}
+
+let cachedWeatherState: LiveWeatherState | null = null;
+
+export function getCachedOnagawaWeather(): LiveWeatherState | null {
+  return cachedWeatherState;
+}
+
+function buildFallbackOnagawaWeather(): LiveWeatherState {
+  const now = new Date();
+  const jstMs = now.getTime() + 9 * 60 * 60 * 1000;
+  const jstToday = new Date(jstMs);
+  const month = jstToday.getUTCMonth() + 1;
+  const isWinter = month === 12 || month <= 2;
+  const isSummer = month >= 6 && month <= 8;
+  const baseHi = isWinter ? 7 : isSummer ? 26 : 16;
+  const baseLo = isWinter ? 0 : isSummer ? 19 : 8;
+  const cycleCodes = isWinter ? [1, 2, 3, 71, 2, 0, 1] : [0, 2, 3, 61, 2, 0, 1];
+
+  const daily: DailyWeatherForecast[] = [];
+  for (let offset = -1; offset <= 5; offset++) {
+    const d = new Date(jstMs + offset * 86_400_000);
+    const dateStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+    const code = cycleCodes[offset + 1];
+    const cls = classifyWmoWeather(code, code === 3 ? 88 : code === 2 ? 55 : 20);
+    daily.push({
+      date: dateStr,
+      dayOffset: offset,
+      weather: cls.weather,
+      weatherLabel: cls.label,
+      weatherIcon: cls.icon,
+      tempMax: baseHi + ((offset + 3) % 3) - 1,
+      tempMin: baseLo + ((offset + 2) % 3) - 1,
+      precipProb: cls.weather === "rain" || cls.weather === "snow" ? 70 : cls.weather === "overcast" ? 30 : 10,
+      precipMm: cls.weather === "rain" || cls.weather === "snow" ? 3.5 : 0,
+      windMaxKmh: 16 + ((offset + 4) % 4) * 3,
+      sunrise: isWinter ? "06:44" : "04:42",
+      sunset: isWinter ? "16:22" : "18:52",
+    });
+  }
+  const today = daily[1];
+  return {
+    weather: today.weather,
+    weatherLabel: today.weatherLabel,
+    weatherIcon: today.weatherIcon,
+    cloudCover: today.weather === "overcast" ? 0.88 : today.weather === "cloudy" ? 0.55 : 0.22,
+    temperatureC: Math.round((today.tempMax + today.tempMin) * 0.5),
+    humidityPct: 62,
+    windKmh: 15,
+    precipitationMm: 0,
+    updatedAt: Date.now(),
+    source: "fallback",
+    daily,
+  };
 }
 
 function clamp01(v: number): number {
@@ -164,39 +243,71 @@ export function computeTohokuSunState(
 }
 
 /**
- * Fetches live real-world weather for Tohoku / Miyagi (Onagawa, 38.44°N 141.44°E) via Open-Meteo.
- * Gracefully falls back to clear/partly cloudy seasonal Tohoku weather if offline.
+ * Fetches live real-world weather & 7-day forecast (yesterday -> next 5 days) for
+ * Onagawa-cho, Ishinomaki, Miyagi Prefecture (38.5°N, 141.5°E) via Open-Meteo.
  */
 export async function fetchTohokuLiveWeather(): Promise<LiveWeatherState> {
   try {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 5000);
+    const timer = window.setTimeout(() => controller.abort(), 6500);
     const url =
-      "https://api.open-meteo.com/v1/forecast?latitude=38.44&longitude=141.44&current=weather_code,cloud_cover,precipitation&timezone=Asia%2FTokyo";
+      `https://api.open-meteo.com/v1/forecast?latitude=${TOHOKU_LAT_DEG}&longitude=${TOHOKU_LON_DEG}` +
+      "&current=weather_code,cloud_cover,temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation" +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,precipitation_sum,wind_speed_10m_max,sunrise,sunset" +
+      "&past_days=1&forecast_days=6&timezone=Asia%2FTokyo";
     const res = await fetch(url, { signal: controller.signal });
     clearTimeout(timer);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
-    const cur = data?.current;
-    const code = Number(cur?.weather_code ?? 0);
-    const cloudCover = clamp01(Number(cur?.cloud_cover ?? 25) / 100);
+    const cur = data?.current || {};
+    const code = Number(cur.weather_code ?? 0);
+    const cloudPct = Number(cur.cloud_cover ?? 25);
+    const cloudCover = clamp01(cloudPct / 100);
+    const curCls = classifyWmoWeather(code, cloudPct);
 
-    let weather: WeatherType = "clear";
-    if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
-      weather = "snow";
-    } else if (
-      (code >= 51 && code <= 67) ||
-      (code >= 80 && code <= 82) ||
-      code >= 95
-    ) {
-      weather = "rain";
-    } else if (code >= 2 || cloudCover >= 0.6) {
-      weather = "cloudy";
-    }
+    const dObj = data?.daily || {};
+    const dates: string[] = Array.isArray(dObj.time) ? dObj.time : [];
+    const daily: DailyWeatherForecast[] = dates.slice(0, 7).map((dateStr, idx) => {
+      const dc = Number(dObj.weather_code?.[idx] ?? 0);
+      const cls = classifyWmoWeather(dc, dc === 3 ? 90 : dc === 2 ? 55 : 20);
+      const srRaw = String(dObj.sunrise?.[idx] || "");
+      const ssRaw = String(dObj.sunset?.[idx] || "");
+      return {
+        date: dateStr,
+        dayOffset: idx - 1,
+        weather: cls.weather,
+        weatherLabel: cls.label,
+        weatherIcon: cls.icon,
+        tempMax: Math.round(Number(dObj.temperature_2m_max?.[idx] ?? 10)),
+        tempMin: Math.round(Number(dObj.temperature_2m_min?.[idx] ?? 2)),
+        precipProb: Math.round(Number(dObj.precipitation_probability_max?.[idx] ?? 0)),
+        precipMm: Math.round(Number(dObj.precipitation_sum?.[idx] ?? 0) * 10) / 10,
+        windMaxKmh: Math.round(Number(dObj.wind_speed_10m_max?.[idx] ?? 10)),
+        sunrise: srRaw.includes("T") ? srRaw.split("T")[1].slice(0, 5) : "--:--",
+        sunset: ssRaw.includes("T") ? ssRaw.split("T")[1].slice(0, 5) : "--:--",
+      };
+    });
 
-    return { weather, cloudCover };
+    const state: LiveWeatherState = {
+      weather: curCls.weather,
+      weatherLabel: curCls.label,
+      weatherIcon: curCls.icon,
+      cloudCover,
+      temperatureC: Math.round(Number(cur.temperature_2m ?? 8) * 10) / 10,
+      humidityPct: Math.round(Number(cur.relative_humidity_2m ?? 60)),
+      windKmh: Math.round(Number(cur.wind_speed_10m ?? 12) * 10) / 10,
+      precipitationMm: Math.round(Number(cur.precipitation ?? 0) * 10) / 10,
+      updatedAt: Date.now(),
+      source: "live",
+      daily,
+    };
+    cachedWeatherState = state;
+    return state;
   } catch {
-    return { weather: "clear", cloudCover: 0.28 };
+    if (cachedWeatherState) return cachedWeatherState;
+    const fb = buildFallbackOnagawaWeather();
+    cachedWeatherState = fb;
+    return fb;
   }
 }
 
@@ -483,43 +594,94 @@ function buildTohokuSkyNode(uniforms: SkyUniforms) {
   return skyFn();
 }
 
+float fbm(vec2 p) {
+  float v = 0.0;
+  float a = 0.5;
+  for (int i = 0; i < 4; i++) {
+    v += a * noise2(p);
+    p = p * 2.03 + vec2(17.1, 31.7);
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  vec3 dir = normalize(vWorldDir);
+  float h = dir.y;
+
+  // Smooth vertical Rayleigh/horizon gradient
+  vec3 sky;
+  if (h >= 0.0) {
+    float tMid = smoothstep(0.0, 0.24, h);
+    float tZen = smoothstep(0.18, 0.82, h);
+    sky = mix(uHorizonColor, uMidColor, tMid);
+    sky = mix(sky, uZenithColor, tZen);
+  } else {
+    sky = mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.25, h));
+  }
+
+  // Sun glow & crisp solar disc
+  float sunCos = max(0.0, dot(dir, normalize(uSunDir)));
+  float sunHorizonBand = exp(-abs(h) * 6.5) * pow(sunCos, 3.0) * (0.32 + 0.65 * uSunsetFactor);
+  sky += uSunColor * sunHorizonBand * (1.0 - 0.55 * uCloudCover);
+
+  if (uSunDir.y > -0.08) {
+    float sunVisibility = smoothstep(-0.08, 0.04, uSunDir.y) * (1.0 - 0.72 * uCloudCover);
+    float halo = pow(sunCos, 42.0) * 0.55 + pow(sunCos, 6.0) * 0.14;
+    float disc = smoothstep(0.99935, 0.99982, sunCos) * 2.2;
+    sky += uSunColor * (halo + disc) * sunVisibility * smoothstep(-0.02, 0.02, h);
+  }
+
+  // Moon at night (real astronomical stars are rendered by OnagawaRealStarfield!)
+  if (uStarAlpha > 0.01 && h > 0.01) {
+    float moonCos = max(0.0, dot(dir, normalize(uMoonDir)));
+    float moonHalo = pow(moonCos, 36.0) * 0.22;
+    float moonDisc = smoothstep(0.99955, 0.99986, moonCos) * 1.15;
+    sky += vec3(0.82, 0.89, 1.0) * (moonHalo + moonDisc) * uStarAlpha * (1.0 - 0.78 * uCloudCover);
+  }
+
+  // Soft layered Tohoku coastal clouds
+  if (h > 0.02 && uCloudCover > 0.05) {
+    vec2 cloudUv = dir.xz / (h + 0.16) * 0.95 + vec2(uTime * 0.0045, uTime * 0.002);
+    float n = fbm(cloudUv);
+    float thresh = mix(0.68, 0.34, uCloudCover);
+    float cloud = smoothstep(thresh, thresh + 0.28, n) * smoothstep(0.02, 0.18, h);
+    vec3 cloudDay = mix(vec3(0.95, 0.96, 0.98), vec3(0.66, 0.70, 0.76), uCloudCover * 0.7);
+    vec3 cloudSunset = mix(vec3(1.0, 0.62, 0.42), vec3(0.75, 0.42, 0.46), n);
+    vec3 cloudNight = vec3(0.11, 0.14, 0.20);
+    vec3 cloudCol = mix(cloudNight, cloudDay, 1.0 - uStarAlpha);
+    cloudCol = mix(cloudCol, cloudSunset, uSunsetFactor * (0.55 + 0.45 * pow(sunCos, 2.0)));
+    sky = mix(sky, cloudCol, cloud * (0.35 + 0.52 * uCloudCover));
+  }
+
+  gl_FragColor = vec4(sky, 1.0);
+}
+`;
+
 /**
  * Physically-inspired Tohoku Atmospheric Sky Dome + Dynamic Real-Time Lighting & Interior Lamp Pool.
  * Native WebGPU / WebGL2 TSL Sky + Texel-Snapped Local Sun Shadow Frustum with Smart Dirty Updates.
  */
 export class TohokuAtmosphereController {
   readonly skyMesh: THREE.Mesh;
+  readonly realStarfield: OnagawaRealStarfield;
   readonly interiorLightsGroup = new THREE.Group();
 
-  private readonly skyMat: MeshBasicNodeMaterial;
-  private readonly skyUniforms: SkyUniforms = {
-    uZenithColor: uniform(new THREE.Color(0x2864b4)),
-    uMidColor: uniform(new THREE.Color(0x74b0e4)),
-    uHorizonColor: uniform(new THREE.Color(0xd2e6f5)),
-    uGroundColor: uniform(new THREE.Color(0x5b7c96)),
-    uSunDir: uniform(new THREE.Vector3(0.4, 0.5, 0.6).normalize()),
-    uMoonDir: uniform(new THREE.Vector3(-0.4, 0.6, -0.5).normalize()),
-    uSunColor: uniform(new THREE.Color(0xfff1d6)),
-    uTime: uniform(0),
-    uCloudCover: uniform(0.25),
-    uStarAlpha: uniform(0),
-    uSunsetFactor: uniform(0),
-  };
-  // Lazy fallback PointLights: created & attached ONLY if !lightmapsReady fallback is entered at night
-  private readonly accentLights: THREE.PointLight[] = [];
-  private readonly accentTargets: THREE.Vector3[] = [];
-  private readonly accentTargetIntensity: number[] = [];
+  private readonly skyMat: THREE.ShaderMaterial;
+  private readonly envScene: THREE.Scene;
+  private readonly envSkyMat: THREE.ShaderMaterial;
+  private readonly envSkyMesh: THREE.Mesh;
+  private pmremGenerator: THREE.PMREMGenerator | null = null;
+  private skyEnvRT: THREE.WebGLRenderTarget | null = null;
+  private lastEnvUpdateSec = -999;
+  private lastEnvAltDeg = 999;
+  private lastEnvOvercast = -1;
+
+  private readonly lampPool: THREE.PointLight[] = [];
+  private readonly indoorFillLight: THREE.PointLight;
   private lampSpots: LampSpotMeta[] = [];
   private lampMaterials: THREE.MeshStandardMaterial[] = [];
-  private windowMaterials: Array<{ mat: THREE.MeshStandardMaterial; baseOpacity: number }> = [];
-  private lastShadowHalfSize = -1;
-  private lastShadowMap3D = false;
-  private lastShadowCenter = new THREE.Vector3(1e9, 1e9, 1e9);
-  private lastShadowDir = new THREE.Vector3(0, 1, 0);
-  private lastShadowPlayerPos = new THREE.Vector3(NaN, NaN, NaN);
-  private lastShadowRefreshTime = -1;
-  private shadowPassActive = true;
-  private shadowInvalidated = true;
+  private reflectiveMaterials: THREE.MeshStandardMaterial[] = [];
 
   invalidateShadows(): void {
     this.shadowInvalidated = true;
@@ -561,21 +723,31 @@ export class TohokuAtmosphereController {
   private readonly tmpHor = new THREE.Color();
   private readonly tmpGround = new THREE.Color();
   private readonly tmpSun = new THREE.Color();
-  private readonly tmpSunDirNorm = new THREE.Vector3();
-  private readonly tmpSunRight = new THREE.Vector3();
-  private readonly tmpSunUp = new THREE.Vector3();
-  private readonly tmpWorldUp = new THREE.Vector3(0, 1, 0);
-  private readonly tmpSnapCenter = new THREE.Vector3();
+  private readonly cSunsetSun = new THREE.Color(0xff8e47);
+  private readonly cWhite = new THREE.Color(0xffffff);
+  private readonly cNightGround = new THREE.Color(0x232533);
 
-  constructor(scene: THREE.Scene) {
-    this.skyMat = new MeshBasicNodeMaterial();
-    this.skyMat.colorNode = buildTohokuSkyNode(this.skyUniforms);
-    this.skyMat.side = THREE.BackSide;
-    this.skyMat.depthTest = true;
-    this.skyMat.depthWrite = false;
-    this.skyMat.transparent = false;
-    this.skyMat.fog = false;
-    this.skyMat.toneMapped = true;
+  constructor(scene: THREE.Scene, renderer?: THREE.WebGLRenderer) {
+    this.skyMat = new THREE.ShaderMaterial({
+      vertexShader: SKY_VERT,
+      fragmentShader: SKY_FRAG,
+      side: THREE.BackSide,
+      depthWrite: false,
+      fog: false,
+      uniforms: {
+        uZenithColor: { value: this.cZenithDay.clone() },
+        uMidColor: { value: this.cMidDay.clone() },
+        uHorizonColor: { value: this.cHorizDay.clone() },
+        uGroundColor: { value: new THREE.Color(0x283340) },
+        uSunDir: { value: new THREE.Vector3(0.4, 0.5, 0.6).normalize() },
+        uMoonDir: { value: new THREE.Vector3(-0.4, 0.6, -0.5).normalize() },
+        uSunColor: { value: new THREE.Color(0xfff1d6) },
+        uTime: { value: 0 },
+        uCloudCover: { value: 0.25 },
+        uStarAlpha: { value: 0 },
+        uSunsetFactor: { value: 0 },
+      },
+    });
 
     // Radius 2200m sits safely behind 1150m bay ocean and inside camera.far = 2600m.
     // renderOrder = 10000 renders sky LAST among opaque objects (BEFORE transparent glass)
@@ -587,25 +759,27 @@ export class TohokuAtmosphereController {
     this.skyMesh.renderOrder = 10000;
     scene.add(this.skyMesh);
 
-    // 2 unified world-anchored stationary shadow spotlights (1 active + 1 cross-fade spare).
-    // Starts visible = false in daytime (0 SpotLight fragment cost until nightFactor > 0.02).
-    for (let i = 0; i < 2; i++) {
-      const sp = new THREE.SpotLight(0xffe7c2, 0, 19.0, Math.PI * 0.44, 0.88, 1.55);
-      sp.visible = false;
-      sp.castShadow = true;
-      sp.shadow.mapSize.set(1024, 1024);
-      sp.shadow.radius = 2.0;
-      sp.shadow.camera.near = 0.45;
-      sp.shadow.camera.far = 21.0;
-      sp.shadow.camera.layers.enable(2); // Include local first-person avatar shadow!
-      sp.shadow.bias = -0.00055;
-      sp.shadow.normalBias = 0.025;
-      sp.shadow.autoUpdate = false; // Zero GPU shadow cost while idle or intensity === 0
-      sp.position.set(114, 3.0, -50);
-      sp.target.position.set(114, 0.0, -50);
-      this.interiorLightsGroup.add(sp);
-      this.interiorLightsGroup.add(sp.target);
-      this.spotSlots.push({ light: sp, lockedKey: null, intensity: 0, shadowBaked: false });
+    this.realStarfield = new OnagawaRealStarfield(815);
+    scene.add(this.realStarfield.group);
+
+    // Lightweight offscreen sky dome for low-frequency PMREM glass & ocean reflections
+    this.envScene = new THREE.Scene();
+    this.envSkyMat = this.skyMat.clone();
+    this.envSkyMat.uniforms = this.skyMat.uniforms;
+    this.envSkyMesh = new THREE.Mesh(new THREE.SphereGeometry(20, 24, 14), this.envSkyMat);
+    this.envScene.add(this.envSkyMesh);
+    if (renderer) {
+      this.pmremGenerator = new THREE.PMREMGenerator(renderer);
+      this.pmremGenerator.compileCubemapShader();
+    }
+
+    // 14 proximity-pooled warm interior PointLights (calibrated decay for dense 600-lamp campus)
+    const poolSize = 14;
+    for (let i = 0; i < poolSize; i++) {
+      const pl = new THREE.PointLight(0xffe5b8, 0, 16, 1.75);
+      pl.visible = false;
+      this.interiorLightsGroup.add(pl);
+      this.lampPool.push(pl);
     }
 
     scene.add(this.interiorLightsGroup);
@@ -644,12 +818,17 @@ export class TohokuAtmosphereController {
   ): void {
     this.lampSpots = lamps;
     this.lampMaterials = [];
-    this.windowMaterials = [];
-    this.indoorAnchors = [];
-    this.windowAnchors = [];
+    this.reflectiveMaterials = [];
+    this.registerReflectiveObject(campusRoot, true);
+  }
 
-    const seen = new Set<THREE.Material>();
-    campusRoot.traverse((obj) => {
+  /**
+   * Registers architectural glass & water materials to receive the live PMREM sky envMap
+   * (zero fake yellow glass emissive — pure physical Fresnel sky reflection).
+   */
+  registerReflectiveObject(root: THREE.Object3D, collectLamps = false): void {
+    const seen = new Set<THREE.Material>([...this.lampMaterials, ...this.reflectiveMaterials]);
+    root.traverse((obj) => {
       if (!(obj as THREE.Mesh).isMesh) return;
       const mats = Array.isArray((obj as THREE.Mesh).material)
         ? ((obj as THREE.Mesh).material as THREE.Material[])
@@ -658,16 +837,24 @@ export class TohokuAtmosphereController {
         if (!m || seen.has(m)) continue;
         seen.add(m);
         const lower = (m.name || "").toLowerCase();
-        if (lower.includes("lamp_milk_glass")) {
+        if (collectLamps && lower.includes("lamp_milk_glass")) {
           const std = m as THREE.MeshStandardMaterial;
           std.emissive = new THREE.Color(0xffe2a6);
           std.emissiveIntensity = 0;
           this.lampMaterials.push(std);
-        } else if (lower.includes("glass_window")) {
+        } else if (
+          (lower.includes("glass_window") ||
+            lower.includes("door_glass") ||
+            lower.includes("mirror_silver") ||
+            lower.includes("ocean")) &&
+          (m as THREE.MeshStandardMaterial).isMeshStandardMaterial
+        ) {
           const std = m as THREE.MeshStandardMaterial;
-          std.emissive = new THREE.Color(0xffc97d);
-          std.emissiveIntensity = 0;
-          this.windowMaterials.push({ mat: std, baseOpacity: std.opacity });
+          if (this.skyEnvRT) {
+            std.envMap = this.skyEnvRT.texture;
+            std.needsUpdate = true;
+          }
+          this.reflectiveMaterials.push(std);
         }
       }
     });
@@ -797,6 +984,35 @@ export class TohokuAtmosphereController {
     return this.lastShadowHalfSize > 0 ? this.lastShadowHalfSize : 64;
   }
 
+  private refreshSkyEnvMapIfNeeded(
+    elapsedSec: number,
+    altitudeDeg: number,
+    weatherOvercast: number,
+  ): void {
+    if (!this.pmremGenerator) return;
+    const needUpdate =
+      !this.skyEnvRT ||
+      Math.abs(altitudeDeg - this.lastEnvAltDeg) > 0.6 ||
+      Math.abs(weatherOvercast - this.lastEnvOvercast) > 0.08 ||
+      elapsedSec - this.lastEnvUpdateSec > 30;
+    if (!needUpdate) return;
+
+    this.lastEnvUpdateSec = elapsedSec;
+    this.lastEnvAltDeg = altitudeDeg;
+    this.lastEnvOvercast = weatherOvercast;
+
+    const prevRT = this.skyEnvRT;
+    this.skyEnvRT = this.pmremGenerator.fromScene(this.envScene, 0.02);
+    const tex = this.skyEnvRT.texture;
+    for (let i = 0; i < this.reflectiveMaterials.length; i++) {
+      const mat = this.reflectiveMaterials[i];
+      const firstAttach = mat.envMap === null;
+      mat.envMap = tex;
+      if (firstAttach) mat.needsUpdate = true;
+    }
+    if (prevRT) prevRT.dispose();
+  }
+
   update(params: {
     dt: number;
     elapsedSec: number;
@@ -814,6 +1030,7 @@ export class TohokuAtmosphereController {
     hemiLight: THREE.HemisphereLight;
     ambientLight: THREE.AmbientLight;
     scene: THREE.Scene;
+    lightmapsReady?: boolean;
   }): number {
     const {
       dt,
@@ -832,6 +1049,7 @@ export class TohokuAtmosphereController {
       hemiLight,
       ambientLight,
       scene,
+      lightmapsReady = false,
     } = params;
 
     // Keep sky dome centered on full camera position so horizon stays at eye-level on 2F/3F & 3D Map
@@ -840,26 +1058,27 @@ export class TohokuAtmosphereController {
     const { dayFactor, sunsetFactor, nightFactor, sunDir, moonDir } = sunState;
     const weatherOvercast =
       weather === "rain" || weather === "snow"
-        ? Math.max(0.75, cloudCover)
-        : weather === "cloudy"
-          ? Math.max(0.55, cloudCover)
-          : cloudCover;
+        ? Math.max(0.84, cloudCover)
+        : weather === "overcast"
+          ? Math.max(0.88, cloudCover)
+          : weather === "cloudy"
+            ? Math.max(0.52, Math.min(0.74, cloudCover))
+            : Math.min(0.28, cloudCover);
 
     // Blend sky palette: Night -> Day -> Sunset -> Overcast
     this.tmpZen.copy(this.cZenithNight).lerp(this.cZenithDay, dayFactor).lerp(this.cZenithSunset, sunsetFactor * 0.85);
     this.tmpMid.copy(this.cMidNight).lerp(this.cMidDay, dayFactor).lerp(this.cMidSunset, sunsetFactor * 0.9);
     this.tmpHor.copy(this.cHorizNight).lerp(this.cHorizDay, dayFactor).lerp(this.cHorizSunset, sunsetFactor * 0.95);
 
-    const cloudTint = weatherOvercast * dayFactor * 0.62;
+    const cloudTint =
+      weather === "overcast"
+        ? dayFactor * 0.78
+        : weatherOvercast * dayFactor * 0.65;
     this.tmpZen.lerp(this.cOvercastSky, cloudTint);
     this.tmpMid.lerp(this.cOvercastSky, cloudTint);
     this.tmpHor.lerp(this.cOvercastHoriz, cloudTint);
 
-    // Below-horizon coastal sea-haze tone blended toward horizon fog for seamless 3D Map backdrops
-    this.tmpGround
-      .copy(this.cGroundNight)
-      .lerp(this.cGroundDay, dayFactor)
-      .lerp(this.tmpHor, 0.38);
+    this.tmpSun.setHex(0xfff5e4).lerp(this.cSunsetSun, sunsetFactor);
 
     this.tmpSun.setHex(0xfff5e4).lerp(this.cSunsetTint, sunsetFactor);
 
@@ -880,13 +1099,22 @@ export class TohokuAtmosphereController {
     u.uStarAlpha.value = starAlpha;
     u.uSunsetFactor.value = sunsetFactor;
 
+    // Update real J2000 Onagawa (38.5°N, 141.5°E) astronomical starfield aligned to exact current date/time
+    const effectiveStarAlpha = nightFactor * (1.0 - 0.82 * weatherOvercast);
+    this.realStarfield.update(cameraPos, elapsedSec, effectiveStarAlpha);
+
+    // Update low-frequency PMREM sky cubemap for realistic Fresnel glass & ocean reflections
+    this.refreshSkyEnvMapIfNeeded(elapsedSec, sunState.altitudeDeg, weatherOvercast);
+
     // Matching exponential distance haze (subtle so Tohoku bay & hills stay crisp)
     const fogDensity =
       weather === "rain" || weather === "snow"
         ? 0.0022
-        : weather === "cloudy"
-          ? 0.0014
-          : 0.00085 + nightFactor * 0.00055;
+        : weather === "overcast"
+          ? 0.00175
+          : weather === "cloudy"
+            ? 0.00135
+            : 0.00085 + nightFactor * 0.00055;
     if (!(scene.fog instanceof THREE.FogExp2)) {
       scene.fog = new THREE.FogExp2(this.tmpHor.getHex(), fogDensity);
     } else {
@@ -1007,36 +1235,25 @@ export class TohokuAtmosphereController {
       sunLight.intensity = (0.38 + 2.15 * dayFactor) * cloudSunDamp;
     }
 
-    // Hemisphere & Ambient bounce (balanced sky/shadow contrast in daytime; calm cool-night base for warm lamps)
+    // Hemisphere & Ambient bounce (slightly deeper night base when baked light volumes illuminate rooms)
     hemiLight.color.copy(this.tmpMid).lerp(this.cWhite, 0.3 * dayFactor);
     hemiLight.groundColor.setHex(0x8e7c6a).lerp(this.cNightGround, nightFactor);
-    const nightHemiBase = lightmapsReady ? 0.25 : 0.42;
-    const nightAmbientBase = lightmapsReady ? 0.12 : 0.24;
-    hemiLight.intensity = nightHemiBase + (0.98 - nightHemiBase) * dayFactor * (1 - weatherOvercast * 0.18);
-    ambientLight.intensity = nightAmbientBase + (0.35 - nightAmbientBase) * dayFactor;
+    const nightHemiBase = lightmapsReady ? 0.24 : 0.42;
+    const nightAmbBase = lightmapsReady ? 0.13 : 0.24;
+    hemiLight.intensity = nightHemiBase + (1.10 - nightHemiBase) * dayFactor * (1 - weatherOvercast * 0.18);
+    ambientLight.intensity = nightAmbBase + (0.40 - nightAmbBase) * dayFactor;
 
-    // ==================== Interior Lamp & Glowing Window Panes ====================
-    const lampOn = nightFactor > 0.02;
-    const lampGlow = lampOn ? 1.95 * nightFactor : 0;
-    for (let i = 0; i < this.lampMaterials.length; i++) {
-      this.lampMaterials[i].emissiveIntensity = lampGlow;
-    }
-    const winGlow = lampOn ? 0.54 * nightFactor : 0;
-    for (let i = 0; i < this.windowMaterials.length; i++) {
-      const entry = this.windowMaterials[i];
-      entry.mat.emissiveIntensity = winGlow;
-      entry.mat.opacity = Math.min(0.62, entry.baseOpacity + 0.14 * nightFactor);
+    // ==================== Interior Lighting (OFF in Daytime; Baked Volume at Night -> 0 PointLights!) ====================
+    const lampOn = nightFactor > 0.04;
+    const lampGlow = lampOn ? 1.75 * nightFactor : 0;
+    for (const mat of this.lampMaterials) {
+      mat.emissiveIntensity = lampGlow;
     }
 
-    // When whole-map baked light volumes are active, keep ZERO dynamic PointLights attached
-    // (0 PointLight fragment cost; lazy-create only if !lightmapsReady fallback is actually entered).
-    if (lightmapsReady) {
-      this.detachFallbackAccentLights();
-    } else if (!lampOn || this.lampSpots.length === 0) {
-      for (let i = 0; i < this.accentLights.length; i++) {
-        this.accentLights[i].intensity = 0;
-        this.accentLights[i].visible = false;
-        this.accentTargetIntensity[i] = 0;
+    if (lightmapsReady || !lampOn || this.lampSpots.length === 0) {
+      for (const pl of this.lampPool) {
+        pl.visible = false;
+        pl.intensity = 0;
       }
     } else {
       // Graceful fallback ONLY if baked volume textures are not loaded
@@ -1311,5 +1528,16 @@ export class TohokuAtmosphereController {
   dispose(): void {
     this.skyMesh.geometry.dispose();
     this.skyMat.dispose();
+    this.realStarfield.dispose();
+    this.envSkyMesh.geometry.dispose();
+    this.envSkyMat.dispose();
+    if (this.skyEnvRT) {
+      this.skyEnvRT.dispose();
+      this.skyEnvRT = null;
+    }
+    if (this.pmremGenerator) {
+      this.pmremGenerator.dispose();
+      this.pmremGenerator = null;
+    }
   }
 }

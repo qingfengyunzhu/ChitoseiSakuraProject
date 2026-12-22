@@ -1,7 +1,7 @@
 [package]
 name = "chitosei-campus"
 version = "0.1.0"
-description = "千岁樱女高熟人联机校园互动客户端"
+description = "VR千岁樱学园客户端"
 authors = ["Chitosei Campus"]
 edition = "2021"
 

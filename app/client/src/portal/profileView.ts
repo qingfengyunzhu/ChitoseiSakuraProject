@@ -248,20 +248,16 @@ export class ProfileDossierView {
         }
 
         <div class="dossier-grid">
-          <!-- Left: Archival Student Dossier Sheet -->
-          <section class="dossier-sheet">
-            <div class="dossier-sheet-banner">
-              <div class="dossier-sheet-brand">
-                <img
-                  class="dossier-sheet-crest"
-                  src="/assets/ui/school_crest_navy.png"
-                  alt=""
-                  aria-hidden="true"
-                  draggable="false"
-                />
-                <div>
-                  <h2 class="dossier-sheet-title">生徒个人档案表</h2>
-                  <p class="dossier-sheet-en">STUDENT PERSONAL DOSSIER</p>
+          <!-- Left: Structured Dossier Table -->
+          <div class="dossier-main">
+            <div class="dossier-card">
+              <div class="dossier-card-head">
+                <div class="dossier-head-brand">
+                  <img class="dossier-crest" src="/assets/ui/school_crest_red.png" alt="" />
+                  <div>
+                    <div class="dossier-name">${escapeHtml(ch ? ch.name : profile.nickname)}</div>
+                    <div class="dossier-sub">${escapeHtml(profile.nickname)} · ID ${escapeHtml(profile.qq)}</div>
+                  </div>
                 </div>
               </div>
               <div class="dossier-sheet-id">
@@ -281,12 +277,8 @@ export class ProfileDossierView {
                   ${this.previewMode === "3d" ? "3D 角色预览" : "档案立绘"}
                 </span>
                 ${
-                  ch
-                    ? `
-                  <button id="dossier-toggle-3d" type="button" class="dossier-mode-toggle">
-                    ${this.previewMode === "3d" ? `${ICON_IMAGE}<span>立绘</span>` : `${ICON_CUBE}<span>3D 预览</span>`}
-                  </button>
-                `
+                  !this.opts.onBack
+                    ? `<span class="status-pill ${profile.online ? "online" : ""}"><span class="status-dot"></span>${profile.online ? "在线" : "离线"}</span>`
                     : ""
                 }
               </div>
@@ -296,7 +288,9 @@ export class ProfileDossierView {
             ${
               profile.isMe
                 ? `
-              <section id="dossier-pw-card" class="dossier-card dossier-pw-card"></section>
+              <div class="dossier-pw-trigger-bar">
+                <button id="prof-open-pw" type="button" class="btn btn-ghost">修改密码</button>
+              </div>
             `
                 : ""
             }

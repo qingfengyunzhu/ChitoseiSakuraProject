@@ -129,8 +129,31 @@ export async function renderResourcesView(container: HTMLElement): Promise<void>
         <h1 class="res-title">VR 校园资源</h1>
       </div>
 
-      <div class="res-grid">${cardsHtml}</div>
-      <div id="res-notice" role="status" class="res-notice" hidden></div>
+      <div class="res-grid">
+        ${info.platforms
+          .map(
+            (p) => `
+          <div class="res-card">
+            <div class="res-card-top">
+              <div class="res-icon ${p.id === "windows" ? "windows" : "android"}">${iconSvg(p.id)}</div>
+              <div>
+                <div class="res-name">${escapeHtml(p.name)}</div>
+                <div class="res-arch">${escapeHtml(p.arch)} · ${escapeHtml(p.size)}</div>
+              </div>
+            </div>
+            <div class="res-filename">${escapeHtml(p.filename)}</div>
+            <div class="res-actions">
+              ${
+                p.url
+                  ? `<a class="btn btn-primary" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">下载客户端</a>`
+                  : `<button class="btn btn-ghost" disabled>暂未开放</button>`
+              }
+            </div>
+          </div>
+        `,
+          )
+          .join("")}
+      </div>
     </div>
   `;
 

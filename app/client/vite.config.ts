@@ -3,7 +3,7 @@ import path from "node:path";
 import { defineConfig, type Plugin } from "vite";
 
 const WORKSPACE_ROOT = path.resolve(__dirname, "..", "..");
-const YSM_GLB_SOURCE = path.join(WORKSPACE_ROOT, "ysm_characters", "output", "glb");
+const YSM_GLB_SOURCE = path.join(WORKSPACE_ROOT, "模型制作", "ysm_characters", "output", "glb");
 
 /**
  * Ensures both /assets/ysm_characters/*.glb and any legacy /assets/characters/*.glb

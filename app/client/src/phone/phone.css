@@ -22,28 +22,23 @@
 }
 
 .phone-backdrop.shown {
-  background: rgba(12, 16, 24, 0.4);
-  backdrop-filter: blur(6px);
+  background: rgba(17, 17, 17, 0.52);
+  backdrop-filter: none;
 }
 
 .phone-backdrop.closing {
-  background: rgba(12, 16, 22, 0);
-  backdrop-filter: blur(0px);
+  background: rgba(17, 17, 17, 0);
+  backdrop-filter: none;
 }
 
 .phone-device {
-  position: relative;
-  width: min(390px, 92dvw);
-  height: min(796px, calc(100dvh - 44px));
-  min-height: min(560px, calc(100dvh - 24px));
-  background: var(--bg-paper);
-  color: var(--ink-primary);
-  border: 8px solid #1e232b;
-  border-radius: 46px;
-  box-shadow:
-    0 28px 72px -12px rgba(8, 15, 28, 0.56),
-    0 8px 24px rgba(0, 0, 0, 0.28),
-    inset 0 0 0 1px rgba(255, 255, 255, 0.09);
+  width: min(368px, 92vw);
+  height: min(748px, 92vh);
+  background: var(--popover);
+  color: var(--card-foreground);
+  border: 10px solid #111111;
+  border-radius: 18px;
+  box-shadow: none;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -70,13 +65,14 @@
   transition: transform 0.22s ease-in, opacity 0.18s ease-in;
 }
 
-/* App-specific surface colors for status bar & footer continuity */
-.phone-device.app-album {
-  background: #ffffff;
+/* Mondrian Home Screen Wallpaper Chassis */
+.phone-device.home-wall {
+  background: #111111;
 }
 
-.dark .phone-device.app-album {
-  background: #16191f;
+.phone-device.home-wall .phone-status-bar,
+.phone-device.home-wall .phone-bottom-bar {
+  display: none;
 }
 
 .phone-device.app-settings {
@@ -199,9 +195,43 @@
 .phone-sb-icons {
   display: flex;
   align-items: center;
-  gap: 5px;
-  min-width: 58px;
-  justify-content: flex-end;
+  gap: 6px;
+}
+
+.phone-app-nav {
+  flex-shrink: 0;
+  height: 44px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #111111;
+  color: #ffffff;
+  border-bottom: 2px solid #111111;
+}
+
+.phone-nav-back {
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 0;
+  background: transparent;
+  color: #ffffff;
+  font-size: 16px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.phone-nav-back:hover {
+  background: #2a2a2a;
+}
+
+.phone-nav-title {
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #ffffff;
 }
 
 /* ==================== 3. Main Screen & Bottom Home Indicator ==================== */
@@ -334,92 +364,143 @@
   color: #0a84ff;
 }
 
-.ios-nav-back-btn:hover {
-  opacity: 0.76;
-}
-
-.ios-nav-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink-navy);
-}
-
-.ios-nav-spacer {
-  width: 48px;
-}
-
-/* ==================== 5. iOS Home Screen (No Dock, 3x2 Grid) ==================== */
-.phone-home-os {
+/* Mondrian Home Screen: Pure White Cells for Weather/Online + Clock + Date + App Grid; Pure Color Blocks Around & Below */
+.phone-mondrian {
   flex: 1;
-  min-height: 0;
-  padding: clamp(22px, 5cqi, 36px) clamp(18px, 6cqi, 24px) 18px;
+  height: 100%;
   display: flex;
   flex-direction: column;
+  gap: 4px;
+  background: #111111;
+}
+
+.pm-row {
+  display: flex;
+  gap: 4px;
+  min-height: 0;
+}
+
+.pm-col {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pm-white { background: #ffffff; color: #111111; }
+.pm-grey { background: #efefef; }
+.pm-red { background: #d93829; }
+.pm-blue { background: #1d4ed8; }
+.pm-yellow { background: #facc15; }
+.pm-black { background: #111111; }
+
+.pm-top-band {
+  height: 68px;
+  flex-shrink: 0;
+}
+
+.pm-weather-cell {
+  flex: 1;
+  padding: 8px 12px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 5px;
+}
+
+.pm-weather-line {
+  display: flex;
+  align-items: center;
   justify-content: space-between;
-  user-select: none;
+  gap: 6px;
 }
 
-.phone-home-os.ink-dark {
-  color: #162b45;
+.pm-weather-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #111111;
 }
 
-.phone-home-os.ink-light {
-  color: #ffffff;
+.pm-weather-sub {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #404040;
 }
 
-.phone-home-clock {
-  text-align: center;
-  padding-top: 6px;
+.pm-online-sq {
+  width: 7px;
+  height: 7px;
+  background: #1d4ed8;
+  display: inline-block;
+  flex-shrink: 0;
 }
 
-.phone-clock-date {
-  font-size: 13px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
-  opacity: 0.76;
+.pm-mono-tag {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 700;
+  color: #111111;
+}
+
+.pm-clock-band {
+  height: 146px;
+  flex-shrink: 0;
+}
+
+.pm-clock-cell {
+  flex: 1;
+  padding: 8px 14px;
+  display: flex;
+  align-items: center;
 }
 
 .phone-clock-big {
-  margin-top: 4px;
-  font-family: var(--font-mono);
-  font-size: clamp(48px, 16.5cqi, 64px);
-  font-weight: 300;
+  font-size: 54px;
+  font-weight: 400;
+  letter-spacing: 0.02em;
   line-height: 1;
-  letter-spacing: -0.02em;
-  font-variant-numeric: tabular-nums;
+  color: #111111;
+  font-family: var(--font-sans);
 }
 
-.phone-clock-colon {
-  opacity: 0.68;
-}
-
-.phone-campus-pill {
-  margin-top: 10px;
-  display: inline-flex;
+.pm-date-cell {
+  flex: 1;
+  padding: 0 12px;
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 3px 12px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0.1em;
-  background: rgba(22, 43, 69, 0.08);
-  opacity: 0.82;
+  justify-content: space-between;
 }
 
-.phone-home-os.ink-light .phone-campus-pill {
-  background: rgba(255, 255, 255, 0.12);
+.phone-clock-date {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: #111111;
 }
 
-.phone-os-grid-wrap {
-  margin: auto 0;
-  padding-top: 10px;
+.pm-apps-band {
+  flex: 1;
+  min-height: 290px;
+}
+
+.pm-apps-panel {
+  flex: 1;
+  padding: 20px 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .phone-os-grid {
+  width: 100%;
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 26px 16px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 20px 14px;
 }
 
 .phone-os-app {
@@ -431,49 +512,14 @@
   align-items: center;
   gap: 7px;
   cursor: pointer;
-  color: inherit;
+  color: #111111;
 }
 
 .ios-app-icon-shell {
   position: relative;
-  width: 58px;
-  height: 58px;
-  border-radius: 14px;
-  box-shadow: 0 6px 14px rgba(15, 23, 42, 0.18);
-  transition: transform 0.16s var(--ease-expo);
-}
-
-.phone-os-app:hover .ios-app-icon-shell {
-  transform: scale(1.06);
-}
-
-.phone-os-app:active .ios-app-icon-shell {
-  transform: scale(0.92);
-}
-
-.ios-app-icon-frame {
-  width: 100%;
-  height: 100%;
-  border-radius: 14px;
-  overflow: hidden;
-  display: block;
-}
-
-.ios-app-icon-frame svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.ios-app-badge {
-  position: absolute;
-  top: -6px;
-  right: -6px;
-  min-width: 20px;
-  height: 20px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: #ff3b30;
+  width: 68px;
+  height: 68px;
+  border-radius: 0;
   color: #ffffff;
   font-family: var(--font-mono);
   font-size: 11px;
@@ -481,59 +527,53 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 6px rgba(255, 59, 48, 0.42);
-  outline: 2px solid rgba(255, 255, 255, 0.55);
+  box-shadow: none;
+  transition: transform 0.12s ease;
 }
 
-.ios-app-key {
-  pointer-events: none;
+.phone-os-icon.light-tile {
+  color: #111111;
+  border: 1.5px solid #111111;
+}
+
+.phone-os-app:hover .phone-os-icon {
+  transform: translateY(-2px);
+}
+
+.phone-os-app:active .phone-os-icon {
+  transform: scale(0.95);
+}
+
+.phone-os-key {
   position: absolute;
-  left: -5px;
-  bottom: -5px;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
-  border-radius: 6px;
-  font-family: var(--font-mono);
-  font-size: 10px;
+  top: 0;
+  right: 0;
+  width: 20px;
+  height: 20px;
+  background: #111111;
+  color: #ffffff;
+  font-size: 11px;
   font-weight: 700;
-  display: inline-flex;
+  font-family: var(--font-mono);
+  display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.16);
-}
-
-.ios-app-key.on-light {
-  background: rgba(22, 43, 69, 0.88);
-  color: #ffffff;
-}
-
-.ios-app-key.on-dark {
-  background: rgba(255, 255, 255, 0.92);
-  color: #162b45;
 }
 
 .phone-os-label {
-  font-size: 12px;
-  font-weight: 500;
-  letter-spacing: 0.02em;
-  line-height: 1.2;
-}
-
-.phone-home-hint {
-  text-align: center;
-  font-size: 11px;
-  letter-spacing: 0.02em;
-  opacity: 0.56;
-}
-
-.phone-home-hint .mono-k {
-  font-family: var(--font-mono);
+  font-size: 13.5px;
   font-weight: 600;
+  color: #111111;
 }
 
-/* ==================== 6. iOS Photos App ==================== */
-.ios-photos-loading {
+/* Bottom Pure Abstract Mondrian Art (Zero Information) */
+.pm-bottom-art {
+  height: 132px;
+  flex-shrink: 0;
+}
+
+/* ==================== Minimal Gallery App ==================== */
+.gallery-empty {
   flex: 1;
   display: flex;
   align-items: center;
@@ -1270,10 +1310,30 @@
   min-width: 0;
 }
 
-.ios-profile-name {
-  font-size: 15.5px;
-  font-weight: 600;
-  white-space: nowrap;
+.gv-icon-btn.danger {
+  color: var(--destructive);
+}
+
+/* ==================== Phone Settings (Keybindings) ==================== */
+.phone-settings {
+  flex: 1;
+  overflow-y: auto;
+  padding: 14px;
+}
+
+.ps-section-title {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  letter-spacing: 0.05em;
+  margin-bottom: 8px;
+  padding-left: 4px;
+}
+
+.ps-key-list {
+  background: var(--popover);
+  border: 1.5px solid var(--border);
+  border-radius: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1297,8 +1357,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  text-align: left;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--border);
 }
 
 .dark .ios-set-row {
@@ -1311,7 +1371,116 @@
   border-bottom: none;
 }
 
-.ios-set-row.is-clickable {
+.ps-key-desc {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--card-foreground);
+}
+
+.ps-key-cap {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 0;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  color: var(--foreground);
+}
+
+.ps-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.ps-mini-link {
+  border: none;
+  background: transparent;
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.ps-mini-link:hover {
+  text-decoration: underline;
+}
+
+.ps-inst-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-bottom: 6px;
+}
+
+.ps-inst-tab {
+  border: 1px solid var(--border);
+  background: var(--card);
+  color: var(--muted-foreground);
+  border-radius: 0;
+  padding: 6px 4px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.ps-inst-tab.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.ps-inst-tip {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  margin-bottom: 6px;
+  line-height: 1.4;
+}
+
+.ps-inst-key-list {
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.ps-key-cap-btn {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 5px;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  color: var(--card-foreground);
+  cursor: pointer;
+  min-width: 52px;
+  text-align: center;
+  transition: border-color 0.12s, background 0.12s;
+}
+
+.ps-key-cap-btn:hover {
+  border-color: var(--primary);
+}
+
+.ps-key-cap-btn.listening {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ps-switch {
+  position: relative;
+  width: 40px;
+  height: 22px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--muted);
   cursor: pointer;
 }
 
@@ -1735,47 +1904,12 @@
 
 .cam-icon-btn {
   position: relative;
-  height: 36px;
-  min-width: 36px;
-  padding: 0 8px;
-  border-radius: 999px;
-  border: none;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.84);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-  transition: background-color 0.14s ease, color 0.14s ease;
-}
-
-.cam-icon-btn:hover {
-  background: rgba(255, 255, 255, 0.12);
+  width: 40px;
+  height: 40px;
+  border-radius: 0;
+  border: 1px solid #444444;
+  background: #111111;
   color: #ffffff;
-}
-
-.cam-icon-btn.active {
-  background: rgba(255, 214, 10, 0.2);
-  color: #ffd60a;
-}
-
-.cam-icon-btn.solid-active {
-  background: #ffd60a;
-  color: #0b0d11;
-}
-
-.cam-close-btn {
-  pointer-events: auto;
-  width: 38px;
-  height: 38px;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  background: rgba(12, 14, 18, 0.62);
-  color: #ffffff;
-  backdrop-filter: blur(12px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1784,11 +1918,23 @@
   transition: background-color 0.14s ease;
 }
 
-.cam-close-btn:hover {
-  background: rgba(255, 255, 255, 0.2);
+.cam-icon-btn:hover,
+.cam-icon-btn.active {
+  background: #facc15;
+  color: #111111;
+  border-color: #facc15;
 }
 
-.cam-timer-val {
+.cam-badge {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  padding: 1px 4px;
+  border-radius: 0;
+  background: #facc15;
+  color: #111111;
+  font-size: 9px;
+  font-weight: 700;
   font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
@@ -1800,13 +1946,11 @@
   left: 50%;
   bottom: 186px;
   transform: translateX(-50%);
-  max-width: min(460px, 92dvw);
-  padding: 12px 14px;
-  border-radius: 18px;
-  background: rgba(12, 14, 18, 0.78);
-  backdrop-filter: blur(14px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+  max-width: min(460px, 92vw);
+  padding: 10px 14px;
+  border-radius: 0;
+  background: #111111;
+  border: 1.5px solid #3a3a3a;
   pointer-events: auto;
 }
 
@@ -1818,11 +1962,11 @@
 }
 
 .cam-chip {
-  padding: 6px 12px;
-  border-radius: 10px;
-  border: none;
-  background: rgba(255, 255, 255, 0.11);
-  color: rgba(255, 255, 255, 0.88);
+  padding: 5px 11px;
+  border-radius: 0;
+  border: 1px solid #444444;
+  background: #222222;
+  color: #ffffff;
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
@@ -1830,14 +1974,9 @@
 }
 
 .cam-chip:hover {
-  background: rgba(255, 255, 255, 0.2);
+  background: #1d4ed8;
   color: #ffffff;
-}
-
-.cam-chip.active {
-  background: #ffd60a;
-  color: #0b0d11;
-  font-weight: 600;
+  border-color: #1d4ed8;
 }
 
 .cam-tune-drawer {
@@ -1931,19 +2070,22 @@
 .cam-modes {
   pointer-events: auto;
   display: inline-flex;
-  align-items: center;
-  gap: 18px;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 0;
+  background: #111111;
+  border: 1px solid #333333;
 }
 
 .cam-mode-pill {
   position: relative;
   padding: 4px 6px;
   border: none;
+  border-radius: 0;
   background: transparent;
-  color: rgba(255, 255, 255, 0.62);
-  font-size: 12.5px;
-  font-weight: 500;
-  letter-spacing: 0.06em;
+  color: #9a9a9a;
+  font-size: 12px;
+  font-weight: 600;
   cursor: pointer;
   transition: color 0.15s ease;
 }
@@ -1953,20 +2095,8 @@
 }
 
 .cam-mode-pill.active {
-  color: #ffd60a;
-  font-weight: 600;
-}
-
-.cam-mode-pill.active::after {
-  content: "";
-  position: absolute;
-  left: 50%;
-  bottom: -2px;
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: #ffd60a;
-  transform: translateX(-50%);
+  background: #facc15;
+  color: #111111;
 }
 
 .cam-shutter-row {
@@ -2151,23 +2281,25 @@
 .bb-draw-canvas {
   width: 100%;
   height: auto;
-  border-radius: 6px;
-  border: 3px solid #6b462b;
+  border-radius: 0;
+  border: 3px solid #111111;
   cursor: crosshair;
   display: block;
 }
 
 .bb-color-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 2px solid var(--border);
+  width: 24px;
+  height: 24px;
+  border-radius: 0;
+  border: 2px solid #111111;
   cursor: pointer;
 }
 
 .bb-color-btn.active {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--primary);
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  box-shadow: none;
 }
 
 .photowall-grid {

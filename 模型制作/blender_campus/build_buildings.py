@@ -399,19 +399,19 @@ def _find_gym1_west_door_y(layout: dict) -> float:
 
 
 def _build_gym(key: str, spec: dict, mats: list, col: bpy.types.Collection, gym1_west_door_y: float | None = None) -> None:
-    """Taisho brick-and-plaster gymnasium with pitched Ibushi-Kawara roof, brick buttresses & full gym_1 interior."""
+    """Taisho brick-and-plaster gymnasium with pitched Ibushi-Kawara roof, full gym_1 interior + covered corridor & night lighting."""
     bm = bmesh.new()
-    x0, y0, x1, y1 = config.bbox_to_world(*spec["bbox"])
+    raw_x0, y0, raw_x1, y1 = config.bbox_to_world(*spec["bbox"])
+    is_gym1 = key == "gym_1"
+    shift_x = config.GYM1_SHIFT_X if is_gym1 else 0.0
+    x0, x1 = raw_x0 + shift_x, raw_x1 + shift_x
     cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
     eh = spec["eave_h"]
     rh = spec["ridge_h"] + 1.6
     z0 = config.GROUND_PLINTH_H
     wt = 0.36
     dado_h = 3.2
-    is_gym1 = key == "gym_1"
-    # For gym_1, offset West exterior face to x0 + 0.20 (2cm clear of MainBuilding East stone belt courses/sills at x0 + 0.18)
-    # so ZERO triangles intersect MainBuilding 1F/2F/3F walls, belt courses, or 3F East corridor!
-    wx0 = (x0 + 0.20) if is_gym1 else x0
+    wdy = gym1_west_door_y if gym1_west_door_y is not None else 64.5
 
     mesh_utils.add_box(bm, wx0, y0, 0.0, x1, y1, z0 - 0.02, BM["concrete_plinth"])
     mesh_utils.add_box(bm, wx0 + wt, y0 + wt, z0 - 0.02, x1 - wt, y1 - wt, z0, BM["floor_wood_gym"])
@@ -420,7 +420,7 @@ def _build_gym(key: str, spec: dict, mats: list, col: bpy.types.Collection, gym1
     cl_z0 = z0 + eh - 2.9
     cl_z1 = z0 + eh - 0.75
 
-    def gym_openings(u0, u1, has_entrance=False, custom_doors=None):
+    def clerestory_openings(u0, u1):
         ops = []
         span = u1 - u0
         n = max(3, int(span // 5.5))
@@ -429,82 +429,119 @@ def _build_gym(key: str, spec: dict, mats: list, col: bpy.types.Collection, gym1
             bu0, bu1 = u0 + i * bw + 0.85, u0 + (i + 1) * bw - 0.85
             if bu1 - bu0 > 1.0:
                 ops.append({"u0": bu0, "u1": bu1, "z0": cl_z0, "z1": cl_z1, "kind": "window"})
-        if has_entrance:
-            mid = 0.5 * (u0 + u1)
-            ops = [o for o in ops if o["u1"] < mid - 2.8 or o["u0"] > mid + 2.8]
-            ops.append({"u0": mid - 2.4, "u1": mid + 2.4, "z0": z0, "z1": z0 + 2.8, "kind": "door_glass"})
-        if custom_doors:
-            for cd in custom_doors:
-                ops.append(cd)
         return ops
 
-    south_doors = None
-    west_doors = None
-    if is_gym1:
-        # South courtyard entrance double door (openable!)
-        south_doors = [{"u0": cx - 1.5, "u1": cx + 1.5, "z0": z0, "z1": z0 + 2.55, "kind": "door_double"}]
-        # West 1F Teaching Building corridor portal (matching GYM1_DOOR opening; leaf carved in export)
-        wdy = gym1_west_door_y if gym1_west_door_y is not None else 64.5
-        west_doors = [{"u0": wdy - 1.0, "u1": wdy + 1.0, "z0": z0, "z1": z0 + 2.30, "kind": "door_double"}]
+    # Build lower red-brick dado tier (z0..z0+dado_h) & upper plaster clerestory tier (z0+dado_h..z0+eh) separately
+    # so ground-level doors NEVER collide with high clerestory windows in add_wall_with_openings!
+    south_doors = [{"u0": cx - 1.5, "u1": cx + 1.5, "z0": z0, "z1": z0 + 2.55, "kind": "door_double"}] if is_gym1 else []
+    gym2_west_doors = [{"u0": cy - 2.4, "u1": cy + 2.4, "z0": z0, "z1": z0 + 2.80, "kind": "door_glass"}] if key == "gym_2" else []
 
-    # Lower brick dado + upper plaster clerestory walls
-    for wall_tag, axis, coord, u0, u1, ent, cdoors in (
-        ("S", "X", y0 + wt * 0.5, wx0, x1, False, south_doors),
-        ("N", "X", y1 - wt * 0.5, wx0, x1, False, None),
-        ("E", "Y", x1 - wt * 0.5, y0, y1, False, None),
-        ("W", "Y", wx0 + wt * 0.5, y0, y1, key == "gym_2", west_doors),
+    for wall_tag, axis, coord, u0, u1, lower_ops in (
+        ("S", "X", y0 + wt * 0.5, x0, x1, south_doors),
+        ("N", "X", y1 - wt * 0.5, x0, x1, []),
+        ("E", "Y", x1 - wt * 0.5, y0, y1, []),
+        ("W", "Y", x0 + wt * 0.5, y0, y1, gym2_west_doors),
     ):
-        mesh_utils.add_wall_with_openings(
-            bm, axis, coord, u0, u1, z0, z0 + eh, wt, gym_openings(u0, u1, ent, cdoors),
-            BM["ext_wall_cream"], BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"],
-            mat_wainscot=BM["ext_brick_warm"], wainscot_h=dado_h, mat_sill_stone=BM["ext_wall_accent"],
-        )
-        # Carved stone stringcourse above brick dado & at eave cornice (never protrude west of wx0 on gym_1!)
         if is_gym1 and wall_tag == "W":
-            continue
-        sc_u0 = u0 if (is_gym1 and axis == "X") else (u0 - 0.08)
-        ec_u0 = u0 if (is_gym1 and axis == "X") else (u0 - 0.10)
-        mesh_utils._wall_box(bm, axis, coord, sc_u0, u1 + 0.08, z0 + dado_h - 0.10, z0 + dado_h + 0.14, wt + 0.14, BM["ext_wall_accent"])
-        mesh_utils._wall_box(bm, axis, coord, ec_u0, u1 + 0.10, z0 + eh - 0.22, z0 + eh + 0.04, wt + 0.18, BM["ext_wall_accent"])
+            # Open wooden-framed archway portal connecting cleanly to the 3.0m glazed covered corridor (no blocking wall!)
+            p_u0, p_u1, p_z1 = wdy - 1.15, wdy + 1.15, z0 + 2.45
+            mesh_utils._wall_box(bm, "Y", coord, y0, p_u0, z0, z0 + dado_h, wt, BM["ext_brick_warm"])
+            mesh_utils._wall_box(bm, "Y", coord, p_u1, y1, z0, z0 + dado_h, wt, BM["ext_brick_warm"])
+            mesh_utils._wall_box(bm, "Y", coord, p_u0, p_u1, p_z1, z0 + dado_h, wt, BM["ext_brick_warm"])
+            # Dark timber portal surround trim
+            mesh_utils._wall_box(bm, "Y", coord, p_u0 - 0.08, p_u0, z0, p_z1 + 0.08, wt + 0.06, BM["frame_dark_alu"])
+            mesh_utils._wall_box(bm, "Y", coord, p_u1, p_u1 + 0.08, z0, p_z1 + 0.08, wt + 0.06, BM["frame_dark_alu"])
+            mesh_utils._wall_box(bm, "Y", coord, p_u0 - 0.08, p_u1 + 0.08, p_z1, p_z1 + 0.10, wt + 0.08, BM["frame_dark_alu"])
+        else:
+            mesh_utils.add_wall_with_openings(
+                bm, axis, coord, u0, u1, z0, z0 + dado_h, wt, lower_ops,
+                BM["ext_brick_warm"], BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"],
+                mat_sill_stone=BM["ext_wall_accent"],
+            )
 
-    # Red brick buttress pilasters along East & West walls (omit gym_1 West pilasters facing MainBuilding so min X stays >= wx0)
+        # Upper cream-plaster clerestory wall with full window rhythm
+        mesh_utils.add_wall_with_openings(
+            bm, axis, coord, u0, u1, z0 + dado_h, z0 + eh, wt, clerestory_openings(u0, u1),
+            BM["ext_wall_cream"], BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"],
+            mat_sill_stone=BM["ext_wall_accent"],
+        )
+        # Exterior carved stone stringcourse & eave cornice
+        mesh_utils._wall_box(bm, axis, coord, u0 - 0.08, u1 + 0.08, z0 + dado_h - 0.10, z0 + dado_h + 0.14, wt + 0.14, BM["ext_wall_accent"])
+        mesh_utils._wall_box(bm, axis, coord, u0 - 0.10, u1 + 0.10, z0 + eh - 0.22, z0 + eh + 0.04, wt + 0.18, BM["ext_wall_accent"])
+
+    # Red brick buttress pilasters along East & West walls (skip gym_1 corridor attachment zone!)
     for i in range(0, 8):
         py = y0 + (y1 - y0) * i / 7.0
         mesh_utils.add_box(bm, x1 - 0.10, py - 0.30, 0.0, x1 + 0.28, py + 0.30, z0 + eh, BM["ext_brick_warm"])
-        if not is_gym1:
-            mesh_utils.add_box(bm, wx0 - 0.28, py - 0.30, 0.0, wx0 + 0.10, py + 0.30, z0 + eh, BM["ext_brick_warm"])
+        if not (is_gym1 and abs(py - wdy) < 2.2):
+            mesh_utils.add_box(bm, x0 - 0.28, py - 0.30, 0.0, x0 + 0.10, py + 0.30, z0 + eh, BM["ext_brick_warm"])
 
-    # Traditional pitched Japanese Ibushi-Kawara hip roof with verdigris copper ridge
-    # For gym_1, zero West overhang at wx0 = 138.125 so eave stays completely outside MainBuilding 3F East corridor!
+    # Traditional pitched Japanese Ibushi-Kawara hip roof (symmetrical overhang on all 4 sides — clears Main Building!)
     mesh_utils.add_pitched_hip_roof(
-        bm, wx0, y0, x1, y1, z0 + eh, z0 + rh,
+        bm, x0, y0, x1, y1, z0 + eh, z0 + rh,
         BM["roof_tile_terracotta"], BM["observatory_dome"], BM["wood_beam"],
-        overhang=1.0, overhang_w=0.0 if is_gym1 else None,
+        overhang=0.85,
     )
 
-    # Rich interior & exterior entry details for open First Gymnasium (第一体育馆)
+    # Suspended high-bay milk-glass lamps inside BOTH gym_1 and gym_2 (glow warmly at night!)
+    for lx in (cx - 11.0, cx, cx + 11.0):
+        for ly in (y0 + 8.0, y0 + 17.0, y0 + 26.0, y0 + 35.0):
+            mesh_utils.add_cylinder_z(bm, lx, ly, z0 + eh - 1.05, z0 + eh - 0.20, 0.04, 6, BM["metal_steel_light"])
+            mesh_utils.add_box(bm, lx - 0.48, ly - 0.48, z0 + eh - 1.22, lx + 0.48, ly + 0.48, z0 + eh - 1.02, BM["frame_dark_alu"])
+            mesh_utils.add_box(bm, lx - 0.38, ly - 0.38, z0 + eh - 1.32, lx + 0.38, ly + 0.38, z0 + eh - 1.18, BM["lamp_milk_glass"])
+
+    if not is_gym1:
+        # Warm exterior entrance lanterns flanking Gym 2's West glass entrance
+        for ly_l in (cy - 2.95, cy + 2.95):
+            mesh_utils.add_box(bm, x0 - 0.28, ly_l - 0.10, z0 + 2.35, x0, ly_l + 0.10, z0 + 2.50, BM["metal_steel_light"])
+            mesh_utils.add_cylinder_z(bm, x0 - 0.22, ly_l, z0 + 2.50, z0 + 2.92, 0.16, 10, BM["lamp_milk_glass"])
+
+    # Rich interior, exterior entry & covered connecting corridor for open First Gymnasium (第一体育馆)
     if is_gym1:
-        # 1. South courtyard granite entrance steps + Taisho eaves canopy
+        # 0. Taisho Glazed Covered Connecting Corridor (渡り廊下) bridging Teaching Building (raw_x0=138.0) -> Gym 1 (x0=141.0)
+        cor_y0, cor_y1 = wdy - 1.60, wdy + 1.60
+        cor_wt = 0.18
+        cor_z1 = z0 + 3.05
+        # Solid granite plinth & seamless oiled wood floor spanning cleanly across the 3.0m gap (zero grass gap!)
+        mesh_utils.add_box(bm, raw_x0 - 0.14, cor_y0, 0.0, x0 + wt, cor_y1, z0 - 0.02, BM["concrete_plinth"])
+        mesh_utils.add_box(bm, raw_x0 - 0.14, cor_y0 + cor_wt, z0 - 0.02, x0 + wt, cor_y1 - cor_wt, z0, BM["floor_wood_gym"])
+        # North & South Taisho brick-and-glass corridor walls
+        cor_ops = [{"u0": raw_x0 + 0.42, "u1": x0 - 0.36, "z0": z0 + 0.95, "z1": z0 + 2.55, "kind": "window"}]
+        for cy_wall in (cor_y0 + cor_wt * 0.5, cor_y1 - cor_wt * 0.5):
+            mesh_utils.add_wall_with_openings(
+                bm, "X", cy_wall, raw_x0 + 0.06, x0 + 0.04, z0, cor_z1, cor_wt, cor_ops,
+                BM["ext_brick_warm"], BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"],
+                mat_sill_stone=BM["ext_wall_accent"],
+            )
+        # Corridor plaster ceiling deck, pitched smoked-kawara gable roof (strictly between raw_x0..x0 -> zero clipping!) & lamp
+        mesh_utils.add_box(bm, raw_x0 + 0.06, cor_y0, cor_z1 - 0.14, x0 + 0.04, cor_y1, cor_z1 + 0.02, BM["ext_wall_cream"])
+        mesh_utils.add_gable_roof_along(
+            bm, raw_x0 + 0.14, cor_y0 - 0.02, x0 - 0.14, cor_y1 + 0.02, cor_z1 + 0.02, cor_z1 + 0.78, "X",
+            BM["roof_tile_terracotta"], BM["ext_wall_cream"], BM["observatory_dome"], overhang=0.14,
+        )
+        cor_mx = 0.5 * (raw_x0 + x0)
+        mesh_utils.add_cylinder_z(bm, cor_mx, wdy, cor_z1 - 0.36, cor_z1 - 0.14, 0.025, 6, BM["metal_steel_light"])
+        mesh_utils.add_cylinder_z(bm, cor_mx, wdy, cor_z1 - 0.56, cor_z1 - 0.34, 0.18, 10, BM["lamp_milk_glass"])
+
+        # 1. South courtyard granite entrance steps + Taisho eaves canopy (clamped strictly outside y0 -> ZERO wall clipping!)
         mesh_utils.add_box(bm, cx - 2.4, y0 - 1.2, 0.0, cx + 2.4, y0, z0 * 0.5, BM["concrete_plinth"])
         mesh_utils.add_box(bm, cx - 2.2, y0 - 0.65, z0 * 0.5, cx + 2.2, y0, z0, BM["concrete_plinth"])
+        mesh_utils.add_box(bm, cx - 2.6, y0 - 2.1, z0 + 2.95, cx + 2.6, y0 + 0.02, z0 + 3.08, BM["ext_wall_accent"])
         mesh_utils.add_gable_roof_along(
-            bm, cx - 2.6, y0 - 1.8, cx + 2.6, y0 + 0.1, z0 + 3.05, z0 + 4.10, "Y",
+            bm, cx - 2.6, y0 - 2.1, cx + 2.6, y0 - 0.37, z0 + 3.08, z0 + 4.10, "Y",
             BM["roof_tile_terracotta"], BM["ext_wall_accent"], BM["observatory_dome"], overhang=0.35,
         )
-        mesh_utils.add_box(bm, cx - 2.3, y0 - 1.5, 0.0, cx - 2.1, y0 - 1.3, z0 + 3.05, BM["frame_dark_alu"])
-        mesh_utils.add_box(bm, cx + 2.1, y0 - 1.5, 0.0, cx + 2.3, y0 - 1.3, z0 + 3.05, BM["frame_dark_alu"])
+        mesh_utils.add_box(bm, cx - 2.3, y0 - 1.9, 0.0, cx - 2.1, y0 - 1.7, z0 + 2.95, BM["frame_dark_alu"])
+        mesh_utils.add_box(bm, cx + 2.1, y0 - 1.9, 0.0, cx + 2.3, y0 - 1.7, z0 + 2.95, BM["frame_dark_alu"])
 
-        # 2. Interior hardwood wainscot paneling along all 4 walls (split around West & South doorways)
+        # 2. Interior hardwood wainscot paneling along all 4 walls (split around West portal & South doorway)
         wh = z0 + 2.35
-        wdy = gym1_west_door_y if gym1_west_door_y is not None else 64.5
-        # Threshold floor bridge connecting MainBuilding corridor seamlessly into Gym1 West doorway (clear of 1F frame at x0+0.14)
-        mesh_utils.add_box(bm, x0 + 0.145, wdy - 1.00, 0.0, wx0 + wt, wdy + 1.00, z0 - 0.002, BM["floor_wood_gym"])
-        mesh_utils.add_box(bm, wx0 + wt, y1 - wt - 0.06, z0, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, x0 + wt, y1 - wt - 0.06, z0, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
         mesh_utils.add_box(bm, x1 - wt - 0.06, y0 + wt, z0, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
         mesh_utils.add_box(bm, wx0 + wt, y0 + wt, z0, cx - 1.65, y0 + wt + 0.06, wh, BM["wood_wainscot"])
         mesh_utils.add_box(bm, cx + 1.65, y0 + wt, z0, x1 - wt, y0 + wt + 0.06, wh, BM["wood_wainscot"])
-        mesh_utils.add_box(bm, wx0 + wt, y0 + wt, z0, wx0 + wt + 0.06, wdy - 1.15, wh, BM["wood_wainscot"])
-        mesh_utils.add_box(bm, wx0 + wt, wdy + 1.15, z0, wx0 + wt + 0.06, y1 - wt, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0, x0 + wt + 0.06, wdy - 1.25, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, x0 + wt, wdy + 1.25, z0, x0 + wt + 0.06, y1 - wt, wh, BM["wood_wainscot"])
 
         # 3. North Assembly Stage (礼堂舞台) with center steps, burgundy curtains & podium
         st_x0, st_x1 = x0 + 5.0, x1 - 5.0
@@ -512,64 +549,52 @@ def _build_gym(key: str, spec: dict, mats: list, col: bpy.types.Collection, gym1
         st_h = 0.92
         mesh_utils.add_box(bm, st_x0, st_y0, z0, st_x1, st_y1, z0 + st_h - 0.04, BM["furn_dark_wood"])
         mesh_utils.add_box(bm, st_x0, st_y0, z0 + st_h - 0.04, st_x1, st_y1, z0 + st_h, BM["floor_wood_gym"])
-        # Stage center stairs (4 wooden risers)
         for si in range(4):
             sy_a = st_y0 - 1.40 + si * 0.35
             mesh_utils.add_box(bm, cx - 2.0, sy_a, z0, cx + 2.0, sy_a + 0.35, z0 + st_h * (si + 1) / 4.0, BM["stair_tread"])
-        # Proscenium side curtains & top valance in Taisho deep burgundy
         mesh_utils.add_box(bm, st_x0, st_y0, z0 + st_h, st_x0 + 2.6, st_y0 + 0.45, z0 + eh - 0.6, BM["furn_fabric_blue"])
         mesh_utils.add_box(bm, st_x1 - 2.6, st_y0, z0 + st_h, st_x1, st_y0 + 0.45, z0 + eh - 0.6, BM["furn_fabric_blue"])
         mesh_utils.add_box(bm, st_x0, st_y0, z0 + eh - 1.65, st_x1, st_y0 + 0.50, z0 + eh - 0.45, BM["furn_fabric_blue"])
-        # Stage backdrop panel & speaker's podium
         mesh_utils.add_box(bm, cx - 7.5, st_y1 - 0.35, z0 + st_h, cx + 7.5, st_y1 - 0.15, z0 + st_h + 4.4, BM["wood_wainscot"])
         mesh_utils.add_box(bm, cx - 4.2, st_y0 + 1.4, z0 + st_h, cx - 3.3, st_y0 + 2.1, z0 + st_h + 1.15, BM["furn_dark_wood"])
 
-        # 4. Exposed dark-timber roof trusses & 12 suspended high-bay lamps (glow at night!)
+        # 4. Exposed dark-timber roof trusses
         for ty in [y0 + 6.0 + i * 6.0 for i in range(6)]:
             if ty < y1 - 2.0:
                 mesh_utils.add_box(bm, wx0 + wt, ty - 0.14, z0 + eh - 0.45, x1 - wt, ty + 0.14, z0 + eh - 0.10, BM["wood_beam"])
                 mesh_utils.add_box(bm, cx - 0.12, ty - 0.10, z0 + eh - 0.10, cx + 0.12, ty + 0.10, z0 + rh - 0.6, BM["wood_beam"])
-        for lx in (cx - 11.0, cx, cx + 11.0):
-            for ly in (y0 + 8.0, y0 + 17.0, y0 + 26.0, y0 + 35.0):
-                mesh_utils.add_cylinder_z(bm, lx, ly, z0 + eh - 1.05, z0 + eh - 0.20, 0.04, 6, BM["metal_steel_light"])
-                mesh_utils.add_box(bm, lx - 0.48, ly - 0.48, z0 + eh - 1.22, lx + 0.48, ly + 0.48, z0 + eh - 1.02, BM["frame_dark_alu"])
-                mesh_utils.add_box(bm, lx - 0.38, ly - 0.38, z0 + eh - 1.32, lx + 0.38, ly + 0.38, z0 + eh - 1.18, BM["lamp_milk_glass"])
 
         # 5. Sideline wooden spectator benches (East & West)
         for by in (y0 + 8.0, y0 + 14.0, y0 + 20.0, y0 + 26.0):
-            # East benches
             mesh_utils.add_box(bm, x1 - 2.6, by - 2.1, z0 + 0.42, x1 - 1.8, by + 2.1, z0 + 0.48, BM["furn_desk_top"])
             for ly in (by - 1.7, by, by + 1.7):
                 mesh_utils.add_box(bm, x1 - 2.5, ly - 0.06, z0, x1 - 1.9, ly + 0.06, z0 + 0.42, BM["furn_dark_wood"])
-            # West benches (skip near corridor doorway)
             if abs(by - wdy) > 3.2:
                 mesh_utils.add_box(bm, x0 + 1.8, by - 2.1, z0 + 0.42, x0 + 2.6, by + 2.1, z0 + 0.48, BM["furn_desk_top"])
                 for ly in (by - 1.7, by, by + 1.7):
                     mesh_utils.add_box(bm, x0 + 1.9, ly - 0.06, z0, x0 + 2.5, ly + 0.06, z0 + 0.42, BM["furn_dark_wood"])
 
-        # 6. East wall wooden gymnastic stall bars (肋木) & SE sports ball rack
+        # 6. East wall wooden gymnastic stall bars (肋木), SE sports ball rack & West scoreboard
         for sb_y in (y0 + 11.0, y0 + 17.0, y0 + 23.0):
             mesh_utils.add_box(bm, x1 - wt - 0.22, sb_y - 0.65, z0, x1 - wt - 0.10, sb_y - 0.57, z0 + 2.55, BM["furn_dark_wood"])
             mesh_utils.add_box(bm, x1 - wt - 0.22, sb_y + 0.57, z0, x1 - wt - 0.10, sb_y + 0.65, z0 + 2.55, BM["furn_dark_wood"])
             for rz in [z0 + 0.25 + k * 0.24 for k in range(10)]:
                 mesh_utils.add_box(bm, x1 - wt - 0.18, sb_y - 0.58, rz, x1 - wt - 0.12, sb_y + 0.58, rz + 0.04, BM["furn_desk_top"])
-        # Sports equipment ball cage near SE corner
         mesh_utils.add_box(bm, x1 - 5.5, y0 + 1.8, z0, x1 - 3.9, y0 + 2.8, z0 + 0.95, BM["metal_steel_light"])
         mesh_utils.add_box(bm, x1 - 5.4, y0 + 1.9, z0 + 0.10, x1 - 4.0, y0 + 2.7, z0 + 0.85, BM["ext_brick_warm"])
-        # West wall mounted manual scoreboard
-        mesh_utils.add_box(bm, wx0 + wt + 0.04, cy - 2.2, z0 + 3.2, wx0 + wt + 0.20, cy + 2.2, z0 + 4.8, BM["frame_dark_alu"])
-        mesh_utils.add_box(bm, wx0 + wt + 0.18, cy - 2.0, z0 + 3.35, wx0 + wt + 0.24, cy + 2.0, z0 + 4.65, BM["roof_membrane"])
+        mesh_utils.add_box(bm, x0 + wt + 0.04, cy - 2.2, z0 + 3.2, x0 + wt + 0.20, cy + 2.2, z0 + 4.8, BM["frame_dark_alu"])
+        mesh_utils.add_box(bm, x0 + wt + 0.18, cy - 2.0, z0 + 3.35, x0 + wt + 0.24, cy + 2.0, z0 + 4.65, BM["roof_membrane"])
 
     if spec.get("stair_bbox"):
         sx0, sy0, sx1, sy1 = config.bbox_to_world(*spec["stair_bbox"])
         mesh_utils.add_stair_flight(bm, sx0, sy0, sx1, sy1, 0.0, z0, "E", BM["concrete_plinth"], BM["concrete_plinth"], BM["frame_dark_alu"], is_exterior=True)
-        mesh_utils.add_gable_roof_along(bm, sx0 + 0.8, sy0 + 0.5, x0 + 0.2, sy1 - 0.5, z0 + 3.4, z0 + 5.0, "X", BM["roof_tile_terracotta"], BM["ext_wall_cream"], BM["observatory_dome"], overhang=0.45)
+        mesh_utils.add_gable_roof_along(bm, sx0 + 0.8, sy0 + 0.5, x0 - 0.47, sy1 - 0.5, z0 + 3.4, z0 + 5.0, "X", BM["roof_tile_terracotta"], BM["ext_wall_cream"], BM["observatory_dome"], overhang=0.45)
 
     mesh_utils.finalize_bmesh_object(f"Standalone_{spec['name_cn']}", bm, col, mats)
 
 
 def _build_theatre(spec: dict, mats: list, col: bpy.types.Collection) -> None:
-    """Grand Taisho Red-Brick Neo-Classical Auditorium (大正赤レンガ講堂) with portico & kawara roof."""
+    """Grand Taisho Red-Brick Neo-Classical Auditorium (大正赤レンガ講堂) with 3 future entrance doors, portico & warm night lighting."""
     bm = bmesh.new()
     x0, y0, x1, y1 = config.bbox_to_world(*spec["bbox"])
     eh = spec["eave_h"]
@@ -578,19 +603,35 @@ def _build_theatre(spec: dict, mats: list, col: bpy.types.Collection) -> None:
     wt = 0.42
     cx = 0.5 * (x0 + x1)
 
-    # Dressed Tohoku granite base
+    # Dressed Tohoku granite base + interior floor & warm plaster foyer/auditorium inner backing (catches warm nightlight!)
     mesh_utils.add_box(bm, x0 - 0.2, y0 - 0.2, 0.0, x1 + 0.2, y1 + 0.2, z0, BM["concrete_plinth"])
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0, x1 - wt, y1 - wt, z0 + 0.03, BM["floor_wood_gym"])
+    # Warm interior ceiling deck + foyer partition so window light bounces warmly at night
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0 + eh - 0.25, x1 - wt, y1 - wt, z0 + eh - 0.05, BM["ext_wall_cream"])
+    mesh_utils.add_box(bm, x0 + 2.5, y0 + 8.5, z0, x1 - 2.5, y0 + 8.8, z0 + eh - 0.25, BM["ext_wall_cream"])
 
-    # South front grand red-brick facade with tall Taisho windows & wooden-glass foyer doors
-    s_ops = [
-        {"u0": cx - 7.5, "u1": cx + 7.5, "z0": z0, "z1": z0 + 3.8, "kind": "door_glass"},
-        {"u0": cx - 7.5, "u1": cx + 7.5, "z0": z0 + 4.8, "z1": z0 + eh - 1.6, "kind": "curtain_window"},
+    # South front grand red-brick facade: split into ground entrance tier (3 distinct future double doors!) & upper foyer tier
+    s_lower_ops = [
+        {"u0": cx - 6.1, "u1": cx - 3.5, "z0": z0, "z1": z0 + 3.15, "kind": "door_double"},
+        {"u0": cx - 1.5, "u1": cx + 1.5, "z0": z0, "z1": z0 + 3.30, "kind": "door_double"},
+        {"u0": cx + 3.5, "u1": cx + 6.1, "z0": z0, "z1": z0 + 3.15, "kind": "door_double"},
     ]
     for wx in (x0 + 7.0, x0 + 14.0, x0 + 21.0, x1 - 21.0, x1 - 14.0, x1 - 7.0):
-        s_ops.append({"u0": wx - 1.4, "u1": wx + 1.4, "z0": z0 + 4.65, "z1": z0 + eh - 1.8, "kind": "window"})
+        s_lower_ops.append({"u0": wx - 1.4, "u1": wx + 1.4, "z0": z0 + 1.2, "z1": z0 + 3.7, "kind": "window"})
+
+    s_upper_ops = [
+        {"u0": cx - 7.5, "u1": cx + 7.5, "z0": z0 + 4.9, "z1": z0 + eh - 1.6, "kind": "curtain_window"},
+    ]
+    for wx in (x0 + 7.0, x0 + 14.0, x0 + 21.0, x1 - 21.0, x1 - 14.0, x1 - 7.0):
+        s_upper_ops.append({"u0": wx - 1.4, "u1": wx + 1.4, "z0": z0 + 4.9, "z1": z0 + eh - 1.8, "kind": "window"})
 
     mesh_utils.add_wall_with_openings(
-        bm, "X", y0 + wt * 0.5, x0, x1, z0, z0 + eh, wt, s_ops,
+        bm, "X", y0 + wt * 0.5, x0, x1, z0, z0 + 4.35, wt, s_lower_ops,
+        BM["ext_brick_warm"], BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"],
+        mat_sill_stone=BM["ext_wall_accent"],
+    )
+    mesh_utils.add_wall_with_openings(
+        bm, "X", y0 + wt * 0.5, x0, x1, z0 + 4.35, z0 + eh, wt, s_upper_ops,
         BM["ext_brick_warm"], BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"],
         mat_sill_stone=BM["ext_wall_accent"],
     )
@@ -603,9 +644,9 @@ def _build_theatre(spec: dict, mats: list, col: bpy.types.Collection) -> None:
     mesh_utils.add_wall_with_openings(bm, "Y", x1 - wt * 0.5, y0, y1, z0, z0 + eh, wt, side_ops, BM["ext_brick_warm"], BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"], mat_sill_stone=BM["ext_wall_accent"])
     mesh_utils.add_box(bm, x0, y1 - wt, z0, x1, y1, z0 + eh, BM["ext_brick_warm"])
 
-    # Stone cornice bands & corner stone quoins (classic Taisho Meiji-Taisho brick-and-stone bands)
-    mesh_utils.add_box(bm, x0 - 0.25, y0 - 0.25, z0 + 4.1, x1 + 0.25, y1 + 0.25, z0 + 4.55, BM["ext_wall_accent"])
-    mesh_utils.add_box(bm, x0 - 0.35, y0 - 0.35, z0 + eh - 0.45, x1 + 0.35, y1 + 0.35, z0 + eh + 0.05, BM["ext_wall_accent"])
+    # Hollow exterior stone cornice bands (never block interior night light!)
+    _add_exterior_cornice_band(bm, x0, y0, x1, y1, z0 + 4.15, z0 + 4.55, 0.25, wt, BM["ext_wall_accent"])
+    _add_exterior_cornice_band(bm, x0, y0, x1, y1, z0 + eh - 0.45, z0 + eh + 0.05, 0.35, wt, BM["ext_wall_accent"])
 
     # Sweeping Ibushi-Kawara hip roof + elevated brick stage flytower with hipped kawara cap
     mesh_utils.add_pitched_hip_roof(bm, x0, y0, x1, y1, z0 + eh, z0 + eh + 5.4, BM["roof_tile_terracotta"], BM["observatory_dome"], BM["wood_beam"], overhang=1.1)
@@ -615,100 +656,42 @@ def _build_theatre(spec: dict, mats: list, col: bpy.types.Collection) -> None:
     mesh_utils.add_box(bm, ft_x0 - 0.25, ft_y0 - 0.25, z0 + fh - 0.30, ft_x1 + 0.25, ft_y1 + 0.25, z0 + fh + 0.05, BM["ext_wall_accent"])
     mesh_utils.add_pitched_hip_roof(bm, ft_x0, ft_y0, ft_x1, ft_y1, z0 + fh, z0 + fh + 2.6, BM["roof_tile_terracotta"], BM["observatory_dome"], BM["wood_beam"], overhang=0.65)
 
-    # Classical Taisho South entrance portico (6 stone columns + gabled kawara pediment roof + stone steps)
+    # Classical Taisho South entrance portico (6 stone columns + gabled kawara pediment roof + stone steps + warm lanterns!)
     sx0, sy0, sx1, sy1 = config.bbox_to_world(*spec["stair_bbox"])
     mesh_utils.add_stair_flight(bm, sx0, sy0, sx1, sy1, 0.0, z0, "N", BM["concrete_plinth"], BM["concrete_plinth"], BM["frame_dark_alu"], is_exterior=True)
     port_x0, port_x1 = sx0 - 1.5, sx1 + 1.5
     port_y0 = sy0 + 1.2
-    mesh_utils.add_box(bm, port_x0, port_y0, z0 + 4.3, port_x1, y0 + 0.2, z0 + 4.85, BM["ext_wall_accent"])
-    mesh_utils.add_gable_roof_along(bm, port_x0, port_y0, port_x1, y0 + 0.2, z0 + 4.85, z0 + 6.9, "Y", BM["roof_tile_terracotta"], BM["ext_wall_accent"], BM["observatory_dome"], overhang=0.55)
+    mesh_utils.add_box(bm, port_x0, port_y0, z0 + 4.3, port_x1, y0 + 0.05, z0 + 4.85, BM["ext_wall_accent"])
+    mesh_utils.add_gable_roof_along(bm, port_x0, port_y0, port_x1, y0 - 0.57, z0 + 4.85, z0 + 6.9, "Y", BM["roof_tile_terracotta"], BM["ext_wall_accent"], BM["observatory_dome"], overhang=0.55)
     for i in range(6):
         px = port_x0 + 0.8 + (port_x1 - port_x0 - 1.6) * i / 5.0
         mesh_utils.add_cylinder_z(bm, px, port_y0 + 0.7, z0, z0 + 4.3, 0.26, 14, BM["ext_wall_accent"])
 
-    # ---- Theatre Facade Facelift (Closed/Watertight Taisho Grand Auditorium) ----
-    # 1. Projecting Cast-Iron & Glass South Entrance Marquee Canopy over portico steps
-    mq_x0, mq_x1 = cx - 5.2, cx + 5.2
-    mq_y0, mq_y1 = port_y0 - 2.4, port_y0 + 0.05
-    mq_z0, mq_z1 = z0 + 3.65, z0 + 4.05
-    # Ornate cast-iron fascia perimeter frame + brass trim molding & central crest
-    mesh_utils.add_box(bm, mq_x0, mq_y0, mq_z0, mq_x1, mq_y0 + 0.16, mq_z1, BM["metal_steel_light"])
-    mesh_utils.add_box(bm, mq_x0, mq_y1 - 0.14, mq_z0, mq_x1, mq_y1, mq_z1, BM["metal_steel_light"])
-    mesh_utils.add_box(bm, mq_x0, mq_y0 + 0.16, mq_z0, mq_x0 + 0.16, mq_y1 - 0.14, mq_z1, BM["metal_steel_light"])
-    mesh_utils.add_box(bm, mq_x1 - 0.16, mq_y0 + 0.16, mq_z0, mq_x1, mq_y1 - 0.14, mq_z1, BM["metal_steel_light"])
-    mesh_utils.add_box(bm, mq_x0 - 0.04, mq_y0 - 0.04, mq_z0 - 0.05, mq_x1 + 0.04, mq_y0 + 0.06, mq_z0 + 0.04, BM["brass_gold"])
-    mesh_utils.add_box(bm, mq_x0 - 0.04, mq_y0 - 0.04, mq_z1 - 0.03, mq_x1 + 0.04, mq_y0 + 0.06, mq_z1 + 0.05, BM["brass_gold"])
-    mesh_utils.add_box(bm, cx - 2.1, mq_y0 - 0.08, mq_z0 + 0.04, cx + 2.1, mq_y0, mq_z1 + 0.14, BM["metal_steel_light"])
-    mesh_utils.add_box(bm, cx - 1.9, mq_y0 - 0.10, mq_z0 + 0.10, cx + 1.9, mq_y0 - 0.06, mq_z1 + 0.06, BM["brass_gold"])
-    # Ribbed cast-iron rafters & vintage glass canopy glazing
-    mesh_utils.add_box(bm, mq_x0 + 0.16, mq_y0 + 0.16, mq_z1 - 0.12, mq_x1 - 0.16, mq_y1 - 0.14, mq_z1 - 0.05, BM["glass_window"])
-    n_raf = 8
-    for ri in range(1, n_raf):
-        rx = mq_x0 + (mq_x1 - mq_x0) * ri / n_raf
-        mesh_utils.add_box(bm, rx - 0.04, mq_y0 + 0.16, mq_z0 + 0.08, rx + 0.04, mq_y1 - 0.14, mq_z1 - 0.02, BM["metal_steel_light"])
-    # 4 inclined cast-iron tension tie-rods anchoring marquee to portico entablature + marquee soffit lamps
-    for tx in (mq_x0 + 0.45, cx - 2.3, cx + 2.3, mq_x1 - 0.45):
-        tie_pts = [(mq_y0 + 0.30, mq_z1), (mq_y0 + 0.38, mq_z1), (port_y0 + 0.04, z0 + 4.66), (port_y0 + 0.04, z0 + 4.58)]
-        _add_sloped_prism(bm, "Y", tx - 0.03, tx + 0.03, tie_pts, BM["metal_steel_light"])
-    for bi in range(7):
-        bx = mq_x0 + 0.7 + (mq_x1 - mq_x0 - 1.4) * bi / 6.0
-        mesh_utils.add_box(bm, bx - 0.08, mq_y0 + 0.35, mq_z0 - 0.12, bx + 0.08, mq_y0 + 0.51, mq_z0, BM["lamp_milk_glass"])
-
-    # 2. Two Framed Wooden Performance Poster Boards flanking the grand entrance doors
-    for px in (cx - 9.05, cx + 9.05):
-        pb_w = 1.85
-        pb_z0, pb_z1 = z0 + 1.05, z0 + 3.20
-        # Dark walnut showcase frame & projecting cornice hood
-        mesh_utils.add_box(bm, px - pb_w * 0.5, y0 - 0.18, pb_z0, px + pb_w * 0.5, y0, pb_z1, BM["frame_dark_alu"])
-        mesh_utils.add_box(bm, px - pb_w * 0.5 - 0.10, y0 - 0.28, pb_z1, px + pb_w * 0.5 + 0.10, y0, pb_z1 + 0.14, BM["frame_dark_alu"])
-        mesh_utils.add_box(bm, px - pb_w * 0.5 - 0.06, y0 - 0.24, pb_z0 - 0.08, px + pb_w * 0.5 + 0.06, y0, pb_z0, BM["ext_wall_accent"])
-        # Cork pinboard backing + dual Taisho playbill sheets + brass trim & protective glass
-        mesh_utils.add_box(bm, px - pb_w * 0.5 + 0.12, y0 - 0.20, pb_z0 + 0.12, px + pb_w * 0.5 - 0.12, y0 - 0.16, pb_z1 - 0.12, BM["cork_board"])
-        mesh_utils.add_box(bm, px - 0.72, y0 - 0.215, pb_z0 + 0.30, px - 0.06, y0 - 0.195, pb_z1 - 0.26, BM["marking_white"])
-        mesh_utils.add_box(bm, px + 0.06, y0 - 0.215, pb_z0 + 0.30, px + 0.72, y0 - 0.195, pb_z1 - 0.26, BM["furn_fabric_blue"])
-        mesh_utils.add_box(bm, px - pb_w * 0.5 + 0.10, y0 - 0.24, pb_z0 + 0.10, px + pb_w * 0.5 - 0.10, y0 - 0.22, pb_z1 - 0.10, BM["glass_window"])
-        for bx in (px - pb_w * 0.5 + 0.08, px + pb_w * 0.5 - 0.08):
-            mesh_utils.add_box(bm, bx - 0.04, y0 - 0.25, pb_z0 + 0.08, bx + 0.04, y0 - 0.18, pb_z0 + 0.16, BM["brass_gold"])
-            mesh_utils.add_box(bm, bx - 0.04, y0 - 0.25, pb_z1 - 0.16, bx + 0.04, y0 - 0.18, pb_z1 - 0.08, BM["brass_gold"])
-
-    # 3. Decorative Brick Pediment Cornice & Round Oculus Medallion on the South Portico Gable
-    ped_z0 = z0 + 4.85
-    ped_z1 = z0 + 6.90
-    mesh_utils.add_box(bm, port_x0 - 0.16, port_y0 - 0.18, ped_z0 - 0.10, port_x1 + 0.16, port_y0 + 0.02, ped_z0 + 0.10, BM["ext_brick_warm"])
-    # Classical dentil blocks beneath the pediment bed-molding
-    n_dent = 18
-    for di in range(n_dent):
-        dx_d = port_x0 + 0.35 + (port_x1 - port_x0 - 0.70) * di / (n_dent - 1)
-        mesh_utils.add_box(bm, dx_d - 0.12, port_y0 - 0.16, ped_z0 - 0.22, dx_d + 0.12, port_y0, ped_z0 - 0.10, BM["ext_wall_accent"])
-    # Raking brick-and-stone gable cornice moldings framing the tympanum triangle
-    left_rake = [(port_x0 - 0.10, ped_z0), (cx, ped_z1 + 0.06), (cx, ped_z1 - 0.16), (port_x0 + 0.55, ped_z0)]
-    right_rake = [(port_x1 + 0.10, ped_z0), (port_x1 - 0.55, ped_z0), (cx, ped_z1 - 0.16), (cx, ped_z1 + 0.06)]
-    _add_sloped_prism(bm, "X", port_y0 - 0.16, port_y0 + 0.02, left_rake, BM["ext_brick_warm"])
-    _add_sloped_prism(bm, "X", port_y0 - 0.16, port_y0 + 0.02, right_rake, BM["ext_brick_warm"])
-    # Round Oculus Medallion centered in the South gable tympanum
-    oc_cz = ped_z0 + 0.88
-    _add_oculus_ring_y(bm, cx, port_y0 - 0.20, port_y0 + 0.02, oc_cz, 0.48, 0.66, 20, BM["ext_wall_accent"])
-    _add_oculus_ring_y(bm, cx, port_y0 - 0.16, port_y0 + 0.02, oc_cz, 0.40, 0.48, 20, BM["frame_dark_alu"])
-    _add_disc_y(bm, cx, port_y0 - 0.11, port_y0 - 0.04, oc_cz, 0.41, 20, BM["furn_dark_wood"])
-    _add_disc_y(bm, cx, port_y0 - 0.15, port_y0 - 0.11, oc_cz, 0.41, 20, BM["glass_window"])
-    # Brass radial cross muntins + 4 carved red-brick keystones at N/S/E/W
-    mesh_utils.add_box(bm, cx - 0.42, port_y0 - 0.18, oc_cz - 0.03, cx + 0.42, port_y0 - 0.13, oc_cz + 0.03, BM["brass_gold"])
-    mesh_utils.add_box(bm, cx - 0.03, port_y0 - 0.18, oc_cz - 0.42, cx + 0.03, port_y0 - 0.13, oc_cz + 0.42, BM["brass_gold"])
-    for kx, kz, kw, kh in (
-        (cx, oc_cz + 0.62, 0.18, 0.22),
-        (cx, oc_cz - 0.62, 0.18, 0.22),
-        (cx - 0.62, oc_cz, 0.22, 0.18),
-        (cx + 0.62, oc_cz, 0.22, 0.18),
-    ):
-        mesh_utils.add_box(bm, kx - kw * 0.5, port_y0 - 0.23, kz - kh * 0.5, kx + kw * 0.5, port_y0 + 0.02, kz + kh * 0.5, BM["ext_brick_warm"])
+    # Warm glowing night lamps: 5 portico pendants + 2 grand stair-pier globe lamps + interior foyer/auditorium chandeliers
+    for i in range(5):
+        lx = port_x0 + 1.9 + (port_x1 - port_x0 - 3.8) * i / 4.0
+        ly = 0.5 * (port_y0 + y0)
+        mesh_utils.add_cylinder_z(bm, lx, ly, z0 + 3.92, z0 + 4.30, 0.03, 6, BM["metal_steel_light"])
+        mesh_utils.add_cylinder_z(bm, lx, ly, z0 + 3.58, z0 + 3.94, 0.22, 10, BM["lamp_milk_glass"])
+    for gx in (sx0 - 0.35, sx1 + 0.35):
+        mesh_utils.add_box(bm, gx - 0.32, sy0 - 0.32, 0.0, gx + 0.32, sy0 + 0.32, z0 + 1.15, BM["ext_brick_warm"])
+        mesh_utils.add_box(bm, gx - 0.38, sy0 - 0.38, z0 + 1.15, gx + 0.38, sy0 + 0.38, z0 + 1.32, BM["ext_wall_accent"])
+        mesh_utils.add_cylinder_z(bm, gx, sy0, z0 + 1.32, z0 + 1.82, 0.22, 12, BM["lamp_milk_glass"])
+    for lx in (x0 + 12.0, cx - 10.0, cx, cx + 10.0, x1 - 12.0):
+        # Foyer 1F/2F glowing chandeliers visible through South & upper curtain windows
+        mesh_utils.add_cylinder_z(bm, lx, y0 + 4.2, z0 + eh - 2.35, z0 + eh - 1.65, 0.36, 10, BM["lamp_milk_glass"])
+    for lx in (x0 + 9.0, cx, x1 - 9.0):
+        for ly in (y0 + 16.0, y0 + 28.0):
+            mesh_utils.add_cylinder_z(bm, lx, ly, z0 + eh - 2.20, z0 + eh - 1.50, 0.42, 10, BM["lamp_milk_glass"])
 
     mesh_utils.finalize_bmesh_object(f"Standalone_{spec['name_cn']}", bm, col, mats)
 
 
 def _build_canteen(spec: dict, mats: list, col: bpy.types.Collection) -> None:
-    """Open 2-story Taisho brick-and-plaster dining hall (食堂) with interior staircase, wainscot & gable roof."""
+    """Taisho brick-and-plaster 2-story dining hall with smoked kawara gable roof & warm night lighting."""
     bm = bmesh.new()
     x0, y0, x1, y1 = config.bbox_to_world(*spec["bbox"])
+    cx = 0.5 * (x0 + x1)
     eh = spec["eave_h"]
     rh = spec["ridge_h"] + 1.0
     z0 = config.GROUND_PLINTH_H
@@ -718,7 +701,9 @@ def _build_canteen(spec: dict, mats: list, col: bpy.types.Collection) -> None:
 
     # Granite foundation plinth + 1F finished oiled wood floor (z = [0.30, 0.34])
     mesh_utils.add_box(bm, x0, y0, 0.0, x1, y1, z0, BM["concrete_plinth"])
-    mesh_utils.add_box(bm, in_x0, in_y0, z0, in_x1, in_y1, z0 + 0.04, BM["floor_wood_classroom"])
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0, x1 - wt, y1 - wt, z0 + 0.02, BM["floor_terrazzo"])
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0 + 3.4, x1 - wt, y1 - wt, z0 + 3.6, BM["concrete_plinth"])
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0 + eh - 0.18, x1 - wt, y1 - wt, z0 + eh, BM["ext_wall_cream"])
 
     # Clean granite exterior entrance steps outside South doorway x=[100.2, 103.8], y=[y0-1.0, y0] (0.0 -> z0)
     mesh_utils.add_box(bm, 100.2, y0 - 1.0, 0.0, 103.8, y0 - 0.5, z0 * 0.5, BM["concrete_plinth"])
@@ -796,89 +781,92 @@ def _build_canteen(spec: dict, mats: list, col: bpy.types.Collection) -> None:
                 BM["wood_wainscot"], BM["frame_dark_alu"],
             )
 
-    # Hollow exterior stone stringcourse & pitched smoked-kawara gable roof
-    _add_perimeter_cornice(bm, x0, y0, x1, y1, z0 + 3.45, z0 + 3.72, 0.16, BM["ext_wall_accent"])
+    _add_exterior_cornice_band(bm, x0, y0, x1, y1, z0 + 3.45, z0 + 3.72, 0.16, wt, BM["ext_wall_accent"])
     mesh_utils.add_gable_roof_along(bm, x0, y0, x1, y1, z0 + eh, z0 + rh, "X", BM["roof_tile_terracotta"], BM["ext_wall_cream"], BM["observatory_dome"], overhang=0.85)
+
+    for tx in range(int(x0 + 2.5), int(x1 - 2.0), 4):
+        for ty in range(int(y0 + 2.5), int(y1 - 2.0), 3):
+            mesh_utils.add_box(bm, tx, ty, z0 + 0.72, tx + 2.0, ty + 0.9, z0 + 0.77, BM["furn_desk_top"])
+            mesh_utils.add_box(bm, tx + 0.1, ty + 0.1, z0, tx + 0.2, ty + 0.2, z0 + 0.72, BM["furn_metal_leg"])
+            mesh_utils.add_box(bm, tx + 1.8, ty + 0.7, z0, tx + 1.9, ty + 0.8, z0 + 0.72, BM["furn_metal_leg"])
+
+    # Warm suspended milk-glass ceiling lamps on 1F & 2F (6 per floor) + South entrance porch lantern
+    for ceil_z in (z0 + 3.38, z0 + eh - 0.18):
+        for lx in (x0 + 5.0, cx, x1 - 5.0):
+            for ly in (y0 + 5.0, y1 - 5.0):
+                mesh_utils.add_cylinder_z(bm, lx, ly, ceil_z - 0.42, ceil_z, 0.025, 6, BM["metal_steel_light"])
+                mesh_utils.add_cylinder_z(bm, lx, ly, ceil_z - 0.68, ceil_z - 0.40, 0.22, 10, BM["lamp_milk_glass"])
+    mesh_utils.add_box(bm, cx - 0.10, y0 - 0.28, z0 + 2.65, cx + 0.10, y0, z0 + 2.80, BM["metal_steel_light"])
+    mesh_utils.add_cylinder_z(bm, cx, y0 - 0.22, z0 + 2.40, z0 + 2.72, 0.16, 10, BM["lamp_milk_glass"])
 
     mesh_utils.finalize_bmesh_object(f"Standalone_{spec['name_cn']}", bm, col, mats)
 
 
+def _add_exterior_cornice_band(
+    bm: bmesh.types.BMesh,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    z_bot: float,
+    z_top: float,
+    out_pad: float,
+    wt: float,
+    mat_idx: int,
+) -> None:
+    """Add 4 hollow exterior stone cornice trim strips strictly outside interior floors/stairwells."""
+    inner_x0, inner_x1 = x0 + wt * 0.35, x1 - wt * 0.35
+    inner_y0, inner_y1 = y0 + wt * 0.35, y1 - wt * 0.35
+    # South & North exterior bands
+    mesh_utils.add_box(bm, x0 - out_pad, y0 - out_pad, z_bot, x1 + out_pad, inner_y0, z_top, mat_idx)
+    mesh_utils.add_box(bm, x0 - out_pad, inner_y1, z_bot, x1 + out_pad, y1 + out_pad, z_top, mat_idx)
+    # West & East exterior bands
+    mesh_utils.add_box(bm, x0 - out_pad, inner_y0, z_bot, inner_x0, inner_y1, z_top, mat_idx)
+    mesh_utils.add_box(bm, inner_x1, inner_y0, z_bot, x1 + out_pad, inner_y1, z_top, mat_idx)
+
+
 def _build_museum(spec: dict, mats: list, col: bpy.types.Collection) -> None:
-    """Open Heritage Taisho Red-Brick School History Museum (校史馆) with 1F-2F galleries, staircase & hidden 2F door."""
+    """Heritage Taisho Red-Brick School History Museum (2F open gallery, hollow cornice, clear windows & stairs)."""
     bm = bmesh.new()
     x0, y0, x1, y1 = config.bbox_to_world(*spec["bbox"])
     eh = spec["eave_h"]
     rh = spec["ridge_h"] + 1.2
     z0 = config.GROUND_PLINTH_H + 0.20  # 0.50m
+    z2 = z0 + 3.60                      # 4.10m
     wt = 0.34
-    cx = 0.5 * (x0 + x1)
-    in_x0, in_x1 = x0 + wt, x1 - wt
-    in_y0, in_y1 = y0 + wt, y1 - wt
+    cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
 
-    # Granite plinth + 1F finished oiled wood floor (z=[0.50, 0.54])
-    mesh_utils.add_box(bm, x0 - 0.15, y0 - 0.15, 0.0, x1 + 0.15, y1 + 0.15, z0, BM["concrete_plinth"])
-    mesh_utils.add_box(bm, in_x0, in_y0, z0, in_x1, in_y1, z0 + 0.04, BM["floor_wood_classroom"])
+    # Granite foundation plinth + 1F hardwood gallery floor
+    mesh_utils.add_box(bm, x0 - 0.15, y0 - 0.15, 0.0, x1 + 0.15, y1 + 0.15, z0 - 0.02, BM["concrete_plinth"])
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0 - 0.02, x1 - wt, y1 - wt, z0, BM["floor_wood_gym"])
 
-    # 2F Floor Slab (z=[3.85, 4.10]) cut cleanly around West stairwell hole x=[18.34, 20.60], y=[55.3, 62.4]
-    st_cut_x0, st_cut_x1 = 18.34, 20.60
-    st_cut_y0, st_cut_y1 = 55.3, 62.4
-    _add_slab_with_cutout(
-        bm, in_x0, in_y0, in_x1, in_y1, 3.85, 4.10,
-        st_cut_x0, st_cut_y0, st_cut_x1, st_cut_y1,
-        BM["ceiling_white"], BM["floor_terrazzo"], top_thick=0.05,
-    )
-    # Seamless top landing cap connecting step 16 (y=62.1) flush into 2F floor (y=62.4)
-    mesh_utils.add_box(bm, st_cut_x0, 62.1, 3.85, st_cut_x1, st_cut_y1, 4.05, BM["ceiling_white"])
-    mesh_utils.add_box(bm, st_cut_x0, 62.1, 4.05, st_cut_x1, st_cut_y1, 4.10, BM["floor_terrazzo"])
-
-    # Interior 1F->2F Vintage Wooden Staircase along West wall (sx=[18.45, 20.45], sy=[55.5, 62.1], climbing North)
-    _add_custom_interior_stair(
-        bm, 18.45, 55.5, 20.45, 62.1, z0, 4.10, "N", 16, "E",
-        BM["stair_tread"], BM["furn_dark_wood"], BM["frame_dark_alu"],
-    )
-
-    # 1.05m wooden guardrails on East (x=20.60) & South (y=55.3) edges of 2F stairwell opening
-    mesh_utils.add_balustrade(bm, "Y", 20.66, 55.24, 62.40, 4.10, 1.05, BM["frame_dark_alu"], BM["ext_wall_accent"])
-    mesh_utils.add_balustrade(bm, "X", 55.24, 18.34, 20.66, 4.10, 1.05, BM["frame_dark_alu"], BM["ext_wall_accent"])
-
-    # 2F Ceiling (z=[7.45, 7.70]) sealing hip roof attic cleanly + exposed dark timber ceiling beams
-    mesh_utils.add_box(bm, x0 + 0.04, y0 + 0.04, 7.45, x1 - 0.04, y1 - 0.04, 7.60, BM["ceiling_white"])
-    mesh_utils.add_box(bm, x0 + 0.04, y0 + 0.04, 7.60, x1 - 0.04, y1 - 0.04, 7.70, BM["concrete_plinth"])
-    for bx in (22.0, 25.5, 29.0, 32.5):
-        mesh_utils.add_box(bm, bx - 0.10, in_y0, 3.67, bx + 0.10, in_y1, 3.85, BM["wood_beam"])
-        mesh_utils.add_box(bm, bx - 0.10, in_y0, 7.27, bx + 0.10, in_y1, 7.45, BM["wood_beam"])
-
-    # Exterior 1F/2F red-brick walls + warm interior wainscoting (1F 0.50..1.70, 2F 4.10..5.30)
+    # Exterior 2-story red-brick walls (North center bays solid brick for heritage exhibit wall — zero window blocking!)
     for fidx in (0, 1):
         fz0 = z0 + fidx * 3.6
         fz1 = fz0 + 3.6
 
-        def classic_ops(u0: float, u1: float, is_front: bool = False, is_north_2f: bool = False) -> list[dict]:
+        def classic_ops(u0, u1, wall_side: str):
             ops = []
             n = 4
             bw = (u1 - u0) / n
             for i in range(n):
-                if is_front and fidx == 0 and i in (1, 2):
+                if wall_side == "S" and fidx == 0 and i in (1, 2):
                     continue
-                if is_north_2f and i == 0:
-                    # Shift NW window slightly West so x=[21.5, 22.6] sits on a clean solid brick wall pier
-                    ops.append({"u0": u0 + 0.65, "u1": 21.15, "z0": fz0 + 0.85, "z1": fz0 + 2.80, "kind": "window"})
-                    continue
+                if wall_side == "N" and i in (1, 2):
+                    continue  # Solid center exhibition wall on North face (1F & 2F)
                 ops.append({"u0": u0 + i * bw + 0.85, "u1": u0 + (i + 1) * bw - 0.85, "z0": fz0 + 0.85, "z1": fz0 + 2.80, "kind": "window"})
-            if is_front and fidx == 0:
-                ops.append({"u0": cx - 1.3, "u1": cx + 1.3, "z0": fz0, "z1": fz0 + 2.60, "kind": "door_double"})
+            if wall_side == "S" and fidx == 0:
+                ops.append({"u0": 0.5 * (u0 + u1) - 1.3, "u1": 0.5 * (u0 + u1) + 1.3, "z0": fz0, "z1": fz0 + 2.60, "kind": "door_double"})
             return ops
 
-        wall_defs = (
-            ("X", y0 + wt * 0.5, x0, x1, True, False, in_y0, +1.0, in_x0, in_x1),
-            ("X", y1 - wt * 0.5, x0, x1, False, fidx == 1, in_y1, -1.0, in_x0, in_x1),
-            ("Y", x0 + wt * 0.5, y0, y1, False, False, in_x0, +1.0, in_y0, in_y1),
-            ("Y", x1 - wt * 0.5, y0, y1, False, False, in_x1, -1.0, in_y0, in_y1),
-        )
-        for axis, coord, u0, u1, fr, is_n2f, inner_face, in_sign, wu0, wu1 in wall_defs:
-            ops = classic_ops(u0, u1, fr, is_n2f)
+        for axis, coord, u0, u1, wside in (
+            ("X", y0 + wt * 0.5, x0, x1, "S"),
+            ("X", y1 - wt * 0.5, x0, x1, "N"),
+            ("Y", x0 + wt * 0.5, y0, y1, "W"),
+            ("Y", x1 - wt * 0.5, y0, y1, "E"),
+        ):
             mesh_utils.add_wall_with_openings(
-                bm, axis, coord, u0, u1, fz0, fz1, wt, ops,
+                bm, axis, coord, u0, u1, fz0, fz1, wt, classic_ops(u0, u1, wside),
                 BM["ext_brick_warm"], BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"],
                 mat_sill_stone=BM["ext_wall_accent"],
             )
@@ -891,53 +879,132 @@ def _build_museum(spec: dict, mats: list, col: bpy.types.Collection) -> None:
                 BM["wood_wainscot"], BM["frame_dark_alu"],
             )
 
-    # Hidden Back-Room Door Easter Egg on 2F North interior wall: x=[21.5, 22.6], y=[67.08, 67.18], z=[4.10, 6.20]
-    mesh_utils.add_box(bm, 21.50, 67.08, 4.10, 21.58, 67.18, 6.20, BM["frame_dark_alu"])
-    mesh_utils.add_box(bm, 22.52, 67.08, 4.10, 22.60, 67.18, 6.20, BM["frame_dark_alu"])
-    mesh_utils.add_box(bm, 21.58, 67.08, 6.12, 22.52, 67.18, 6.20, BM["frame_dark_alu"])
-    # Recessed dark-wood door leaf & subtle wainscot-blended inset panels (uses furn_dark_wood so door carvers leave it intact)
-    mesh_utils.add_box(bm, 21.58, 67.12, 4.10, 22.52, 67.18, 6.12, BM["furn_dark_wood"])
-    mesh_utils.add_box(bm, 21.68, 67.095, 4.24, 22.42, 67.12, 5.04, BM["wood_wainscot"])
-    mesh_utils.add_box(bm, 21.68, 67.095, 5.18, 22.42, 67.12, 5.98, BM["wood_wainscot"])
-    # Antique brass handle & keyhole escutcheon
-    mesh_utils.add_box(bm, 22.36, 67.05, 5.00, 22.44, 67.12, 5.18, BM["brass_gold"])
-    mesh_utils.add_box(bm, 22.32, 67.02, 5.07, 22.42, 67.06, 5.12, BM["brass_gold"])
+    # Interior dark wood wainscot on 1F & 2F (kept at 0.82m, strictly below 0.85m window sills!)
+    for fz in (z0, z2):
+        wh = fz + 0.82
+        mesh_utils.add_box(bm, x0 + wt, y1 - wt - 0.05, fz, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, x0 + wt, y0 + wt, fz, x0 + wt + 0.05, y1 - wt, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, x1 - wt - 0.05, y0 + wt, fz, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
+        if fz == z0:
+            mesh_utils.add_box(bm, x0 + wt, y0 + wt, fz, cx - 1.45, y0 + wt + 0.05, wh, BM["wood_wainscot"])
+            mesh_utils.add_box(bm, cx + 1.45, y0 + wt, fz, x1 - wt, y0 + wt + 0.05, wh, BM["wood_wainscot"])
+        else:
+            mesh_utils.add_box(bm, x0 + wt, y0 + wt, fz, x1 - wt, y0 + wt + 0.05, wh, BM["wood_wainscot"])
 
-    # Hollow exterior stone belt courses & pitched hip roof
-    _add_perimeter_cornice(bm, x0, y0, x1, y1, z0 + 3.45, z0 + 3.75, 0.20, BM["ext_wall_accent"])
-    _add_perimeter_cornice(bm, x0, y0, x1, y1, z0 + eh - 0.28, z0 + eh + 0.05, 0.28, BM["ext_wall_accent"])
+    # Interior 1F -> 2F wooden staircase along East inner wall (x = 33.56..35.66, y = 54.5..64.5, dir N)
+    st_x0, st_x1 = x1 - wt - 2.10, x1 - wt
+    st_y0, st_y1 = y0 + 5.0, y1 - 3.0
+    mesh_utils.add_stair_flight(
+        bm, st_x0, st_y0, st_x1, st_y1, z0, z2, "N",
+        BM["stair_tread"], BM["wood_wainscot"], BM["frame_dark_alu"], is_exterior=False,
+    )
+
+    # 2F hardwood floor slab with clean open stairwell cutout + wooden stairwell guard balustrades
+    slab_bot = z2 - 0.24
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, slab_bot, st_x0, y1 - wt, z2, BM["floor_wood_gym"])
+    mesh_utils.add_box(bm, st_x0, y0 + wt, slab_bot, x1 - wt, st_y0, z2, BM["floor_wood_gym"])
+    mesh_utils.add_box(bm, st_x0, st_y1, slab_bot, x1 - wt, y1 - wt, z2, BM["floor_wood_gym"])
+    mesh_utils.add_balustrade(bm, "Y", st_x0, st_y0, st_y1, z2, 1.05, BM["frame_dark_alu"], BM["wood_wainscot"])
+    mesh_utils.add_balustrade(bm, "X", st_y0, st_x0, st_x1, z2, 1.05, BM["frame_dark_alu"], BM["wood_wainscot"])
+
+    # 2F plaster ceiling deck & exposed Taisho wood beams
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0 + eh - 0.16, x1 - wt, y1 - wt, z0 + eh, BM["ext_wall_cream"])
+    for by in (y0 + 4.5, cy, y1 - 4.5):
+        mesh_utils.add_box(bm, x0 + wt, by - 0.12, z0 + eh - 0.36, x1 - wt, by + 0.12, z0 + eh - 0.14, BM["wood_beam"])
+
+    # ---- 1F Exhibition Furnishings (zero window blockage!) ----
+    for dcx, dcy in ((23.2, 55.2), (23.2, 61.8), (29.6, 55.2), (29.6, 61.8)):
+        mesh_utils.add_box(bm, dcx - 1.10, dcy - 0.55, z0, dcx + 1.10, dcy + 0.55, z0 + 0.88, BM["furn_dark_wood"])
+        mesh_utils.add_box(bm, dcx - 1.02, dcy - 0.48, z0 + 0.88, dcx + 1.02, dcy + 0.48, z0 + 0.93, BM["furn_fabric_blue"])
+        mesh_utils.add_box(bm, dcx - 1.04, dcy - 0.50, z0 + 0.93, dcx + 1.04, dcy + 0.50, z0 + 1.56, BM["glass_window"])
+        for vx in (dcx - 1.04, dcx + 1.04):
+            for vy in (dcy - 0.50, dcy + 0.50):
+                mesh_utils.add_box(bm, vx - 0.03, vy - 0.03, z0 + 0.88, vx + 0.03, vy + 0.03, z0 + 1.58, BM["metal_steel_light"])
+        mesh_utils.add_box(bm, dcx - 1.06, dcy - 0.52, z0 + 1.55, dcx + 1.06, dcy + 0.52, z0 + 1.60, BM["furn_dark_wood"])
+        mesh_utils.add_box(bm, dcx - 0.65, dcy - 0.22, z0 + 0.93, dcx - 0.15, dcy + 0.22, z0 + 1.08, BM["ext_brick_warm"])
+        mesh_utils.add_cylinder_z(bm, dcx + 0.42, dcy, z0 + 0.93, z0 + 1.32, 0.14, 10, BM["ext_wall_accent"])
+
+    # 1F North Heritage Timeline Wall (strictly on solid center brick span cx ± 4.0) & Pedestal
+    mesh_utils.add_box(bm, cx - 3.9, y1 - wt - 0.18, z0 + 1.15, cx + 3.9, y1 - wt - 0.06, z0 + 2.85, BM["furn_dark_wood"])
+    mesh_utils.add_box(bm, cx - 3.6, y1 - wt - 0.20, z0 + 1.30, cx + 3.6, y1 - wt - 0.16, z0 + 2.70, BM["ext_wall_cream"])
+    mesh_utils.add_box(bm, cx - 0.55, y1 - wt - 1.65, z0, cx + 0.55, y1 - wt - 0.75, z0 + 1.05, BM["ext_wall_accent"])
+    mesh_utils.add_cylinder_z(bm, cx, y1 - wt - 1.20, z0 + 1.05, z0 + 1.68, 0.22, 12, BM["metal_steel_light"])
+
+    # 1F West Wall Low Credenza Cabinets (height 0.80m — strictly below 0.85m window sill!)
+    for wy in (54.5, 62.5):
+        mesh_utils.add_box(bm, x0 + wt + 0.05, wy - 1.55, z0, x0 + wt + 0.58, wy + 1.55, z0 + 0.78, BM["furn_dark_wood"])
+        mesh_utils.add_box(bm, x0 + wt + 0.05, wy - 1.58, z0 + 0.78, x0 + wt + 0.62, wy + 1.58, z0 + 0.82, BM["furn_desk_top"])
+
+    # 1F Velvet Museum Benches (flanking South hall, sittable!)
+    for bx in (21.6, 31.2):
+        mesh_utils.add_box(bm, bx - 1.05, y0 + 2.05, z0 + 0.42, bx + 1.05, y0 + 2.65, z0 + 0.52, BM["furn_fabric_blue"])
+        for lx in (bx - 0.90, bx + 0.90):
+            mesh_utils.add_box(bm, lx - 0.06, y0 + 2.12, z0, lx + 0.06, y0 + 2.58, z0 + 0.42, BM["furn_dark_wood"])
+
+    # ---- 2F Exhibition Furnishings (zero window blockage!) ----
+    mcx, mcy = 25.8, 58.5
+    mesh_utils.add_box(bm, mcx - 1.85, mcy - 1.05, z2, mcx + 1.85, mcy + 1.05, z2 + 0.86, BM["furn_dark_wood"])
+    mesh_utils.add_box(bm, mcx - 1.72, mcy - 0.92, z2 + 0.86, mcx + 1.72, mcy + 0.92, z2 + 0.92, BM["floor_terrazzo"])
+    mesh_utils.add_box(bm, mcx - 1.15, mcy - 0.45, z2 + 0.92, mcx + 0.35, mcy + 0.45, z2 + 1.16, BM["ext_wall_cream"])
+    mesh_utils.add_box(bm, mcx - 1.18, mcy - 0.48, z2 + 1.16, mcx + 0.38, mcy + 0.48, z2 + 1.24, BM["roof_tile_terracotta"])
+    mesh_utils.add_box(bm, mcx + 0.60, mcy - 0.35, z2 + 0.92, mcx + 1.35, mcy + 0.40, z2 + 1.14, BM["ext_brick_warm"])
+    mesh_utils.add_box(bm, mcx - 1.76, mcy - 0.96, z2 + 0.92, mcx + 1.76, mcy + 0.96, z2 + 1.52, BM["glass_window"])
+
+    # 2F North Archival Bookshelves (strictly inside solid center brick span cx ± 4.0!)
+    for sx in (cx - 2.0, cx + 2.0):
+        mesh_utils.add_box(bm, sx - 1.65, y1 - wt - 0.56, z2, sx + 1.65, y1 - wt - 0.06, z2 + 2.25, BM["furn_dark_wood"])
+        for sy_h in (0.45, 0.95, 1.45, 1.95):
+            mesh_utils.add_box(bm, sx - 1.55, y1 - wt - 0.52, z2 + sy_h, sx + 1.55, y1 - wt - 0.14, z2 + sy_h + 0.24, BM["ext_brick_warm"])
+
+    # 2F West Low Display Credenzas (0.80m, below window sill) + South Reading Bench
+    for wy in (54.8, 62.2):
+        mesh_utils.add_box(bm, x0 + wt + 0.05, wy - 1.50, z2, x0 + wt + 0.58, wy + 1.50, z2 + 0.78, BM["furn_dark_wood"])
+        mesh_utils.add_box(bm, x0 + wt + 0.05, wy - 1.52, z2 + 0.78, x0 + wt + 0.60, wy + 1.52, z2 + 0.82, BM["furn_desk_top"])
+    mesh_utils.add_box(bm, mcx - 1.15, y0 + 2.25, z2 + 0.42, mcx + 1.15, y0 + 2.85, z2 + 0.52, BM["furn_fabric_blue"])
+    for lx in (mcx - 0.95, mcx + 0.95):
+        mesh_utils.add_box(bm, lx - 0.06, y0 + 2.32, z2, lx + 0.06, y0 + 2.78, z2 + 0.42, BM["furn_dark_wood"])
+
+    # 1F & 2F Taisho Suspended Milk-Glass Ceiling Lamps (6 per floor = 12 lamps!)
+    for ceil_z in (z2 - 0.24, z0 + eh - 0.16):
+        for lx in (22.5, 27.0, 31.5):
+            for ly in (54.0, 63.0):
+                mesh_utils.add_cylinder_z(bm, lx, ly, ceil_z - 0.42, ceil_z, 0.025, 6, BM["metal_steel_light"])
+                mesh_utils.add_cylinder_z(bm, lx, ly, ceil_z - 0.66, ceil_z - 0.40, 0.20, 10, BM["lamp_milk_glass"])
+
+    # Hollow exterior stone cornice trim bands (NEVER slice through 2F interior floor!) & kawara hip roof
+    _add_exterior_cornice_band(bm, x0, y0, x1, y1, z0 + 3.40, z0 + 3.68, 0.20, wt, BM["ext_wall_accent"])
+    _add_exterior_cornice_band(bm, x0, y0, x1, y1, z0 + eh - 0.28, z0 + eh + 0.05, 0.28, wt, BM["ext_wall_accent"])
     mesh_utils.add_pitched_hip_roof(bm, x0, y0, x1, y1, z0 + eh, z0 + rh, BM["roof_tile_terracotta"], BM["observatory_dome"], BM["wood_beam"], overhang=0.95)
 
-    # Grand elevated granite portico & South steps (y=[43.5, 49.5] rising 0.0->0.50), keeping x=[25.0, 29.0] 100% clear!
+    # Classical South Entrance Portico (kept strictly outside y0 so roof NEVER pierces 2F South wall!)
     sx0, sy0, sx1, sy1 = config.bbox_to_world(*spec["stair_bbox"])
-    port_y0 = y0 - 2.6  # 46.9m
-    # Elevated flat granite portico porch platform (y=[46.9, 49.5], z=0.0..0.50)
-    mesh_utils.add_box(bm, cx - 3.6, port_y0, 0.0, cx + 3.6, y0, z0, BM["concrete_plinth"])
-    # Broad granite South steps (y=[43.5, 46.9], x=[24.0, 30.0]) leading straight onto portico porch
-    mesh_utils.add_stair_flight(bm, sx0, sy0, sx1, port_y0, 0.0, z0, "N", BM["concrete_plinth"], BM["concrete_plinth"], BM["frame_dark_alu"], is_exterior=True)
-    # Portico entablature, gabled kawara pediment & 4 classical stone columns positioned outside center walk path x=[25.0, 29.0]
-    mesh_utils.add_box(bm, cx - 3.6, port_y0, z0 + 3.55, cx + 3.6, y0 + 0.1, z0 + 4.05, BM["ext_wall_accent"])
-    mesh_utils.add_gable_roof_along(bm, cx - 3.5, port_y0 + 0.1, cx + 3.5, y0 + 0.1, z0 + 4.05, z0 + 5.55, "Y", BM["roof_tile_terracotta"], BM["ext_wall_accent"], BM["observatory_dome"], overhang=0.45)
-    for px in (cx - 3.25, cx - 2.25, cx + 2.25, cx + 3.25):
-        mesh_utils.add_cylinder_z(bm, px, y0 - 2.1, z0, z0 + 3.55, 0.20, 12, BM["ext_wall_accent"])
+    mesh_utils.add_stair_flight(bm, sx0, sy0, sx1, sy1, 0.0, z0, "N", BM["concrete_plinth"], BM["concrete_plinth"], BM["frame_dark_alu"], is_exterior=True)
+    mesh_utils.add_box(bm, cx - 3.6, y0 - 2.6, z0 + 3.45, cx + 3.6, y0 + 0.02, z0 + 3.92, BM["ext_wall_accent"])
+    # Portico gable terminates at y0 - 0.46 + 0.44 = y0 - 0.02 (flush against outer brick face!)
+    mesh_utils.add_gable_roof_along(bm, cx - 3.5, y0 - 2.5, cx + 3.5, y0 - 0.46, z0 + 3.92, z0 + 5.20, "Y", BM["roof_tile_terracotta"], BM["ext_wall_accent"], BM["observatory_dome"], overhang=0.44)
+    for px in (cx - 3.0, cx - 1.3, cx + 1.3, cx + 3.0):
+        mesh_utils.add_cylinder_z(bm, px, y0 - 2.1, z0, z0 + 3.45, 0.22, 12, BM["ext_wall_accent"])
 
     mesh_utils.finalize_bmesh_object(f"Standalone_{spec['name_cn']}", bm, col, mats)
 
 
 def _build_observatory(spec: dict, mats: list, col: bpy.types.Collection) -> None:
-    """Open 3-story Meiji/Taisho astronomical tower + 4F observation deck & walkable hollow verdigris copper dome."""
+    """Meiji/Taisho 4-level open astronomical tower (1F-3F + climbable 4F hollow verdigris dome & telescope)."""
     bm = bmesh.new()
     x0, y0, x1, y1 = config.bbox_to_world(*spec["bbox"])
     eh = spec["eave_h"]
-    z0 = config.GROUND_PLINTH_H  # 0.30m
+    z0 = config.GROUND_PLINTH_H  # 0.30m (1F)
+    z2 = z0 + 3.60               # 3.90m (2F)
+    z3 = z0 + 7.20               # 7.50m (3F)
+    z4 = z0 + eh                 # 11.10m (4F Dome Deck)
     wt = 0.34
     cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)  # (186.0, 177.0)
     in_x0, in_x1 = x0 + wt, x1 - wt  # [180.34, 191.66]
     in_y0, in_y1 = y0 + wt, y1 - wt  # [171.34, 182.66]
 
-    # Granite plinth + 1F finished oiled wood floor (z=[0.30, 0.34])
-    mesh_utils.add_box(bm, x0 - 0.15, y0 - 0.15, 0.0, x1 + 0.15, y1 + 0.15, z0, BM["concrete_plinth"])
-    mesh_utils.add_box(bm, in_x0, in_y0, z0, in_x1, in_y1, z0 + 0.04, BM["floor_wood_classroom"])
+    # Granite plinth + 1F hardwood floor
+    mesh_utils.add_box(bm, x0 - 0.15, y0 - 0.15, 0.0, x1 + 0.15, y1 + 0.15, z0 - 0.02, BM["concrete_plinth"])
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z0 - 0.02, x1 - wt, y1 - wt, z0, BM["floor_wood_gym"])
 
     # ---- 3 Interior Floors + 3 Non-Overlapping Perimeter Stair Flights ----
     # Flight 1 (1F->2F): West wall going North x=[180.50, 182.30], y=[173.8, 180.4], z=0.30->3.90
@@ -993,68 +1060,196 @@ def _build_observatory(spec: dict, mats: list, col: bpy.types.Collection) -> Non
         )
         side_ops = [{"u0": cy - 1.2, "u1": cy + 1.2, "z0": fz0 + 0.9, "z1": fz0 + 2.65, "kind": "window"}]
         n_ops = [{"u0": cx - 1.2, "u1": cx + 1.2, "z0": fz0 + 0.9, "z1": fz0 + 2.65, "kind": "window"}]
-        wall_defs = (
-            ("X", y0 + wt * 0.5, x0, x1, s_ops, in_y0, +1.0, in_x0, in_x1),
-            ("X", y1 - wt * 0.5, x0, x1, n_ops, in_y1, -1.0, in_x0, in_x1),
-            ("Y", x0 + wt * 0.5, y0, y1, side_ops, in_x0, +1.0, in_y0, in_y1),
-            ("Y", x1 - wt * 0.5, y0, y1, side_ops, in_x1, -1.0, in_y0, in_y1),
-        )
-        for axis, coord, u0, u1, ops, inner_face, in_sign, wu0, wu1 in wall_defs:
-            mesh_utils.add_wall_with_openings(
-                bm, axis, coord, u0, u1, fz0, fz1, wt, ops,
-                wmat, BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"],
-                mat_sill_stone=BM["ext_wall_accent"],
-            )
-            _add_interior_wainscot(
-                bm, axis, inner_face, in_sign, wu0, wu1, fz0, 1.15, ops,
-                BM["wood_wainscot"], BM["frame_dark_alu"],
-            )
-        if fidx < 2:
-            _add_perimeter_cornice(bm, x0, y0, x1, y1, fz1 - 0.18, fz1 + 0.04, 0.16, BM["ext_wall_accent"])
+        mesh_utils.add_wall_with_openings(bm, "X", y0 + wt * 0.5, x0, x1, fz0, fz1, wt, s_ops, wmat, BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"], mat_sill_stone=BM["ext_wall_accent"])
+        mesh_utils.add_wall_with_openings(bm, "X", y1 - wt * 0.5, x0, x1, fz0, fz1, wt, n_ops, wmat, BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"], mat_sill_stone=BM["ext_wall_accent"])
+        mesh_utils.add_wall_with_openings(bm, "Y", x0 + wt * 0.5, y0, y1, fz0, fz1, wt, side_ops, wmat, BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"], mat_sill_stone=BM["ext_wall_accent"])
+        mesh_utils.add_wall_with_openings(bm, "Y", x1 - wt * 0.5, y0, y1, fz0, fz1, wt, side_ops, wmat, BM["frame_dark_alu"], BM["glass_window"], BM["door_wood"], BM["metal_steel_light"], mat_sill_stone=BM["ext_wall_accent"])
+        # Hollow exterior stone cornice band (NEVER cuts through interior floor or stairs!)
+        _add_exterior_cornice_band(bm, x0, y0, x1, y1, fz1 - 0.18, fz1 + 0.04, 0.18, wt, BM["ext_wall_accent"])
 
-    # ---- 4F Roof Observation Deck (z4 = 11.10m) cut cleanly around Flight 3 stairwell ----
-    z_deck = z0 + eh  # 11.10m
-    _add_slab_with_cutout(
-        bm, x0 - 0.25, y0 - 0.25, x1 + 0.25, y1 + 0.25, z_deck - 0.25, z_deck,
-        189.55, 173.6, 191.66, 180.7,
-        BM["ceiling_white"], BM["ext_wall_accent"], top_thick=0.10,
-    )
-    # Seamless top landing cap at South end of Flight 3 (y=173.6..173.8)
-    mesh_utils.add_box(bm, 189.55, 173.6, z_deck - 0.25, 191.66, 173.8, z_deck - 0.10, BM["ceiling_white"])
-    mesh_utils.add_box(bm, 189.55, 173.6, z_deck - 0.10, 191.66, 173.8, z_deck, BM["ext_wall_accent"])
-    # Exterior 4F deck perimeter balustrades
-    mesh_utils.add_balustrade(bm, "X", y0, x0, x1, z_deck, 1.10, BM["frame_dark_alu"], BM["ext_wall_accent"])
-    mesh_utils.add_balustrade(bm, "X", y1, x0, x1, z_deck, 1.10, BM["frame_dark_alu"], BM["ext_wall_accent"])
-    mesh_utils.add_balustrade(bm, "Y", x0, y0, y1, z_deck, 1.10, BM["frame_dark_alu"], BM["ext_wall_accent"])
-    mesh_utils.add_balustrade(bm, "Y", x1, y0, y1, z_deck, 1.10, BM["frame_dark_alu"], BM["ext_wall_accent"])
-    # 4F stairwell safety railings along West (x=189.55) & North (y=180.7) edges of Flight 3 cutout
-    mesh_utils.add_balustrade(bm, "Y", 189.49, 173.60, 180.76, z_deck, 1.05, BM["frame_dark_alu"], BM["ext_wall_accent"])
-    mesh_utils.add_balustrade(bm, "X", 180.76, 189.49, 191.66, z_deck, 1.05, BM["frame_dark_alu"], BM["ext_wall_accent"])
+    # Interior wood wainscot on 1F/2F/3F (height 0.85m, below 0.90m window sill)
+    for fz in (z0, z2, z3):
+        wh = fz + 0.85
+        mesh_utils.add_box(bm, x0 + wt, y1 - wt - 0.04, fz, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, x0 + wt, y0 + wt, fz, x0 + wt + 0.04, y1 - wt, wh, BM["wood_wainscot"])
+        mesh_utils.add_box(bm, x1 - wt - 0.04, y0 + wt, fz, x1 - wt, y1 - wt, wh, BM["wood_wainscot"])
+        if fz == z0:
+            mesh_utils.add_box(bm, x0 + wt, y0 + wt, fz, cx - 1.25, y0 + wt + 0.04, wh, BM["wood_wainscot"])
+            mesh_utils.add_box(bm, cx + 1.25, y0 + wt, fz, x1 - wt, y0 + wt + 0.04, wh, BM["wood_wainscot"])
+        else:
+            mesh_utils.add_box(bm, x0 + wt, y0 + wt, fz, x1 - wt, y0 + wt + 0.04, wh, BM["wood_wainscot"])
 
-    # ---- Accessible Hollow Circular Stone Drum + Thick Solidified Verdigris Copper Dome ----
-    # Sized at r_out=3.42, r_in=3.08 centered at (186.0, 177.0) so drum max X = 189.42 stays cleanly West
-    # of the 4F Flight 3 stairwell cutout (189.55) & safety rail (189.49) with ZERO clipping or floating overhang,
-    # while leaving a spacious 6.16m-diameter circular interior chamber around Asset_ObservatoryTelescope!
-    r_out = 3.42
-    r_in = 3.08
-    drum_h = 1.50
-    z_base = z_deck + drum_h  # 12.60m
-    n_seg = 32
-    # South (-Y = 270 deg) is sector boundary 24; arch_sectors {22,23,24,25} = +/-22.5 deg => 2.36m wide South portal
-    arch_sectors = {22, 23, 24, 25}
-    slit_sectors = {27, 28}  # South-East sky observation slit (~304..326 deg)
+    # 1F -> 2F Stair along East inner wall (x = 189.76 .. 191.66, y = 173.6 .. 181.2, dir N)
+    s1_x0, s1_x1 = x1 - wt - 1.90, x1 - wt
+    s1_y0, s1_y1 = y0 + 2.6, y1 - 1.8
+    mesh_utils.add_stair_flight(bm, s1_x0, s1_y0, s1_x1, s1_y1, z0, z2, "N", BM["stair_tread"], BM["wood_wainscot"], BM["frame_dark_alu"], is_exterior=False)
 
-    # 1. Hollow circular stone drum (embedded 4cm into 4F deck slab to prevent coplanar floor Z-fighting, 0 open edges)
-    drum_faces = []
-    d_bo, d_bi, d_to, d_ti = [], [], [], []
-    z_drum_bot = z_deck - 0.04
+    # 2F hardwood floor slab with clean cutout over East 1F->2F stair + guard balustrades
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z2 - 0.24, s1_x0, y1 - wt, z2, BM["floor_wood_gym"])
+    mesh_utils.add_box(bm, s1_x0, y0 + wt, z2 - 0.24, x1 - wt, s1_y0, z2, BM["floor_wood_gym"])
+    mesh_utils.add_box(bm, s1_x0, s1_y1, z2 - 0.24, x1 - wt, y1 - wt, z2, BM["floor_wood_gym"])
+    mesh_utils.add_balustrade(bm, "Y", s1_x0, s1_y0, s1_y1, z2, 1.05, BM["frame_dark_alu"], BM["wood_wainscot"])
+    mesh_utils.add_balustrade(bm, "X", s1_y0, s1_x0, s1_x1, z2, 1.05, BM["frame_dark_alu"], BM["wood_wainscot"])
+
+    # 2F -> 3F Stair along West inner wall (x = 180.34 .. 182.24, y = 173.6 .. 181.2, dir N)
+    s2_x0, s2_x1 = x0 + wt, x0 + wt + 1.90
+    s2_y0, s2_y1 = y0 + 2.6, y1 - 1.8
+    mesh_utils.add_stair_flight(bm, s2_x0, s2_y0, s2_x1, s2_y1, z2, z3, "N", BM["stair_tread"], BM["wood_wainscot"], BM["frame_dark_alu"], is_exterior=False)
+
+    # 3F hardwood floor slab with clean cutout over West 2F->3F stair + guard balustrades
+    mesh_utils.add_box(bm, s2_x1, y0 + wt, z3 - 0.24, x1 - wt, y1 - wt, z3, BM["floor_wood_gym"])
+    mesh_utils.add_box(bm, x0 + wt, y0 + wt, z3 - 0.24, s2_x1, s2_y0, z3, BM["floor_wood_gym"])
+    mesh_utils.add_box(bm, x0 + wt, s2_y1, z3 - 0.24, s2_x1, y1 - wt, z3, BM["floor_wood_gym"])
+    mesh_utils.add_balustrade(bm, "Y", s2_x1, s2_y0, s2_y1, z3, 1.05, BM["frame_dark_alu"], BM["wood_wainscot"])
+    mesh_utils.add_balustrade(bm, "X", s2_y0, s2_x0, s2_x1, z3, 1.05, BM["frame_dark_alu"], BM["wood_wainscot"])
+
+    # 3F -> 4F Stair along East inner wall (leading up to 4F Dome Deck; wrought-iron posts match 4F railing!)
+    s3_x0, s3_x1 = x1 - wt - 1.90, x1 - wt
+    s3_y0, s3_y1 = y0 + 2.6, y1 - 1.8
+    mesh_utils.add_stair_flight(bm, s3_x0, s3_y0, s3_x1, s3_y1, z3, z4, "N", BM["stair_tread"], BM["wood_wainscot"], BM["metal_steel_light"], is_exterior=False)
+
+    # ---- 1F Astronomy Lobby & Weather Terminal Desk (West side; PC set mounted from decorAssets in Three.js!) ----
+    tx, ty = x0 + 2.0, cy
+    mesh_utils.add_box(bm, tx - 0.42, ty - 0.78, z0 + 0.70, tx + 0.42, ty + 0.78, z0 + 0.75, BM["furn_desk_top"])
+    for dlx in (tx - 0.36, tx + 0.36):
+        for dly in (ty - 0.72, ty + 0.72):
+            mesh_utils.add_box(bm, dlx - 0.03, dly - 0.03, z0, dlx + 0.03, dly + 0.03, z0 + 0.70, BM["furn_dark_wood"])
+    # Operator chair
+    mesh_utils.add_box(bm, tx + 0.76, ty - 0.22, z0 + 0.42, tx + 1.22, ty + 0.22, z0 + 0.48, BM["furn_fabric_blue"])
+    mesh_utils.add_box(bm, tx + 1.16, ty - 0.22, z0 + 0.48, tx + 1.22, ty + 0.22, z0 + 0.86, BM["furn_dark_wood"])
+    mesh_utils.add_cylinder_z(bm, tx + 0.99, ty, z0, z0 + 0.42, 0.045, 8, BM["metal_steel_light"])
+
+    # 1F Center Brass Celestial Armillary Pedestal + NW corner bookshelf (clear of center North window!)
+    mesh_utils.add_box(bm, cx - 0.45, cy + 1.25, z0, cx + 0.45, cy + 2.15, z0 + 0.96, BM["ext_wall_accent"])
+    mesh_utils.add_cylinder_z(bm, cx, cy + 1.70, z0 + 0.96, z0 + 1.56, 0.32, 12, BM["observatory_dome"])
+    mesh_utils.add_box(bm, x0 + 0.65, y1 - wt - 0.52, z0, x0 + 3.85, y1 - wt - 0.06, z0 + 2.15, BM["furn_dark_wood"])
+
+    # ---- 2F Star Chart Study Room ----
+    mesh_utils.add_box(bm, cx - 1.15, cy - 0.65, z2 + 0.72, cx + 1.15, cy + 0.65, z2 + 0.78, BM["furn_desk_top"])
+    for lx in (cx - 1.0, cx + 1.0):
+        for ly in (cy - 0.52, cy + 0.52):
+            mesh_utils.add_box(bm, lx - 0.05, ly - 0.05, z2, lx + 0.05, ly + 0.05, z2 + 0.72, BM["furn_dark_wood"])
+    for sy_c, back_off in ((cy - 0.98, -0.20), (cy + 0.98, 0.20)):
+        mesh_utils.add_box(bm, cx - 0.24, sy_c - 0.22, z2 + 0.42, cx + 0.24, sy_c + 0.22, z2 + 0.47, BM["furn_desk_top"])
+        mesh_utils.add_box(bm, cx - 0.24, sy_c + back_off - 0.03, z2 + 0.47, cx + 0.24, sy_c + back_off + 0.03, z2 + 0.86, BM["furn_dark_wood"])
+        mesh_utils.add_cylinder_z(bm, cx, sy_c, z2, z2 + 0.42, 0.045, 8, BM["furn_dark_wood"])
+    mesh_utils.add_box(bm, x1 - 3.85, y1 - wt - 0.52, z2, x1 - 0.65, y1 - wt - 0.06, z2 + 2.15, BM["furn_dark_wood"])
+
+    # ---- 3F Observation Prep Room (clean open floor + NW chart bookshelf + center map table, NO 3F terminal!) ----
+    mesh_utils.add_box(bm, cx - 1.05, cy - 0.60, z3 + 0.72, cx + 1.05, cy + 0.60, z3 + 0.78, BM["furn_desk_top"])
+    for lx in (cx - 0.92, cx + 0.92):
+        for ly in (cy - 0.48, cy + 0.48):
+            mesh_utils.add_box(bm, lx - 0.05, ly - 0.05, z3, lx + 0.05, ly + 0.05, z3 + 0.72, BM["furn_dark_wood"])
+    mesh_utils.add_box(bm, x0 + 2.40, y1 - wt - 0.52, z3, x0 + 4.45, y1 - wt - 0.06, z3 + 2.15, BM["furn_dark_wood"])
+
+    # Ceiling Milk-Glass Lamps on 1F, 2F & 3F (4 per floor = 12 lamps!)
+    for ceil_z in (z2 - 0.24, z3 - 0.24, z4 - 0.25):
+        for lx in (x0 + 3.2, x1 - 3.2):
+            for ly in (y0 + 3.0, y1 - 3.0):
+                mesh_utils.add_cylinder_z(bm, lx, ly, ceil_z - 0.36, ceil_z, 0.025, 6, BM["metal_steel_light"])
+                mesh_utils.add_cylinder_z(bm, lx, ly, ceil_z - 0.58, ceil_z - 0.34, 0.18, 10, BM["lamp_milk_glass"])
+
+    # ---- 4F Climbable Rooftop Stargazing Terrace & Watertight Hollow Verdigris Copper Dome (z4 = 11.10m) ----
+    # 4F roof deck floor slab split cleanly around East 3F->4F stairwell opening!
+    mesh_utils.add_box(bm, x0 - 0.22, y0 - 0.22, z4 - 0.25, s3_x0, y1 + 0.22, z4, BM["ext_wall_accent"])
+    mesh_utils.add_box(bm, s3_x0, y0 - 0.22, z4 - 0.25, x1 + 0.22, s3_y0, z4, BM["ext_wall_accent"])
+    mesh_utils.add_box(bm, s3_x0, s3_y1, z4 - 0.25, x1 + 0.22, y1 + 0.22, z4, BM["ext_wall_accent"])
+    mesh_utils.add_box(bm, s3_x1, s3_y0, z4 - 0.25, x1 + 0.22, s3_y1, z4, BM["ext_wall_accent"])
+
+    # Unified Meiji/Taisho dark wrought-iron railings for ALL 4F perimeter edges & 4F stairwell guard rails!
+    mesh_utils.add_iron_railing(bm, "X", y0 + 0.04, x0, x1, z4, 1.10, BM["metal_steel_light"], BM["ext_wall_accent"])
+    mesh_utils.add_iron_railing(bm, "X", y1 - 0.04, x0, x1, z4, 1.10, BM["metal_steel_light"], BM["ext_wall_accent"])
+    mesh_utils.add_iron_railing(bm, "Y", x0 + 0.04, y0, y1, z4, 1.10, BM["metal_steel_light"], BM["ext_wall_accent"])
+    mesh_utils.add_iron_railing(bm, "Y", x1 - 0.04, y0, y1, z4, 1.10, BM["metal_steel_light"], BM["ext_wall_accent"])
+    mesh_utils.add_iron_railing(bm, "Y", s3_x0, s3_y0, s3_y1, z4, 1.05, BM["metal_steel_light"], None)
+    mesh_utils.add_iron_railing(bm, "X", s3_y0, s3_x0, s3_x1, z4, 1.05, BM["metal_steel_light"], None)
+
+    # Watertight Hollow Stone Drum + Fully Closed Hollow Verdigris Copper Dome centered at (dcx, dcy)
+    dcx, dcy = cx - 0.75, cy
+    dr_out = 3.55
+    dr_in = 3.28
+    drum_h = 2.18
+    n_seg = 28
+
+    # Subtle circular stone base ring inside dome
+    mesh_utils.add_cylinder_z(bm, dcx, dcy, z4, z4 + 0.025, dr_in + 0.05, n_seg, BM["concrete_plinth"])
+
+    def _is_drum_door(seg_idx: int) -> bool:
+        a0 = 2.0 * math.pi * seg_idx / n_seg
+        a1 = 2.0 * math.pi * (seg_idx + 1) / n_seg
+        amid = 0.5 * (a0 + a1)
+        ang_south = abs(((amid - 1.5 * math.pi + math.pi) % (2.0 * math.pi)) - math.pi)
+        return ang_south < 0.36
+
+    # Build watertight hollow drum ring segments with solid South doorway jamb caps & lintel header!
     for si in range(n_seg):
-        a = 2.0 * math.pi * si / n_seg
-        ca, sa = math.cos(a), math.sin(a)
-        d_bo.append(bm.verts.new((cx + r_out * ca, cy + r_out * sa, z_drum_bot)))
-        d_bi.append(bm.verts.new((cx + r_in * ca, cy + r_in * sa, z_drum_bot)))
-        d_to.append(bm.verts.new((cx + r_out * ca, cy + r_out * sa, z_base)))
-        d_ti.append(bm.verts.new((cx + r_in * ca, cy + r_in * sa, z_base)))
+        a0 = 2.0 * math.pi * si / n_seg
+        a1 = 2.0 * math.pi * (si + 1) / n_seg
+        p0o = (dcx + dr_out * math.cos(a0), dcy + dr_out * math.sin(a0))
+        p1o = (dcx + dr_out * math.cos(a1), dcy + dr_out * math.sin(a1))
+        p0i = (dcx + dr_in * math.cos(a0), dcy + dr_in * math.sin(a0))
+        p1i = (dcx + dr_in * math.cos(a1), dcy + dr_in * math.sin(a1))
+
+        if _is_drum_door(si):
+            # Solid stone lintel header across top of South doorway (z4+drum_h-0.28 .. z4+drum_h) so drum ring is 100% closed!
+            zh0 = z4 + drum_h - 0.28
+            zh1 = z4 + drum_h
+            vb0o, vb1o = bm.verts.new((p0o[0], p0o[1], zh0)), bm.verts.new((p1o[0], p1o[1], zh0))
+            vt0o, vt1o = bm.verts.new((p0o[0], p0o[1], zh1)), bm.verts.new((p1o[0], p1o[1], zh1))
+            vb0i, vb1i = bm.verts.new((p0i[0], p0i[1], zh0)), bm.verts.new((p1i[0], p1i[1], zh0))
+            vt0i, vt1i = bm.verts.new((p0i[0], p0i[1], zh1)), bm.verts.new((p1i[0], p1i[1], zh1))
+            for quad in (
+                (vb0o, vb1o, vt1o, vt0o),
+                (vb1i, vb0i, vt0i, vt1i),
+                (vt0o, vt1o, vt1i, vt0i),
+                (vb1o, vb0o, vb0i, vb1i),
+            ):
+                f = bm.faces.new(quad)
+                f.material_index = BM["ext_wall_accent"]
+            continue
+
+        vb0o, vb1o = bm.verts.new((p0o[0], p0o[1], z4)), bm.verts.new((p1o[0], p1o[1], z4))
+        vt0o, vt1o = bm.verts.new((p0o[0], p0o[1], z4 + drum_h)), bm.verts.new((p1o[0], p1o[1], z4 + drum_h))
+        vb0i, vb1i = bm.verts.new((p0i[0], p0i[1], z4)), bm.verts.new((p1i[0], p1i[1], z4))
+        vt0i, vt1i = bm.verts.new((p0i[0], p0i[1], z4 + drum_h)), bm.verts.new((p1i[0], p1i[1], z4 + drum_h))
+        quads = [
+            (vb0o, vb1o, vt1o, vt0o),
+            (vb1i, vb0i, vt0i, vt1i),
+            (vt0o, vt1o, vt1i, vt0i),
+            (vb1o, vb0o, vb0i, vb1i),
+        ]
+        # Seal left/right doorway jamb end-caps cleanly where solid drum meets the South doorway!
+        if _is_drum_door((si - 1) % n_seg):
+            quads.append((vb0i, vb0o, vt0o, vt0i))
+        if _is_drum_door((si + 1) % n_seg):
+            quads.append((vb1o, vb1i, vt1i, vt1o))
+        for quad in quads:
+            f = bm.faces.new(quad)
+            f.material_index = BM["ext_wall_accent"]
+
+    # Watertight Double-Sided Hollow Verdigris Copper Dome Hemisphere (closed all the way to apex + solid slit edges!)
+    z_base = z4 + drum_h
+    n_ring = 10  # ri = 0..9, capped cleanly at apex vertex!
+    rings_out, rings_in = [], []
+    for ri in range(n_ring):
+        phi = (math.pi * 0.485) * (ri / (n_ring - 1))
+        ro, zo = dr_out * math.cos(phi), z_base + dr_out * math.sin(phi)
+        ri_r, zi = dr_in * math.cos(phi), z_base + dr_in * math.sin(phi)
+        rings_out.append([bm.verts.new((dcx + ro * math.cos(2.0 * math.pi * si / n_seg), dcy + ro * math.sin(2.0 * math.pi * si / n_seg), zo)) for si in range(n_seg)])
+        rings_in.append([bm.verts.new((dcx + ri_r * math.cos(2.0 * math.pi * si / n_seg), dcy + ri_r * math.sin(2.0 * math.pi * si / n_seg), zi)) for si in range(n_seg)])
+
+    # Apex vertices completely closing top of outer & inner dome shells!
+    apex_out = bm.verts.new((dcx, dcy, z_base + dr_out))
+    apex_in = bm.verts.new((dcx, dcy, z_base + dr_in))
+
+    def _is_slit_cell(ri_idx: int, si_idx: int) -> bool:
+        return si_idx in (3, 4) and 1 <= ri_idx <= n_ring - 2
+
+    # Bottom dome soffit ring closing gap between outer & inner shells at z_base
+    for si in range(n_seg):
+        nsi = (si + 1) % n_seg
+        fb = bm.faces.new((rings_out[0][nsi], rings_out[0][si], rings_in[0][si], rings_in[0][nsi]))
+        fb.material_index = BM["metal_steel_light"]
 
     for si in range(n_seg):
         if si in arch_sectors:
@@ -1113,44 +1308,114 @@ def _build_observatory(spec: dict, mats: list, col: bpy.types.Collection) -> Non
             if not dome_active(ri, si):
                 continue
             nsi = (si + 1) % n_seg
-            mat_patch = BM["metal_steel_light"] if si in slit_sectors else BM["observatory_dome"]
-            fo = bm.faces.new((rings_o[ri][si], rings_o[ri][nsi], rings_o[ri + 1][nsi], rings_o[ri + 1][si]))
-            fi = bm.faces.new((rings_i[ri][nsi], rings_i[ri][si], rings_i[ri + 1][si], rings_i[ri + 1][nsi]))
-            fo.material_index = mat_patch
-            fi.material_index = BM["int_wall_white"] if si not in slit_sectors else BM["metal_steel_light"]
-            fo.smooth = True
-            fi.smooth = True
-            dome_faces.extend((fo, fi))
+            if _is_slit_cell(ri, si):
+                continue
+            m_idx = BM["metal_steel_light"] if si in (2, 5) else BM["observatory_dome"]
+            f_out = bm.faces.new((rings_out[ri][si], rings_out[ri][nsi], rings_out[ri + 1][nsi], rings_out[ri + 1][si]))
+            f_out.material_index = m_idx
+            f_in = bm.faces.new((rings_in[ri][nsi], rings_in[ri][si], rings_in[ri + 1][si], rings_in[ri + 1][nsi]))
+            f_in.material_index = m_idx
 
-            # Stitch every open boundary edge between outer & inner shells -> 0 open boundary edges!
-            if ri == 0 or not dome_active(ri - 1, si):
-                f_bot = bm.faces.new((rings_o[ri][si], rings_i[ri][si], rings_i[ri][nsi], rings_o[ri][nsi]))
-                f_bot.material_index = BM["frame_dark_alu"] if (ri > 0) else BM["ext_wall_accent"]
-                f_bot.smooth = False
-                dome_faces.append(f_bot)
-            if not dome_active(ri, (si - 1) % n_seg):
-                f_l = bm.faces.new((rings_i[ri][si], rings_o[ri][si], rings_o[ri + 1][si], rings_i[ri + 1][si]))
-                f_l.material_index = BM["frame_dark_alu"]
-                f_l.smooth = False
-                dome_faces.append(f_l)
-            if not dome_active(ri, nsi):
-                f_r = bm.faces.new((rings_o[ri][nsi], rings_i[ri][nsi], rings_i[ri + 1][nsi], rings_o[ri + 1][nsi]))
-                f_r.material_index = BM["frame_dark_alu"]
-                f_r.smooth = False
-                dome_faces.append(f_r)
+    # Seal ALL 4 perimeter edges of the NE sky-viewing slit (si=3..4, ri=1..n_ring-2) so zero paper-thin gaps exist!
+    for ri in range(1, n_ring - 1):
+        # Right slit wall (si = 3) & left slit wall (si = 5)
+        f_sr = bm.faces.new((rings_out[ri][3], rings_in[ri][3], rings_in[ri + 1][3], rings_out[ri + 1][3]))
+        f_sr.material_index = BM["metal_steel_light"]
+        f_sl = bm.faces.new((rings_in[ri][5], rings_out[ri][5], rings_out[ri + 1][5], rings_in[ri + 1][5]))
+        f_sl.material_index = BM["metal_steel_light"]
+    for si in (3, 4):
+        nsi = (si + 1) % n_seg
+        # Bottom slit sill (ri = 1) & top slit lintel (ri = n_ring - 1)
+        f_sb = bm.faces.new((rings_out[1][si], rings_out[1][nsi], rings_in[1][nsi], rings_in[1][si]))
+        f_sb.material_index = BM["metal_steel_light"]
+        f_st = bm.faces.new((rings_in[n_ring - 1][si], rings_in[n_ring - 1][nsi], rings_out[n_ring - 1][nsi], rings_out[n_ring - 1][si]))
+        f_st.material_index = BM["metal_steel_light"]
 
-    # Top polar cap (always active for all sectors)
+    # Close dome apex crown completely with solid triangle fan + bronze weather finial!
     for si in range(n_seg):
         nsi = (si + 1) % n_seg
-        mat_patch = BM["metal_steel_light"] if si in slit_sectors else BM["observatory_dome"]
-        fo = bm.faces.new((rings_o[-1][si], rings_o[-1][nsi], apex_o))
-        fi = bm.faces.new((rings_i[-1][nsi], rings_i[-1][si], apex_i))
-        fo.material_index = mat_patch
-        fi.material_index = BM["int_wall_white"] if si not in slit_sectors else BM["metal_steel_light"]
-        fo.smooth = True
-        fi.smooth = True
-        dome_faces.extend((fo, fi))
-    bmesh.ops.recalc_face_normals(bm, faces=dome_faces)
+        f_ao = bm.faces.new((rings_out[n_ring - 1][si], rings_out[n_ring - 1][nsi], apex_out))
+        f_ao.material_index = BM["observatory_dome"]
+        f_ai = bm.faces.new((rings_in[n_ring - 1][nsi], rings_in[n_ring - 1][si], apex_in))
+        f_ai.material_index = BM["observatory_dome"]
+    mesh_utils.add_cylinder_z(bm, dcx, dcy, z_base + dr_out - 0.08, z_base + dr_out + 0.14, 0.36, 16, BM["metal_steel_light"])
+    mesh_utils.add_cylinder_z(bm, dcx, dcy, z_base + dr_out + 0.14, z_base + dr_out + 0.65, 0.045, 8, BM["metal_steel_light"])
+
+    # ---- Refined Meiji/Taisho Brass Equatorial Refractor Telescope (smooth oriented cylinders!) ----
+    # 1. Stepped octagonal/16-sided dressed Tohoku stone pier + dark cast-iron mounting base
+    mesh_utils.add_cylinder_z(bm, dcx, dcy, z4, z4 + 0.16, 0.56, 16, BM["concrete_plinth"])
+    mesh_utils.add_cylinder_z(bm, dcx, dcy, z4 + 0.16, z4 + 1.32, 0.40, 16, BM["ext_wall_accent"])
+    mesh_utils.add_cylinder_z(bm, dcx, dcy, z4 + 1.32, z4 + 1.44, 0.45, 16, BM["metal_steel_light"])
+    mesh_utils.add_cylinder_z(bm, dcx, dcy, z4 + 1.44, z4 + 1.66, 0.24, 14, BM["metal_steel_light"])
+
+    # 2. German Equatorial Mount Head: polar axis aimed North at 38.5 deg (real Onagawa latitude!)
+    mount_c = (dcx, dcy, z4 + 1.88)
+    lat_r = math.radians(38.5)
+    p_pol_s = (dcx, dcy - 0.30 * math.cos(lat_r), mount_c[2] - 0.30 * math.sin(lat_r))
+    p_pol_n = (dcx, dcy + 0.34 * math.cos(lat_r), mount_c[2] + 0.34 * math.sin(lat_r))
+    mesh_utils.add_cylinder_oriented(bm, p_pol_s, p_pol_n, 0.13, 0.11, 16, BM["metal_steel_light"])
+    # Brass RA setting circle ring
+    mesh_utils.add_cylinder_oriented(
+        bm,
+        (dcx, dcy - 0.14 * math.cos(lat_r), mount_c[2] - 0.14 * math.sin(lat_r)),
+        (dcx, dcy - 0.06 * math.cos(lat_r), mount_c[2] - 0.06 * math.sin(lat_r)),
+        0.22, 0.22, 18, BM["observatory_dome"],
+    )
+
+    # Tube optical axis aimed straight through NE viewing slit center (az = 51.4 deg, elev = 42 deg)
+    slit_az = 2.0 * math.pi * 4.0 / n_seg
+    elev = math.radians(42.0)
+    dir_x = math.cos(elev) * math.cos(slit_az)
+    dir_y = math.cos(elev) * math.sin(slit_az)
+    dir_z = math.sin(elev)
+    # Lateral right-hand axis perpendicular to tube for equatorial offset & counterweight shaft
+    lat_x, lat_y = math.sin(slit_az), -math.cos(slit_az)
+
+    # Declination axis crossbar + offset cradle + counterweight shaft & twin iron weights
+    cradle_c = (mount_c[0] + lat_x * 0.32, mount_c[1] + lat_y * 0.32, mount_c[2] + 0.16)
+    cw_end = (mount_c[0] - lat_x * 0.72, mount_c[1] - lat_y * 0.72, mount_c[2] - 0.18)
+    mesh_utils.add_cylinder_oriented(bm, (mount_c[0] - lat_x * 0.16, mount_c[1] - lat_y * 0.16, mount_c[2] - 0.02), cradle_c, 0.095, 0.085, 14, BM["metal_steel_light"])
+    mesh_utils.add_cylinder_oriented(bm, mount_c, cw_end, 0.032, 0.032, 10, BM["metal_steel_light"])
+    # Twin stepped cast-iron counterweight discs
+    for frac in (0.64, 0.84):
+        cwp0 = (mount_c[0] + (cw_end[0] - mount_c[0]) * (frac - 0.06), mount_c[1] + (cw_end[1] - mount_c[1]) * (frac - 0.06), mount_c[2] + (cw_end[2] - mount_c[2]) * (frac - 0.06))
+        cwp1 = (mount_c[0] + (cw_end[0] - mount_c[0]) * (frac + 0.06), mount_c[1] + (cw_end[1] - mount_c[1]) * (frac + 0.06), mount_c[2] + (cw_end[2] - mount_c[2]) * (frac + 0.06))
+        mesh_utils.add_cylinder_oriented(bm, cwp0, cwp1, 0.19, 0.19, 16, BM["metal_steel_light"])
+
+    def _tube_pt(s: float, off_up: float = 0.0) -> tuple[float, float, float]:
+        # Local up vector perpendicular to optical axis in vertical plane
+        up_x = -math.sin(elev) * math.cos(slit_az)
+        up_y = -math.sin(elev) * math.sin(slit_az)
+        up_z = math.cos(elev)
+        return (
+            cradle_c[0] + dir_x * s + up_x * off_up,
+            cradle_c[1] + dir_y * s + up_y * off_up,
+            cradle_c[2] + dir_z * s + up_z * off_up,
+        )
+
+    # 3. Main 3.3m Tapered Optical Tube (classic cream-enameled Taisho refractor with bronze cradle rings & verdigris dew shield!)
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(-1.05), _tube_pt(1.55), 0.125, 0.165, 20, BM["ext_wall_cream"])
+    # Bronze mounting cradle sleeve & twin clamping rings
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(-0.34), _tube_pt(0.34), 0.155, 0.162, 20, BM["metal_steel_light"])
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(-0.42), _tube_pt(-0.35), 0.162, 0.162, 20, BM["observatory_dome"])
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(0.35), _tube_pt(0.42), 0.168, 0.168, 20, BM["observatory_dome"])
+    # Front objective brass collar, flared dew shield hood & dark objective lens glass
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(1.55), _tube_pt(1.68), 0.178, 0.186, 20, BM["metal_steel_light"])
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(1.68), _tube_pt(2.22), 0.182, 0.194, 20, BM["observatory_dome"])
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(1.66), _tube_pt(1.72), 0.162, 0.162, 18, BM["glass_window"])
+    # Rear brass focuser drawtube, eyepiece collar & diagonal eyepiece
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(-1.42), _tube_pt(-1.05), 0.068, 0.118, 16, BM["metal_steel_light"])
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(-1.66), _tube_pt(-1.42), 0.042, 0.048, 14, BM["observatory_dome"])
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(-1.64, -0.02), _tube_pt(-1.64, 0.16), 0.030, 0.036, 12, BM["metal_steel_light"])
+    # Parallel brass finder scope mounted cleanly on top of the main tube
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(-0.78, 0.25), _tube_pt(0.38, 0.25), 0.036, 0.044, 12, BM["observatory_dome"])
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(-0.48, 0.14), _tube_pt(-0.48, 0.25), 0.018, 0.018, 8, BM["metal_steel_light"])
+    mesh_utils.add_cylinder_oriented(bm, _tube_pt(0.16, 0.15), _tube_pt(0.16, 0.25), 0.018, 0.018, 8, BM["metal_steel_light"])
+
+    # 4 Warm corner lanterns on the 4F stargazing terrace wrought-iron parapet posts
+    for lx in (x0 + 0.18, x1 - 0.18):
+        for ly in (y0 + 0.18, y1 - 0.18):
+            mesh_utils.add_cylinder_z(bm, lx, ly, z4 + 1.12, z4 + 1.48, 0.13, 10, BM["lamp_milk_glass"])
 
     # Raised dark-steel observation slit frame ribs flanking SE sky shutter (sectors 27 & 29)
     for rib_si in (27, 29):
@@ -1170,7 +1435,14 @@ def _build_observatory(spec: dict, mats: list, col: bpy.types.Collection) -> Non
     obs_obj = mesh_utils.finalize_bmesh_object(f"Standalone_{spec['name_cn']}", bm, col, mats)
     if obs_obj is not None:
         dome_idx = BM["observatory_dome"]
-        obs_obj.data.polygons.foreach_set("use_smooth", [p.material_index == dome_idx for p in obs_obj.data.polygons])
+        obs_obj.data.polygons.foreach_set(
+            "use_smooth",
+            [
+                (p.material_index == dome_idx)
+                or (p.center.z > z4 + 1.30 and p.center.x < s3_x0 - 0.5 and math.hypot(p.center.x - dcx, p.center.y - dcy) < 2.6)
+                for p in obs_obj.data.polygons
+            ],
+        )
 
 
 def build_standalone_buildings(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> list[str]:
