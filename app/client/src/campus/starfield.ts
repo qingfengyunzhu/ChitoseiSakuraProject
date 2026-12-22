@@ -320,6 +320,7 @@ export class OnagawaRealStarfield {
   private readonly points: THREE.Points;
   private readonly mat: THREE.ShaderMaterial;
   private readonly rotMat = new THREE.Matrix4();
+  private lastLstUpdateSec = -999;
 
   constructor(radius = 815) {
     this.group.name = "OnagawaRealStarfield";
@@ -433,15 +434,18 @@ export class OnagawaRealStarfield {
     cameraPos: THREE.Vector3,
     elapsedSec: number,
     starAlpha: number,
-    date: Date = new Date(),
+    date?: Date,
   ): void {
     this.group.position.copy(cameraPos);
     this.points.visible = starAlpha > 0.005;
     if (!this.points.visible) return;
 
-    const lstRad = computeOnagawaLstRad(date);
-    buildEquatorialToHorizontalMatrix(lstRad, ONAGAWA_LAT_DEG, this.rotMat);
-    this.group.quaternion.setFromRotationMatrix(this.rotMat);
+    if (date || elapsedSec - this.lastLstUpdateSec >= 1.0) {
+      this.lastLstUpdateSec = elapsedSec;
+      const lstRad = computeOnagawaLstRad(date || new Date());
+      buildEquatorialToHorizontalMatrix(lstRad, ONAGAWA_LAT_DEG, this.rotMat);
+      this.group.quaternion.setFromRotationMatrix(this.rotMat);
+    }
     this.mat.uniforms.uTime.value = elapsedSec;
     this.mat.uniforms.uStarAlpha.value = starAlpha;
   }

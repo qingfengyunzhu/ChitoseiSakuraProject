@@ -14,6 +14,7 @@ import {
   setInstrumentBinding,
 } from "../campus/instrumentModal";
 import { getCachedOnagawaWeather } from "../campus/skyAndLighting";
+import type { GraphicsQuality, PerfDiagnostics, TargetFps } from "../campus/world";
 import { ContactsView } from "../portal/contactsView";
 import type { DirectMessage, InstrumentKind, UserProfile } from "../types";
 import { instrumentFlatIcon, weatherFlatIcon } from "../ui/flatIcons";
@@ -25,6 +26,13 @@ export interface PhoneOverlayOptions {
   rootEl: HTMLElement;
   user: UserProfile;
   getHudTelemetry?: () => { floor: number; onlineCount: number };
+  getPerfDiagnostics?: () => PerfDiagnostics | null;
+  onChangeQuality?: (quality: GraphicsQuality) => void;
+  onChangeTargetFps?: (fps: TargetFps) => void;
+  onChangeFov?: (fov: number) => void;
+  onChangeHeadBob?: (enabled: boolean) => void;
+  onChangeSfxMuted?: (muted: boolean) => void;
+  onChangeSfxVolume?: (vol: number) => void;
   onOpenCamera: () => void;
   onOpenMap: () => void;
   onVisibilityChange: (open: boolean) => void;
@@ -571,6 +579,36 @@ export class CharacterPhoneOverlay {
       : (screen.querySelector<HTMLElement>(".ps-inst-key-list")?.scrollTop ?? 0);
 
     const isDark = document.documentElement.classList.contains("dark");
+    const perf = this.opts.getPerfDiagnostics?.() ?? null;
+    const curQuality: GraphicsQuality = perf?.quality ?? "balanced";
+    const curFps: TargetFps = perf?.targetFps ?? 60;
+    const curFov: number = perf?.baseFov ?? 64;
+    const curHeadBob: boolean = perf?.headBobEnabled ?? true;
+    const curSfxOn: boolean = !(perf?.sfxMuted ?? false);
+    const curSfxVolPct: number = Math.round((perf?.sfxVolume ?? 0.8) * 100);
+    const qualityOptions: Array<{ id: GraphicsQuality; label: string }> = [
+      { id: "low", label: "流畅" },
+      { id: "balanced", label: "均衡" },
+      { id: "high", label: "高画质" },
+    ];
+    const fpsOptions: Array<{ val: TargetFps; label: string }> = [
+      { val: 30, label: "30" },
+      { val: 60, label: "60" },
+      { val: 120, label: "120" },
+      { val: 0, label: "不限" },
+    ];
+    const fovOptions: Array<{ val: number; label: string }> = [
+      { val: 55, label: "55°" },
+      { val: 64, label: "64°" },
+      { val: 75, label: "75°" },
+    ];
+    const shortGpu = perf
+      ? perf.gpuRenderer
+          .replace(/^ANGLE\s*\(([^,]+),\s*/i, "")
+          .replace(/\s*\(0x[0-9a-f]+\).*$/i, "")
+          .replace(/Direct3D11.*$/i, "")
+          .trim() || perf.gpuRenderer
+      : "";
     const instTabs: Array<{ id: InstrumentKind; label: string }> = [
       { id: "piano", label: `${instrumentFlatIcon("piano", 15)}<span>钢琴</span>` },
       { id: "guitar", label: `${instrumentFlatIcon("guitar", 15)}<span>吉他</span>` },
@@ -587,6 +625,73 @@ export class CharacterPhoneOverlay {
             <button id="ps-theme-toggle" class="ps-switch ${isDark ? "on" : ""}" type="button"></button>
           </div>
         </div>
+
+        ${
+          perf
+            ? `
+        <div class="ps-section-title" style="margin-top:16px;">画质与帧率</div>
+        <div class="ps-inst-tabs" style="margin-bottom:8px;">
+          ${qualityOptions
+            .map(
+              (q) =>
+                `<button class="ps-inst-tab ${curQuality === q.id ? "active" : ""}" data-gfx-quality="${q.id}" type="button">${q.label}</button>`,
+            )
+            .join("")}
+        </div>
+        <div class="ps-key-list" style="margin-bottom:8px;">
+          <div class="ps-key-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <span class="ps-key-desc">默认帧率上限 (FPS)</span>
+            <div class="ps-inst-tabs" style="margin:0;">
+              ${fpsOptions
+                .map(
+                  (f) =>
+                    `<button class="ps-inst-tab ${curFps === f.val ? "active" : ""}" data-target-fps="${f.val}" type="button">${f.label}</button>`,
+                )
+                .join("")}
+            </div>
+          </div>
+          <div class="ps-key-row" style="flex-direction:column;align-items:stretch;gap:6px;">
+            <span class="ps-key-desc">第一人称视场角 (FOV)</span>
+            <div class="ps-inst-tabs" style="margin:0;">
+              ${fovOptions
+                .map(
+                  (v) =>
+                    `<button class="ps-inst-tab ${curFov === v.val ? "active" : ""}" data-base-fov="${v.val}" type="button">${v.label}</button>`,
+                )
+                .join("")}
+            </div>
+          </div>
+          <div class="ps-key-row">
+            <span class="ps-key-desc">步行视角起伏</span>
+            <button id="ps-headbob-toggle" class="ps-switch ${curHeadBob ? "on" : ""}" type="button"></button>
+          </div>
+          <div class="ps-key-row">
+            <span class="ps-key-desc">环境与脚步音效</span>
+            <button id="ps-sfx-toggle" class="ps-switch ${curSfxOn ? "on" : ""}" type="button"></button>
+          </div>
+          <div class="ps-key-row" style="gap:10px;">
+            <span class="ps-key-desc">音效音量 (<span id="ps-sfx-vol-label">${curSfxVolPct}%</span>)</span>
+            <input id="ps-sfx-vol" type="range" min="0" max="100" value="${curSfxVolPct}" style="width:115px; accent-color:var(--primary);" />
+          </div>
+        </div>
+        <div class="ps-key-list">
+          <div class="ps-key-row">
+            <span class="ps-key-desc">渲染显卡</span>
+            <span class="ps-key-cap" style="max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${perf.gpuRenderer.replace(/"/g, "&quot;")}">${shortGpu}</span>
+          </div>
+          <div class="ps-key-row">
+            <span class="ps-key-desc">帧率 / 耗时 / 调用</span>
+            <kbd class="ps-key-cap">${perf.fps} FPS · ${perf.frameTimeMs}ms · ${perf.drawCalls}DC</kbd>
+          </div>
+          ${
+            perf.isIntegratedGpu
+              ? `<div class="ps-key-row" style="font-size:11px;line-height:1.45;opacity:0.82;">当前为核显渲染；若用浏览器运行，请在 Windows「设置 → 系统 → 屏幕 → 显示卡」中将浏览器设为高性能独显。</div>`
+              : ""
+          }
+        </div>
+        `
+            : ""
+        }
 
         <div class="ps-section-head" style="margin-top:16px;">
           <div class="ps-section-title" style="margin:0;">乐器键位</div>
@@ -651,6 +756,67 @@ export class CharacterPhoneOverlay {
       localStorage.setItem(THEME_KEY, dark ? "dark" : "light");
       sw.classList.toggle("on", dark);
     };
+
+    screen.querySelectorAll<HTMLButtonElement>("[data-gfx-quality]").forEach((btn) => {
+      btn.onclick = () => {
+        const q = btn.dataset.gfxQuality as GraphicsQuality;
+        if (!q || !this.opts.onChangeQuality) return;
+        this.opts.onChangeQuality(q);
+        const label = q === "low" ? "流畅" : q === "high" ? "高画质" : "均衡";
+        this.opts.onToast(`画质已切换为「${label}」`);
+        this.renderSettings(screen);
+      };
+    });
+
+    screen.querySelectorAll<HTMLButtonElement>("[data-target-fps]").forEach((btn) => {
+      btn.onclick = () => {
+        const val = Number(btn.dataset.targetFps) as TargetFps;
+        if (!this.opts.onChangeTargetFps) return;
+        this.opts.onChangeTargetFps(val);
+        this.opts.onToast(val === 0 ? "帧率上限已设为不限制" : `默认帧率上限已设为 ${val} FPS`);
+        this.renderSettings(screen);
+      };
+    });
+
+    screen.querySelectorAll<HTMLButtonElement>("[data-base-fov]").forEach((btn) => {
+      btn.onclick = () => {
+        const val = Number(btn.dataset.baseFov);
+        if (!val || !this.opts.onChangeFov) return;
+        this.opts.onChangeFov(val);
+        this.opts.onToast(`视场角已设为 ${val}°`);
+        this.renderSettings(screen);
+      };
+    });
+
+    const hbSw = document.getElementById("ps-headbob-toggle");
+    if (hbSw) {
+      hbSw.onclick = () => {
+        const next = !hbSw.classList.contains("on");
+        hbSw.classList.toggle("on", next);
+        this.opts.onChangeHeadBob?.(next);
+        this.opts.onToast(next ? "已开启步行视角起伏" : "已关闭步行视角起伏");
+      };
+    }
+
+    const sfxSw = document.getElementById("ps-sfx-toggle");
+    if (sfxSw) {
+      sfxSw.onclick = () => {
+        const nextOn = !sfxSw.classList.contains("on");
+        sfxSw.classList.toggle("on", nextOn);
+        this.opts.onChangeSfxMuted?.(!nextOn);
+        this.opts.onToast(nextOn ? "已开启环境与交互音效" : "已静音环境与交互音效");
+      };
+    }
+
+    const sfxVolEl = document.getElementById("ps-sfx-vol") as HTMLInputElement | null;
+    if (sfxVolEl) {
+      sfxVolEl.oninput = () => {
+        const pct = Number(sfxVolEl.value);
+        const lbl = document.getElementById("ps-sfx-vol-label");
+        if (lbl) lbl.textContent = `${pct}%`;
+        this.opts.onChangeSfxVolume?.(pct / 100);
+      };
+    }
 
     screen.querySelectorAll<HTMLButtonElement>("[data-inst-tab]").forEach((btn) => {
       btn.onclick = () => {

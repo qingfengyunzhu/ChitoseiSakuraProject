@@ -132,6 +132,11 @@ export class CharacterAvatar {
   private readonly onModelLoaded?: (root: THREE.Object3D) => void;
   private heldGuitarGroup: THREE.Group | null = null;
   private instrumentStrumKick = 0;
+  private readonly tmpHeadPos = new THREE.Vector3();
+  private lastTagVisible = false;
+  private lastTagLeft = "";
+  private lastTagTop = "";
+  private lastTagTransform = "";
 
   constructor(
     snapshot: PlayerSnapshot,
@@ -438,8 +443,17 @@ export class CharacterAvatar {
       this.stickerEl.classList.remove("pop");
     }
 
+    // Skip nameplate DOM updates completely when local avatar is hidden in first-person
+    if (!this.root.visible) {
+      if (this.lastTagVisible) {
+        this.lastTagVisible = false;
+        this.tagEl.style.display = "none";
+      }
+      return;
+    }
+
     // Project head anchor to 2D screen space (YSM avatar height ~1.74m)
-    const headPos = new THREE.Vector3(
+    const headPos = this.tmpHeadPos.set(
       this.root.position.x,
       this.root.position.y + 1.94,
       this.root.position.z,
@@ -449,17 +463,35 @@ export class CharacterAvatar {
 
     const visible = headPos.z < 1 && dist < 48;
     if (!visible) {
-      this.tagEl.style.display = "none";
+      if (this.lastTagVisible) {
+        this.lastTagVisible = false;
+        this.tagEl.style.display = "none";
+      }
       return;
     }
 
     const sx = (headPos.x * 0.5 + 0.5) * viewportW;
     const sy = (-headPos.y * 0.5 + 0.5) * viewportH;
-    this.tagEl.style.display = "flex";
-    this.tagEl.style.left = `${sx.toFixed(1)}px`;
-    this.tagEl.style.top = `${sy.toFixed(1)}px`;
+    const leftStr = `${sx.toFixed(1)}px`;
+    const topStr = `${sy.toFixed(1)}px`;
     const scale = Math.max(0.72, Math.min(1.0, 1.05 - dist * 0.012));
-    this.tagEl.style.transform = `translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+    const tfStr = `translate(-50%, -100%) scale(${scale.toFixed(3)})`;
+    if (!this.lastTagVisible) {
+      this.lastTagVisible = true;
+      this.tagEl.style.display = "flex";
+    }
+    if (leftStr !== this.lastTagLeft) {
+      this.lastTagLeft = leftStr;
+      this.tagEl.style.left = leftStr;
+    }
+    if (topStr !== this.lastTagTop) {
+      this.lastTagTop = topStr;
+      this.tagEl.style.top = topStr;
+    }
+    if (tfStr !== this.lastTagTransform) {
+      this.lastTagTransform = tfStr;
+      this.tagEl.style.transform = tfStr;
+    }
   }
 
   dispose(): void {

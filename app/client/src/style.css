@@ -689,7 +689,6 @@ body,
   color: var(--card-foreground);
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 2px);
-  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
 }
 
@@ -805,7 +804,6 @@ body,
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 2px);
   padding: 11px 15px;
-  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
   min-width: 244px;
 }
@@ -853,7 +851,6 @@ body,
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 2px);
   padding: 9px 11px;
-  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
   width: 244px;
   display: flex;
@@ -964,7 +961,6 @@ body,
   border: 1px solid var(--border);
   background: var(--glass);
   color: var(--card-foreground);
-  backdrop-filter: blur(10px);
   box-shadow: var(--shadow-sm);
   display: inline-flex;
   align-items: center;
@@ -1055,7 +1051,6 @@ body,
   border-radius: 6px;
   background: var(--glass);
   border: 1px solid var(--border);
-  backdrop-filter: blur(10px);
   box-shadow: var(--shadow-sm);
   font-family: var(--font-mono);
   font-size: 15px;
@@ -1132,7 +1127,6 @@ body,
   background: var(--glass-strong);
   color: var(--card-foreground);
   box-shadow: var(--shadow-md);
-  backdrop-filter: blur(10px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1897,7 +1891,6 @@ body,
   inset: 0;
   z-index: 60;
   background: rgba(20, 22, 26, 0.45);
-  backdrop-filter: blur(6px);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2001,7 +1994,6 @@ body,
   background: var(--glass-strong);
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 2px);
-  backdrop-filter: blur(12px);
   box-shadow: var(--shadow-md);
 }
 
@@ -2089,7 +2081,6 @@ body,
   background: var(--glass-strong);
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 4px);
-  backdrop-filter: blur(14px);
   box-shadow: var(--shadow-lg);
   padding: 10px 14px 12px;
   display: flex;
@@ -2631,7 +2622,6 @@ body,
   background: var(--glass-strong);
   border: 1px solid var(--border);
   border-radius: calc(var(--radius) + 6px);
-  backdrop-filter: blur(16px);
   box-shadow: var(--shadow-lg);
   padding: 12px 16px 14px;
   display: flex;

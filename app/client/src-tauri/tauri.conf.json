@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "千岁樱女高校园联机",
+  "productName": "VR千岁樱学园",
   "version": "0.1.0",
-  "identifier": "date.qingfengyunzhu.chitosei-campus",
+  "identifier": "chitoseicampus.qingfengyunzhu.date",
   "build": {
     "beforeDevCommand": "npm run dev",
     "devUrl": "http://localhost:5173",
@@ -12,12 +12,13 @@
   "app": {
     "windows": [
       {
-        "title": "千岁樱学园",
+        "title": "VR千岁樱学园",
         "width": 1280,
         "height": 800,
         "minWidth": 960,
         "minHeight": 640,
-        "resizable": true
+        "resizable": true,
+        "additionalBrowserArgs": "--force_high_performance_gpu --force-high-performance-gpu --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection"
       }
     ],
     "security": {

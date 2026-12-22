@@ -1,7 +1,12 @@
+import {
+  addAdminRadioTrack,
+  deleteAdminRadioTrack,
+  syncAdminRadioR2,
+} from "../api";
 import { resolveAuthImageUrl, type PhotoWallEntry } from "../bbs/api";
-import type { BlackboardData, RadioState } from "../types";
+import type { BlackboardData, RadioState, RadioTrackInfo } from "../types";
 import { flatIcon } from "../ui/flatIcons";
-import { CAMPUS_RADIO_TRACKS, type CampusRadioEngine } from "./radio";
+import type { CampusRadioEngine } from "./radio";
 
 function escapeHtml(s: string): string {
   return s
@@ -268,20 +273,28 @@ export function openPhotoWallModal(opts: {
 }
 
 /**
- * 3. Campus Broadcast Radio Console Modal (2F 放送室 · Minimalist & ESC-closable)
+ * 3. Campus Broadcast Radio Console Modal (2F 放送室 · Cloudflare R2 Album + Synth Tracks)
  */
 export function openRadioModal(opts: {
   rootEl: HTMLElement;
   radioEngine: CampusRadioEngine;
+  isAdmin?: boolean;
   onControl: (trackId: string, playing: boolean) => void;
+  onToast?: (msg: string) => void;
   onClose: () => void;
 }): void {
-  const { rootEl, radioEngine, onControl, onClose } = opts;
+  const { rootEl, radioEngine, isAdmin = false, onControl, onToast, onClose } = opts;
   let closed = false;
-  let volValue = 28;
+  let volValue = Math.round(radioEngine.getVolume() * 100);
+  let showAdminAdd = false;
 
   const onKeyDown = (e: KeyboardEvent) => {
+    const tag = (document.activeElement?.tagName || "").toLowerCase();
     if (e.key === "Escape") {
+      if (tag === "input") {
+        (document.activeElement as HTMLElement).blur();
+        return;
+      }
       e.preventDefault();
       e.stopPropagation();
       cleanup();
@@ -291,18 +304,41 @@ export function openRadioModal(opts: {
   const cleanup = () => {
     if (closed) return;
     closed = true;
+    radioEngine.setOnTrackListChange(undefined);
     window.removeEventListener("keydown", onKeyDown, true);
     rootEl.innerHTML = "";
     onClose();
   };
 
   window.addEventListener("keydown", onKeyDown, true);
+  radioEngine.setOnTrackListChange(() => {
+    if (!closed) renderRadio(radioEngine.getState());
+  });
 
   const renderRadio = (state: RadioState) => {
     const activeTrack = radioEngine.getTrackInfo(state.trackId);
+    const r2Tracks = radioEngine.getCustomTracks();
+
+    const renderTrackButton = (t: RadioTrackInfo, deletable = false) => `
+      <div style="display:flex; align-items:center; gap:6px;">
+        <button class="radio-track-item ${t.id === state.trackId ? "active" : ""}" data-track="${escapeHtml(t.id)}" style="flex:1; min-width:0;">
+          <div style="display:flex; flex-direction:column; align-items:flex-start; min-width:0; text-align:left;">
+            <span style="font-weight:600; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%;">${escapeHtml(t.title)}</span>
+            <span style="font-size:11px; opacity:0.65;">${escapeHtml(t.artist)}${t.album ? ` · ${escapeHtml(t.album)}` : ""}</span>
+          </div>
+          <span style="font-size:11px; color:var(--primary); font-weight:600; flex-shrink:0;">${t.id === state.trackId && state.playing ? "●" : "▸"}</span>
+        </button>
+        ${
+          deletable
+            ? `<button class="btn btn-ghost btn-sm" data-del-track="${escapeHtml(t.id)}" title="移除曲目" style="padding:4px 8px; flex-shrink:0;">✕</button>`
+            : ""
+        }
+      </div>
+    `;
+
     rootEl.innerHTML = `
       <div class="modal-backdrop" id="radio-bg">
-        <div class="jb-card" style="width:min(440px, 90vw); display:flex; flex-direction:column; gap:12px;">
+        <div class="jb-card" style="width:min(490px, 92vw); max-height:86vh; display:flex; flex-direction:column; gap:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
             <div style="display:flex; align-items:center; gap:8px;">
               ${flatIcon("radio", 20)}
@@ -313,12 +349,13 @@ export function openRadioModal(opts: {
 
           <div class="radio-now-card">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-              <div style="font-size:15px; font-weight:700; color:var(--card-foreground);">${escapeHtml(activeTrack.title)}</div>
-              <span style="font-size:11px; color:var(--primary); font-weight:600;">${state.playing ? "放送中" : "已暂停"}</span>
+              <div style="font-size:15px; font-weight:700; color:var(--card-foreground); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${activeTrack ? escapeHtml(activeTrack.title) : "暂无广播曲目"}</div>
+              <span style="font-size:11px; color:var(--primary); font-weight:600; flex-shrink:0;">${activeTrack && state.playing ? "放送中" : "已暂停"}</span>
             </div>
+            <div style="font-size:11px; opacity:0.7; margin-top:2px;">${activeTrack ? `${escapeHtml(activeTrack.artist)}${activeTrack.album ? ` · ${escapeHtml(activeTrack.album)}` : ""}` : "等待管理员通过 Cloudflare R2 导入专辑曲目"}</div>
             <div style="display:flex; gap:8px; align-items:center; margin-top:10px;">
-              <button id="radio-toggle-play" class="btn btn-primary btn-sm" style="width:auto;">
-                ${state.playing ? "暂停" : "播放"}
+              <button id="radio-toggle-play" class="btn btn-primary btn-sm" style="width:auto;" ${activeTrack ? "" : "disabled"}>
+                ${state.playing && activeTrack ? "暂停" : "播放"}
               </button>
               <button id="radio-mute" class="btn btn-ghost btn-sm">
                 ${radioEngine.isMuted() ? flatIcon("volumeOff", 16) : flatIcon("volumeOn", 16)}
@@ -327,15 +364,40 @@ export function openRadioModal(opts: {
             </div>
           </div>
 
-          <div style="display:flex; flex-direction:column; gap:6px;">
-            ${CAMPUS_RADIO_TRACKS.map(
-              (t) => `
-              <button class="radio-track-item ${t.id === state.trackId ? "active" : ""}" data-track="${t.id}">
-                <span style="font-weight:600; font-size:13px;">${escapeHtml(t.title)}</span>
-                <span style="font-size:11px; color:var(--primary); font-weight:600;">${t.id === state.trackId && state.playing ? "●" : "▸"}</span>
-              </button>
-            `,
-            ).join("")}
+          <div style="overflow-y:auto; display:flex; flex-direction:column; gap:10px; padding-right:2px;">
+            <div style="display:flex; justify-content:space-between; align-items:center;">
+              <span style="font-size:12px; font-weight:700; opacity:0.75;">广播专辑曲库（${r2Tracks.length}）</span>
+              ${
+                isAdmin
+                  ? `<div style="display:flex; gap:6px;">
+                      <button id="radio-r2-sync" class="btn btn-ghost btn-sm" type="button" style="font-size:11px;">同步 R2 歌单</button>
+                      <button id="radio-r2-add-toggle" class="btn btn-ghost btn-sm" type="button" style="font-size:11px;">${showAdminAdd ? "收起" : "+ 添加曲目"}</button>
+                    </div>`
+                  : ""
+              }
+            </div>
+
+            ${
+              isAdmin && showAdminAdd
+                ? `
+              <form id="radio-r2-form" style="display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid var(--border); background:var(--muted);">
+                <input id="r2-title" class="input" type="text" placeholder="曲目名称（如 01. 樱花飘落）" required />
+                <div style="display:flex; gap:6px;">
+                  <input id="r2-artist" class="input" type="text" placeholder="艺术家" style="flex:1;" />
+                  <input id="r2-album" class="input" type="text" placeholder="专辑名" style="flex:1;" />
+                </div>
+                <input id="r2-url" class="input" type="text" placeholder="R2 公开直链 (https://.../01.mp3) 或相对路径 (album01/01.mp3)" required />
+                <button type="submit" class="btn btn-primary btn-sm" style="width:auto; align-self:flex-end;">保存到广播曲库</button>
+              </form>
+            `
+                : ""
+            }
+
+            ${
+              r2Tracks.length > 0
+                ? `<div style="display:flex; flex-direction:column; gap:6px;">${r2Tracks.map((t) => renderTrackButton(t, isAdmin)).join("")}</div>`
+                : `<div style="font-size:12px; opacity:0.68; padding:10px 4px; line-height:1.6;">尚未导入 Cloudflare R2 专辑曲目。${isAdmin ? "点击右上角「+ 添加曲目」贴入 R2 直链，或配置好 tracks.json 后点击「同步 R2 歌单」（详见 README.md）。" : "请联系管理员导入校园广播专辑。"}</div>`
+            }
           </div>
         </div>
       </div>
@@ -346,9 +408,11 @@ export function openRadioModal(opts: {
       if ((e.target as HTMLElement).id === "radio-bg") cleanup();
     };
     document.getElementById("radio-toggle-play")!.onclick = () => {
+      if (!activeTrack) return;
       radioEngine.unlockAudio();
-      onControl(state.trackId, !state.playing);
-      renderRadio({ ...state, playing: !state.playing });
+      const tid = activeTrack.id;
+      onControl(tid, !state.playing);
+      renderRadio({ ...state, trackId: tid, playing: !state.playing });
     };
     document.getElementById("radio-mute")!.onclick = () => {
       radioEngine.setMuted(!radioEngine.isMuted());
@@ -359,6 +423,51 @@ export function openRadioModal(opts: {
       volValue = Number(volEl.value);
       radioEngine.setVolume(volValue / 100);
     };
+
+    document.getElementById("radio-r2-add-toggle")?.addEventListener("click", () => {
+      showAdminAdd = !showAdminAdd;
+      renderRadio(radioEngine.getState());
+    });
+
+    document.getElementById("radio-r2-sync")?.addEventListener("click", async () => {
+      try {
+        const res = await syncAdminRadioR2();
+        radioEngine.setCustomTracks(res.tracks);
+        onToast?.(`已从 R2 同步 ${res.count} 首专辑曲目`);
+      } catch (err: any) {
+        onToast?.(err?.message || "同步 R2 歌单失败");
+      }
+    });
+
+    document.getElementById("radio-r2-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const title = (document.getElementById("r2-title") as HTMLInputElement).value.trim();
+      const artist = (document.getElementById("r2-artist") as HTMLInputElement).value.trim();
+      const album = (document.getElementById("r2-album") as HTMLInputElement).value.trim();
+      const audioUrl = (document.getElementById("r2-url") as HTMLInputElement).value.trim();
+      if (!title || !audioUrl) return;
+      try {
+        const res = await addAdminRadioTrack({ title, artist, album, audioUrl });
+        radioEngine.setCustomTracks(res.tracks);
+        showAdminAdd = false;
+        onToast?.(`已添加 R2 曲目「${res.track.title}」`);
+      } catch (err: any) {
+        onToast?.(err?.message || "添加曲目失败");
+      }
+    });
+
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-del-track]").forEach((btn) => {
+      btn.onclick = async () => {
+        const tid = btn.dataset.delTrack!;
+        try {
+          const res = await deleteAdminRadioTrack(tid);
+          radioEngine.setCustomTracks(res.tracks);
+          onToast?.("已移除该 R2 曲目");
+        } catch (err: any) {
+          onToast?.(err?.message || "移除失败");
+        }
+      };
+    });
 
     rootEl.querySelectorAll<HTMLButtonElement>("[data-track]").forEach((btn) => {
       btn.onclick = () => {

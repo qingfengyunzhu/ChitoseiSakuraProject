@@ -1,0 +1,14 @@
+{
+  "album": "千岁樱学园 · 校园广播专辑",
+  "tracks": [
+    {
+      "id": "r2_track_01",
+      "title": "01. 示例曲目名（替换为你上传到 R2 的曲目）",
+      "artist": "艺术家",
+      "album": "千岁樱学园精选辑",
+      "mood": "校园专辑 · R2 音频",
+      "audioUrl": "album01/01_example.mp3",
+      "durationSec": 215
+    }
+  ]
+}

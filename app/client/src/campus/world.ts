@@ -19,6 +19,7 @@ import type {
   WeatherType,
 } from "../types";
 import { CharacterAvatar } from "./avatar";
+import { CampusAmbientAudio, type FootstepSurface } from "./campusAudio";
 import { CampusNavigation } from "./collision";
 import { CampusDecorManager, type RoomGridSpec } from "./decorManager";
 import { CampusInteractables, type CampusInteractSpot } from "./interactables";
@@ -27,9 +28,111 @@ import {
   TohokuAtmosphereController,
   computeTohokuSunState,
   fetchTohokuLiveWeather,
+  type TohokuSunState,
 } from "./skyAndLighting";
 
 export type PhotoModeType = "off" | "rear" | "selfie" | "tripod";
+export type GraphicsQuality = "low" | "balanced" | "high";
+export type TargetFps = 30 | 60 | 120 | 0;
+
+export interface PerfDiagnostics {
+  gpuRenderer: string;
+  isIntegratedGpu: boolean;
+  fps: number;
+  frameTimeMs: number;
+  drawCalls: number;
+  triangles: number;
+  quality: GraphicsQuality;
+  targetFps: TargetFps;
+  baseFov: number;
+  headBobEnabled: boolean;
+  sfxMuted: boolean;
+  sfxVolume: number;
+}
+
+const GFX_QUALITY_STORAGE_KEY = "chitosei_gfx_quality_v1";
+const TARGET_FPS_STORAGE_KEY = "chitosei_target_fps_v1";
+const BASE_FOV_STORAGE_KEY = "chitosei_base_fov_v1";
+const HEAD_BOB_STORAGE_KEY = "chitosei_head_bob_v1";
+
+interface QualityProfile {
+  dprCap: number;
+  shadows: boolean;
+  shadowMapSize: number;
+  anisotropy: number;
+}
+
+const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
+  low: { dprCap: 1.0, shadows: false, shadowMapSize: 1024, anisotropy: 2 },
+  balanced: { dprCap: 1.5, shadows: true, shadowMapSize: 1024, anisotropy: 4 },
+  high: { dprCap: 2.0, shadows: true, shadowMapSize: 2048, anisotropy: 8 },
+};
+
+const NO_CAST_SHADOW_PATTERNS = [
+  "Lamp",
+  "Site_Ground_Roads",
+  "Site_Onagawa_Coastal_Terrain",
+  "Site_Playground_SportsField",
+  "Site_Surrounding_Town_Harbor",
+  "Asset_CampusShrub_",
+  "Asset_Bookshelf",
+  "Asset_UtilityRack",
+  "Asset_LabBench",
+  "Asset_WCStall",
+  "Asset_WCSink",
+  "Asset_MetalLocker",
+  "Asset_SingleSofa",
+  "Asset_OfficeDesk",
+  "Site_Coastal_Forest",
+  "Site_Coastal_Shoreline",
+];
+
+function shouldMeshCastShadow(name: string): boolean {
+  for (let i = 0; i < NO_CAST_SHADOW_PATTERNS.length; i++) {
+    if (name.includes(NO_CAST_SHADOW_PATTERNS[i])) return false;
+  }
+  return true;
+}
+
+function loadSavedQuality(): GraphicsQuality {
+  try {
+    const raw = localStorage.getItem(GFX_QUALITY_STORAGE_KEY);
+    if (raw === "low" || raw === "balanced" || raw === "high") return raw;
+  } catch {
+    // ignore storage errors
+  }
+  return "balanced";
+}
+
+function loadSavedTargetFps(): TargetFps {
+  try {
+    const raw = Number(localStorage.getItem(TARGET_FPS_STORAGE_KEY));
+    if (raw === 30 || raw === 60 || raw === 120 || raw === 0) return raw;
+  } catch {
+    // ignore
+  }
+  return 60;
+}
+
+function loadSavedBaseFov(): number {
+  try {
+    const raw = Number(localStorage.getItem(BASE_FOV_STORAGE_KEY));
+    if (raw === 55 || raw === 64 || raw === 75) return raw;
+  } catch {
+    // ignore
+  }
+  return 64;
+}
+
+function loadSavedHeadBob(): boolean {
+  try {
+    const raw = localStorage.getItem(HEAD_BOB_STORAGE_KEY);
+    if (raw === "0" || raw === "false") return false;
+  } catch {
+    // ignore
+  }
+  return true;
+}
 
 export interface NearbyPeerInfo {
   qq: string;
@@ -70,12 +173,23 @@ export class CampusWorld {
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly gltfLoader: GLTFLoader;
+  private dracoLoader: DRACOLoader | null = null;
+  private campusRoot: THREE.Object3D | null = null;
 
   private sunLight!: THREE.DirectionalLight;
   private hemiLight!: THREE.HemisphereLight;
   private ambientLight!: THREE.AmbientLight;
   private atmosphere!: TohokuAtmosphereController;
   private readonly lightmaps = new CampusLightmapSystem();
+  private readonly ambientAudio = new CampusAmbientAudio();
+  private readonly treeLodPairs: Array<{
+    lod0: THREE.InstancedMesh;
+    lod1: THREE.InstancedMesh;
+    center: THREE.Vector3;
+    switchDistSq: number;
+  }> = [];
+  private lastLodUpdateSec = -999;
+  private lastAmbientUpdateSec = -999;
 
   private rainLines: THREE.LineSegments | null = null;
   private snowPoints: THREE.Points | null = null;
@@ -177,6 +291,33 @@ export class CampusWorld {
   private lastTouchX = 0;
   private lastTouchY = 0;
 
+  // Performance, GPU diagnostics, FPS pacing & first-person feel
+  private graphicsQuality: GraphicsQuality = loadSavedQuality();
+  private targetFps: TargetFps = loadSavedTargetFps();
+  private baseFov: number = loadSavedBaseFov();
+  private headBobEnabled: boolean = loadSavedHeadBob();
+  private headBobPhase = 0;
+  private headBobAmp = 0;
+  private landingDip = 0;
+  private indoorExposureBoost = 0;
+  private gpuRendererName = "Unknown GPU";
+  private isIntegratedGpu = false;
+  private readonly texturedMaterials: THREE.MeshStandardMaterial[] = [];
+  private shadowDirty = true;
+  private lastShadowUpdateSec = -999;
+  private lastSunStateSec = -999;
+  private cachedSunState: TohokuSunState = computeTohokuSunState(new Date());
+  private lastRenderDrawCalls = 0;
+  private lastRenderTriangles = 0;
+  private fpsFrames = 0;
+  private fpsAccum = 0;
+  private currentFps = 60;
+  private smoothedFrameMs = 16.6;
+  private lastFrameTimestamp = 0;
+  private isPageHidden = typeof document !== "undefined" ? document.hidden : false;
+  private readonly tmpVecA = new THREE.Vector3();
+  private readonly tmpVecB = new THREE.Vector3();
+
   constructor(
     canvas: HTMLCanvasElement,
     nameplateLayer: HTMLElement,
@@ -189,26 +330,31 @@ export class CampusWorld {
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
-      preserveDrawingBuffer: true,
+      preserveDrawingBuffer: false,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    const profile = QUALITY_PROFILES[this.graphicsQuality];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dprCap));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = this.baseExposure;
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.enabled = profile.shadows;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = profile.shadows;
+    this.detectGpuRenderer();
 
     this.camera = new THREE.PerspectiveCamera(
-      64,
+      this.baseFov,
       window.innerWidth / window.innerHeight,
-      0.1,
-      1400,
+      0.22,
+      1150,
     );
 
     const draco = new DRACOLoader();
     draco.setDecoderPath("/draco/");
+    this.dracoLoader = draco;
     this.gltfLoader = new GLTFLoader();
     this.gltfLoader.setDRACOLoader(draco);
 
@@ -221,6 +367,140 @@ export class CampusWorld {
     this.animate();
   }
 
+  private detectGpuRenderer(): void {
+    try {
+      const gl = this.renderer.getContext();
+      const dbg = gl.getExtension("WEBGL_debug_renderer_info");
+      const raw = dbg
+        ? String(gl.getParameter(dbg.UNMASKED_RENDERER_WEBGL) || "")
+        : String(gl.getParameter(gl.RENDERER) || "");
+      this.gpuRendererName = raw || "WebGL2 Renderer";
+      const lower = this.gpuRendererName.toLowerCase();
+      this.isIntegratedGpu =
+        (lower.includes("intel") && !lower.includes("arc")) ||
+        lower.includes("uhd graphics") ||
+        lower.includes("iris") ||
+        lower.includes("radeon(tm) graphics") ||
+        lower.includes("vega") ||
+        lower.includes("swiftshader") ||
+        lower.includes("basic render driver");
+      console.info(
+        `[GPU] WebGL2 Renderer: ${this.gpuRendererName} (${this.isIntegratedGpu ? "Integrated/Low-Power" : "Discrete/High-Perf"})`,
+      );
+    } catch {
+      this.gpuRendererName = "WebGL2";
+    }
+  }
+
+  getGraphicsQuality(): GraphicsQuality {
+    return this.graphicsQuality;
+  }
+
+  setGraphicsQuality(quality: GraphicsQuality): void {
+    this.graphicsQuality = quality;
+    try {
+      localStorage.setItem(GFX_QUALITY_STORAGE_KEY, quality);
+    } catch {
+      // ignore storage errors
+    }
+    const profile = QUALITY_PROFILES[quality];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dprCap));
+    this.renderer.setSize(window.innerWidth, window.innerHeight);
+
+    const maxAniso = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
+    for (let i = 0; i < this.texturedMaterials.length; i++) {
+      const m = this.texturedMaterials[i];
+      if (m.map && m.map.anisotropy !== maxAniso) {
+        m.map.anisotropy = maxAniso;
+        m.map.needsUpdate = true;
+      }
+    }
+
+    this.renderer.shadowMap.enabled = profile.shadows;
+    this.sunLight.castShadow = profile.shadows;
+    if (profile.shadows) {
+      if (
+        this.sunLight.shadow.mapSize.x !== profile.shadowMapSize ||
+        this.sunLight.shadow.mapSize.y !== profile.shadowMapSize
+      ) {
+        this.sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
+        if (this.sunLight.shadow.map) {
+          this.sunLight.shadow.map.dispose();
+          this.sunLight.shadow.map = null;
+        }
+      }
+      this.markShadowDirty();
+    } else if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+  }
+
+  setTargetFps(fps: TargetFps): void {
+    this.targetFps = fps;
+    try {
+      localStorage.setItem(TARGET_FPS_STORAGE_KEY, String(fps));
+    } catch {
+      // ignore
+    }
+  }
+
+  setBaseFov(fov: number): void {
+    const clamped = Math.max(50, Math.min(85, Math.round(fov)));
+    this.baseFov = clamped;
+    try {
+      localStorage.setItem(BASE_FOV_STORAGE_KEY, String(clamped));
+    } catch {
+      // ignore
+    }
+    if (this.photoMode === "off") {
+      this.camera.fov = this.baseFov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  setHeadBobEnabled(enabled: boolean): void {
+    this.headBobEnabled = enabled;
+    if (!enabled) {
+      this.headBobAmp = 0;
+      this.landingDip = 0;
+    }
+    try {
+      localStorage.setItem(HEAD_BOB_STORAGE_KEY, enabled ? "1" : "0");
+    } catch {
+      // ignore
+    }
+  }
+
+  setSfxMuted(muted: boolean): void {
+    this.ambientAudio.setMuted(muted);
+  }
+
+  setSfxVolume(vol: number): void {
+    this.ambientAudio.setVolume(vol);
+  }
+
+  getPerfDiagnostics(): PerfDiagnostics {
+    return {
+      gpuRenderer: this.gpuRendererName,
+      isIntegratedGpu: this.isIntegratedGpu,
+      fps: this.currentFps,
+      frameTimeMs: Math.round(this.smoothedFrameMs * 10) / 10,
+      drawCalls: this.lastRenderDrawCalls,
+      triangles: this.lastRenderTriangles,
+      quality: this.graphicsQuality,
+      targetFps: this.targetFps,
+      baseFov: this.baseFov,
+      headBobEnabled: this.headBobEnabled,
+      sfxMuted: this.ambientAudio.isMuted(),
+      sfxVolume: this.ambientAudio.getVolume(),
+    };
+  }
+
+  markShadowDirty(): void {
+    this.shadowDirty = true;
+  }
+
   private setupLights(): void {
     this.hemiLight = new THREE.HemisphereLight(0xeef6ff, 0x9b8672, 1.05);
     this.scene.add(this.hemiLight);
@@ -228,10 +508,11 @@ export class CampusWorld {
     this.ambientLight = new THREE.AmbientLight(0xfff9f2, 0.36);
     this.scene.add(this.ambientLight);
 
+    const profile = QUALITY_PROFILES[this.graphicsQuality];
     this.sunLight = new THREE.DirectionalLight(0xfff4e2, 2.05);
     this.sunLight.position.set(190, 150, -45);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.set(2048, 2048);
+    this.sunLight.castShadow = profile.shadows;
+    this.sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
     this.sunLight.shadow.camera.near = 20;
     this.sunLight.shadow.camera.far = 480;
     const d = 165;
@@ -239,7 +520,7 @@ export class CampusWorld {
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0005;
+    this.sunLight.shadow.bias = -0.0006;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
   }
@@ -342,28 +623,49 @@ export class CampusWorld {
     ]);
     if (this.disposed) return meta;
 
+    const profile = QUALITY_PROFILES[this.graphicsQuality];
+    const maxAniso = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
+    const seenTexMats = new Set<THREE.Material>();
+
     gltf.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;
-        const isLampMesh = mesh.name.includes("Lamp");
+        const parentName = mesh.parent?.name || "";
+        const fullName = `${parentName} ${mesh.name}`;
+        const isLampMesh = fullName.includes("Lamp");
         mesh.receiveShadow = !isLampMesh;
+        let canCast = !isLampMesh && shouldMeshCastShadow(fullName);
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const m of mats) {
           const std = m as THREE.MeshStandardMaterial;
           if (!std) continue;
-          if (std.map) {
-            std.map.anisotropy = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
+          if (std.map && !seenTexMats.has(std)) {
+            seenTexMats.add(std);
+            std.map.anisotropy = maxAniso;
+            this.texturedMaterials.push(std);
           }
-          if (!std.transparent && !isLampMesh) {
-            mesh.castShadow = true;
-          } else if (std.transparent) {
+          if (std.transparent) {
+            canCast = false;
             // Keep vintage glass windows crisp and non-occluding
             std.depthWrite = false;
           }
         }
+        mesh.castShadow = canCast;
       }
     });
+
+    // Collapse thousands of repeated static glTF primitives (lamps, trees, shelves, benches...)
+    // into spatially-chunked GPU InstancedMesh batches (~3,900 draw calls -> ~270 draw calls + frustum culling!).
+    this.batchStaticCampusMeshes(gltf.scene);
+
+    // Free Draco WASM worker threads now that campus.glb is decoded (YSM character GLBs don't use Draco)
+    if (this.dracoLoader) {
+      this.dracoLoader.dispose();
+      this.dracoLoader = null;
+    }
+
     this.lightmaps.attachToObject(gltf.scene);
+    this.campusRoot = gltf.scene;
     this.scene.add(gltf.scene);
 
     this.atmosphere.registerCampusLamps(meta.lamps || [], gltf.scene);
@@ -372,8 +674,15 @@ export class CampusWorld {
     this.atmosphere.registerReflectiveObject(this.interactables.group);
     this.scene.add(this.interactables.group);
 
-    this.decorManager = new CampusDecorManager(meta, this.nav, this.interactables, this.lightmaps);
+    this.decorManager = new CampusDecorManager(
+      meta,
+      this.nav,
+      this.interactables,
+      this.lightmaps,
+      () => this.markShadowDirty(),
+    );
     this.scene.add(this.decorManager.group);
+    this.markShadowDirty();
 
     // Single proximity-gated real planar mirror for WC sinks (0 ms cost outside WC!)
     this.wcMirrorsMeta = meta.wc_mirrors || [];
@@ -409,8 +718,198 @@ export class CampusWorld {
       localAvatar.root.rotation.y = this.localRotY;
     }
     this.emitCurrentZone();
+
+    // Pre-compile WebGL shaders during the loading screen to eliminate first-turn frame stutters
+    this.callbacks.onLoadProgress("正在预编译着色器与光影管线...");
+    try {
+      if (typeof this.renderer.compileAsync === "function") {
+        await this.renderer.compileAsync(this.scene, this.camera);
+      } else {
+        this.renderer.compile(this.scene, this.camera);
+      }
+    } catch {
+      // Non-fatal fallback
+    }
+    if (this.disposed) return meta;
+
     this.callbacks.onReady(meta);
     return meta;
+  }
+
+  /**
+   * Batches repeated static meshes (same BufferGeometry + Material + shadow flags) into
+   * GPU-instanced Three.InstancedMesh objects. High-poly batches (>30k total tris, e.g. trees/lamps)
+   * are split into 60m×60m spatial chunks so Three.js frustum culling drops off-screen geometry.
+   */
+  private batchStaticCampusMeshes(root: THREE.Object3D): void {
+    root.updateMatrixWorld(true);
+    const rootInv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+    this.treeLodPairs.length = 0;
+
+    // 1. Extract optional __LOD1_* decimated proxy templates exported by Blender (hidden from scene)
+    const lod1Templates = new Map<string, Map<string, THREE.BufferGeometry>>();
+    const lod1NodesToRemove: THREE.Object3D[] = [];
+    root.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      const m = obj as THREE.Mesh;
+      const pName = m.parent?.name || "";
+      const rawName = pName.startsWith("__LOD1_") ? pName : m.name.startsWith("__LOD1_") ? m.name : "";
+      if (!rawName) return;
+      const baseKey = rawName.replace(/^__LOD1_/, "").replace(/\.\d+$/, "");
+      const mat = Array.isArray(m.material) ? m.material[0] : m.material;
+      if (mat && m.geometry) {
+        let byMat = lod1Templates.get(baseKey);
+        if (!byMat) {
+          byMat = new Map();
+          lod1Templates.set(baseKey, byMat);
+        }
+        byMat.set(mat.uuid, m.geometry);
+      }
+      lod1NodesToRemove.push(pName.startsWith("__LOD1_") && m.parent ? m.parent : m);
+    });
+    for (const node of lod1NodesToRemove) {
+      node.parent?.remove(node);
+    }
+
+    const groups = new Map<string, THREE.Mesh[]>();
+
+    root.traverse((obj) => {
+      if (!(obj as THREE.Mesh).isMesh) return;
+      if ((obj as THREE.SkinnedMesh).isSkinnedMesh || (obj as THREE.InstancedMesh).isInstancedMesh) {
+        return;
+      }
+      const mesh = obj as THREE.Mesh;
+      if (Array.isArray(mesh.material) || !mesh.geometry || !mesh.material) return;
+      const key = `${mesh.geometry.uuid}|${mesh.material.uuid}|${mesh.castShadow ? 1 : 0}|${mesh.receiveShadow ? 1 : 0}`;
+      let list = groups.get(key);
+      if (!list) {
+        list = [];
+        groups.set(key, list);
+      }
+      list.push(mesh);
+    });
+
+    const localMat = new THREE.Matrix4();
+    const posTmp = new THREE.Vector3();
+    let collapsedMeshes = 0;
+    let createdBatches = 0;
+
+    const findLod1Geo = (mesh: THREE.Mesh): THREE.BufferGeometry | null => {
+      const mat = mesh.material as THREE.Material;
+      const candidates = [
+        (mesh.geometry.name || "").replace(/\.\d+$/, ""),
+        (mesh.parent?.name || "").replace(/\.\d+$/, ""),
+        (mesh.name || "").replace(/\.\d+$/, ""),
+      ];
+      for (const c of candidates) {
+        for (const [k, map] of lod1Templates) {
+          if (c.includes(k)) {
+            const g = map.get(mat.uuid);
+            if (g) return g;
+          }
+        }
+      }
+      return null;
+    };
+
+    const createInstancedBatch = (meshes: THREE.Mesh[], suffix: string) => {
+      const first = meshes[0];
+      const inst = new THREE.InstancedMesh(first.geometry, first.material, meshes.length);
+      inst.name = `${first.parent?.name || first.name || "Batch"}_${suffix}_${meshes.length}`;
+      inst.castShadow = first.castShadow;
+      inst.receiveShadow = first.receiveShadow;
+      for (let i = 0; i < meshes.length; i++) {
+        localMat.multiplyMatrices(rootInv, meshes[i].matrixWorld);
+        inst.setMatrixAt(i, localMat);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      inst.computeBoundingBox();
+      inst.computeBoundingSphere();
+      inst.frustumCulled = true;
+      root.add(inst);
+      createdBatches += 1;
+
+      // Pair with decimated LOD1 chunk if available (auto-swapped at >= 58m from camera!)
+      const lod1Geo = findLod1Geo(first);
+      if (lod1Geo && inst.boundingSphere) {
+        const instLod1 = new THREE.InstancedMesh(lod1Geo, first.material, meshes.length);
+        instLod1.name = `${inst.name}_LOD1`;
+        instLod1.castShadow = false;
+        instLod1.receiveShadow = first.receiveShadow;
+        instLod1.instanceMatrix.copy(inst.instanceMatrix);
+        instLod1.instanceMatrix.needsUpdate = true;
+        instLod1.boundingBox = inst.boundingBox?.clone() ?? null;
+        instLod1.boundingSphere = inst.boundingSphere.clone();
+        instLod1.frustumCulled = true;
+        instLod1.visible = false;
+        root.add(instLod1);
+        const switchDist = 58 + inst.boundingSphere.radius * 0.45;
+        this.treeLodPairs.push({
+          lod0: inst,
+          lod1: instLod1,
+          center: inst.boundingSphere.center.clone(),
+          switchDistSq: switchDist * switchDist,
+        });
+      }
+    };
+
+    for (const list of groups.values()) {
+      if (list.length < 2) continue;
+      const firstGeo = list[0].geometry;
+      const trisPerMesh = firstGeo.index
+        ? firstGeo.index.count / 3
+        : (firstGeo.attributes.position?.count || 0) / 3;
+      const totalGroupTris = trisPerMesh * list.length;
+
+      // Partition heavy instanced groups (trees, lamps, shrubs, shelves) into 60m spatial chunks
+      // so off-camera instances are frustum-culled instead of rasterized from across the campus.
+      if (totalGroupTris > 30000 && list.length >= 16) {
+        const CHUNK_M = 60;
+        const cells = new Map<string, THREE.Mesh[]>();
+        for (let i = 0; i < list.length; i++) {
+          posTmp.setFromMatrixPosition(list[i].matrixWorld);
+          const ck = `${Math.floor(posTmp.x / CHUNK_M)}_${Math.floor(posTmp.z / CHUNK_M)}`;
+          let bucket = cells.get(ck);
+          if (!bucket) {
+            bucket = [];
+            cells.set(ck, bucket);
+          }
+          bucket.push(list[i]);
+        }
+        for (const [ck, bucket] of cells) {
+          createInstancedBatch(bucket, `Chunk${ck}`);
+        }
+      } else {
+        createInstancedBatch(list, "Instanced");
+      }
+
+      for (let i = 0; i < list.length; i++) {
+        list[i].parent?.remove(list[i]);
+      }
+      collapsedMeshes += list.length;
+    }
+
+    // Prune now-empty container nodes so per-frame frustum traversal stays lean
+    const pruneEmpty = (node: THREE.Object3D): void => {
+      for (let i = node.children.length - 1; i >= 0; i--) {
+        const child = node.children[i];
+        pruneEmpty(child);
+        if (
+          !(child as THREE.Mesh).isMesh &&
+          !(child as THREE.Light).isLight &&
+          child.children.length === 0
+        ) {
+          node.remove(child);
+        }
+      }
+    };
+    pruneEmpty(root);
+
+    if (createdBatches > 0) {
+      console.info(
+        `[Perf] Instanced batching collapsed ${collapsedMeshes} meshes into ${createdBatches} InstancedMesh draw calls`,
+      );
+    }
   }
 
   getDecorManager(): CampusDecorManager | null {
@@ -620,9 +1119,13 @@ export class CampusWorld {
   }
 
   // ==================== Doors & Phase 3 Sync Helpers ====================
-  setDoorOpen(doorId: string, open: boolean): void {
+  setDoorOpen(doorId: string, open: boolean, playSound = false): void {
     this.nav?.setDoorOpen(doorId, open);
     this.interactables?.setDoorOpen(doorId, open);
+    this.markShadowDirty();
+    if (playSound) {
+      this.ambientAudio.playDoorToggle(open);
+    }
     // Refresh prompt text immediately if player is standing next to this door
     this.lastSpotLabel = "";
   }
@@ -669,6 +1172,7 @@ export class CampusWorld {
     }
     this.nav?.setSeatedChairId(this.seatedChairId);
     this.setLocalAction(act);
+    this.ambientAudio.playSeatTransition(true);
     // Force seat prompt to immediately switch to "[R] 起身"
     this.lastSeatId = "";
     this.lastSeatLabel = "";
@@ -690,6 +1194,7 @@ export class CampusWorld {
       this.manualPose = null;
     }
     this.setLocalAction("Act_Idle");
+    this.ambientAudio.playSeatTransition(false);
     this.lastSeatId = "";
     this.lastSeatLabel = "";
     this.emitCurrentZone();
@@ -834,7 +1339,7 @@ export class CampusWorld {
   }
 
   projectWorldToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
-    const v = new THREE.Vector3(x, y, z);
+    const v = this.tmpVecA.set(x, y, z);
     v.project(this.camera);
     const visible = v.z < 1 && v.x >= -1.15 && v.x <= 1.15 && v.y >= -1.15 && v.y <= 1.15;
     return {
@@ -1010,7 +1515,7 @@ export class CampusWorld {
     this.photoMode = mode;
     const localAv = this.avatars.get(this.localQq);
     if (mode === "off") {
-      this.camera.fov = 64;
+      this.camera.fov = this.baseFov;
       this.camera.updateProjectionMatrix();
       this.photoHeightOffset = 0;
       this.photoExposureScale = 1.0;
@@ -1170,6 +1675,7 @@ export class CampusWorld {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    this.ambientAudio.unlock();
     if (this.isTypingInInput() || this.modalOpen) return;
     const code = e.code;
     this.keys.add(code);
@@ -1189,6 +1695,7 @@ export class CampusWorld {
   };
 
   private onMouseDown = (e: MouseEvent) => {
+    this.ambientAudio.unlock();
     if (e.button === 0 || e.button === 2) {
       this.isDragging = true;
       this.lastMouseX = e.clientX;
@@ -1319,7 +1826,20 @@ export class CampusWorld {
   private onResize = () => {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    const profile = QUALITY_PROFILES[this.graphicsQuality];
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dprCap));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
+  };
+
+  private onVisibilityChange = () => {
+    this.isPageHidden = document.hidden;
+    if (this.isPageHidden) {
+      cancelAnimationFrame(this.rafId);
+      this.rafId = 0;
+    } else if (!this.disposed && this.rafId === 0) {
+      this.clock.getDelta();
+      this.animate();
+    }
   };
 
   private bindInputEvents(): void {
@@ -1329,6 +1849,7 @@ export class CampusWorld {
     window.addEventListener("mouseup", this.onMouseUp);
     window.addEventListener("mousemove", this.onMouseMove);
     document.addEventListener("pointerlockchange", this.onPointerLockChange);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
     this.canvas.addEventListener("mousedown", this.onMouseDown);
     this.canvas.addEventListener("wheel", this.onWheel, { passive: true });
     this.canvas.addEventListener("contextmenu", this.onContextMenu);
@@ -1336,6 +1857,18 @@ export class CampusWorld {
     this.canvas.addEventListener("touchmove", this.onTouchMove, { passive: true });
     this.canvas.addEventListener("touchend", this.onTouchEnd, { passive: true });
     this.canvas.addEventListener("touchcancel", this.onTouchEnd, { passive: true });
+  }
+
+  private detectFootstepSurface(): FootstepSurface {
+    const z = this.lastZone || "";
+    if (z.includes("和室")) return "tatami";
+    if (z.includes("操场")) return "track";
+    if (z.includes("中庭") || z.includes("走廊") || z.includes("大厅") || z.includes("WC") || z.includes("连廊")) {
+      return "stone";
+    }
+    if (this.isIndoors) return "wood";
+    if (z.includes("道路") || z.includes("停车")) return "asphalt";
+    return "grass";
   }
 
   private updateLocalMovement(dt: number): void {
@@ -1369,6 +1902,8 @@ export class CampusWorld {
     this.currentFloor = initZone.floor;
     this.isIndoors = initZone.isIndoors;
 
+    const prevPosX = this.localPos.x;
+    const prevPosZ = this.localPos.z;
     if (isMoving) {
       this.manualPose = null;
       this.standUpFromChair();
@@ -1422,6 +1957,12 @@ export class CampusWorld {
       this.verticalVel -= 14.0 * dt;
       this.localPos.y += this.verticalVel * dt;
       if (this.localPos.y <= groundY) {
+        if (this.verticalVel < -1.5) {
+          if (this.headBobEnabled) {
+            this.landingDip = Math.min(0.085, Math.abs(this.verticalVel) * 0.014);
+          }
+          this.ambientAudio.playLanding(this.detectFootstepSurface(), this.verticalVel);
+        }
         this.localPos.y = groundY;
         this.verticalVel = 0;
         this.isGrounded = true;
@@ -1429,6 +1970,25 @@ export class CampusWorld {
     } else {
       this.localPos.y += (groundY - this.localPos.y) * Math.min(1, dt * 15);
     }
+
+    const movedStepDist = Math.hypot(this.localPos.x - prevPosX, this.localPos.z - prevPosZ);
+    this.ambientAudio.tickMovement(
+      movedStepDist,
+      isRunning && moveForward > 0,
+      this.isGrounded,
+      this.detectFootstepSurface(),
+    );
+
+    // Subtle natural first-person walking/running head-bob & landing cushion
+    if (this.headBobEnabled && isMoving && this.isGrounded && this.photoMode === "off" && !this.decorMode && !this.map3DMode && !this.instrumentMode) {
+      const bobFreq = isRunning && moveForward > 0 ? 11.5 : 8.2;
+      const targetAmp = isRunning && moveForward > 0 ? 0.042 : 0.024;
+      this.headBobPhase += dt * bobFreq;
+      this.headBobAmp += (targetAmp - this.headBobAmp) * Math.min(1, dt * 10);
+    } else {
+      this.headBobAmp += (0 - this.headBobAmp) * Math.min(1, dt * 12);
+    }
+    this.landingDip += (0 - this.landingDip) * Math.min(1, dt * 11);
 
     if (!this.isGrounded) {
       this.setLocalAction("Act_Jump");
@@ -1452,7 +2012,7 @@ export class CampusWorld {
     if (this.decorMode) {
       this.camera.up.set(-Math.sin(this.decorYaw), 0, -Math.cos(this.decorYaw));
       this.camera.position.lerp(
-        new THREE.Vector3(this.decorTarget.x, this.decorTarget.y + this.decorDist, this.decorTarget.z),
+        this.tmpVecA.set(this.decorTarget.x, this.decorTarget.y + this.decorDist, this.decorTarget.z),
         1 - Math.exp(-14 * dt),
       );
       this.camera.lookAt(this.decorTarget);
@@ -1468,13 +2028,13 @@ export class CampusWorld {
       const cz =
         this.map3DTarget.z +
         Math.cos(this.map3DYaw) * Math.cos(this.map3DPitch) * this.map3DDist;
-      this.camera.position.lerp(new THREE.Vector3(cx, cy, cz), 1 - Math.exp(-10 * dt));
+      this.camera.position.lerp(this.tmpVecA.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
       this.camera.lookAt(this.map3DTarget);
     } else if (this.photoMode === "tripod") {
       this.camera.position.lerp(this.tripodPos, 1 - Math.exp(-16 * dt));
       this.camera.lookAt(this.tripodLookAt);
     } else if (this.photoMode === "selfie") {
-      const lookTarget = new THREE.Vector3(
+      const lookTarget = this.tmpVecA.set(
         this.localPos.x,
         this.localPos.y + 1.38 + this.photoHeightOffset,
         this.localPos.z,
@@ -1485,7 +2045,7 @@ export class CampusWorld {
       const camZ =
         lookTarget.z + Math.cos(this.photoYaw) * Math.cos(this.photoPitch) * this.photoDistance;
       this.camera.position.lerp(
-        new THREE.Vector3(camX, Math.max(groundY + 0.35, camY), camZ),
+        this.tmpVecB.set(camX, Math.max(groundY + 0.35, camY), camZ),
         1 - Math.exp(-16 * dt),
       );
       this.camera.lookAt(lookTarget);
@@ -1496,18 +2056,27 @@ export class CampusWorld {
       // When lying down, shift eye from feet origin toward pillow/head along -forward(bodyRot)
       const lieRot = this.seatedBodyRotY ?? this.localRotY;
       const lieHeadOffset = isLying ? 1.15 : 0;
-      const eye = new THREE.Vector3(
-        this.localPos.x - Math.sin(lieRot) * lieHeadOffset,
+      const bobY =
+        this.photoMode === "off" && this.headBobEnabled
+          ? Math.sin(this.headBobPhase) * this.headBobAmp - this.landingDip
+          : 0;
+      const bobSide =
+        this.photoMode === "off" && this.headBobEnabled
+          ? Math.cos(this.headBobPhase * 0.5) * this.headBobAmp * 0.45
+          : 0;
+      const eye = this.tmpVecA.set(
+        this.localPos.x - Math.sin(lieRot) * lieHeadOffset - Math.cos(this.localRotY) * bobSide,
         this.localPos.y +
           baseEye +
+          bobY +
           (this.photoMode === "rear" ? this.photoHeightOffset : 0) -
           this.phoneFocusLerp * 0.08,
-        this.localPos.z - Math.cos(lieRot) * lieHeadOffset,
+        this.localPos.z - Math.cos(lieRot) * lieHeadOffset + Math.sin(this.localRotY) * bobSide,
       );
       this.camera.position.copy(eye);
       const pitchWithPhone = this.fpPitch - this.phoneFocusLerp * 0.24;
       const cosP = Math.cos(pitchWithPhone);
-      const lookAt = new THREE.Vector3(
+      const lookAt = this.tmpVecB.set(
         eye.x + Math.sin(this.localRotY) * cosP * 5,
         eye.y + Math.sin(pitchWithPhone) * 5,
         eye.z + Math.cos(this.localRotY) * cosP * 5,
@@ -1656,16 +2225,42 @@ export class CampusWorld {
     }
   }
 
-  private animate = () => {
-    if (this.disposed) return;
+  private animate = (nowMs = performance.now()) => {
+    if (this.disposed || this.isPageHidden) {
+      this.rafId = 0;
+      return;
+    }
     this.rafId = requestAnimationFrame(this.animate);
+
+    // Configurable FPS cap (e.g. 30 / 60 / 120 FPS; 0 = unlimited / native refresh rate)
+    if (this.targetFps > 0 && this.lastFrameTimestamp > 0) {
+      const minIntervalMs = 1000 / this.targetFps - 1.5;
+      if (nowMs - this.lastFrameTimestamp < minIntervalMs) {
+        return;
+      }
+    }
+    const frameStartMs = performance.now();
+    this.lastFrameTimestamp = nowMs;
+
     const dt = Math.min(0.05, this.clock.getDelta());
     this.elapsedSec += dt;
 
+    this.fpsFrames += 1;
+    this.fpsAccum += dt;
+    if (this.fpsAccum >= 0.5) {
+      this.currentFps = Math.round(this.fpsFrames / this.fpsAccum);
+      this.fpsFrames = 0;
+      this.fpsAccum = 0;
+    }
+
     this.updateLocalMovement(dt);
 
-    // Real-time Tohoku (UTC+9) atmospheric skybox, sun/moon trajectory & baked night light volumes
-    const sunState = computeTohokuSunState(new Date());
+    // Throttle astronomical sun calculation to 2 Hz (solar elevation moves ~0.004 deg/s)
+    if (this.elapsedSec - this.lastSunStateSec >= 0.5) {
+      this.lastSunStateSec = this.elapsedSec;
+      this.cachedSunState = computeTohokuSunState(new Date());
+    }
+    const sunState = this.cachedSunState;
     const lightmapsReady = this.lightmaps.isReady();
     this.lightmaps.setNightFactor(sunState.nightFactor);
     this.baseExposure = this.atmosphere.update({
@@ -1683,26 +2278,123 @@ export class CampusWorld {
       scene: this.scene,
       lightmapsReady,
     });
-    this.renderer.toneMappingExposure = this.baseExposure * this.photoExposureScale;
+    // Smooth eye-adaptation auto-exposure when stepping between sunlit outdoors and shaded interiors
+    const targetIndoorBoost = this.isIndoors ? 0.11 * sunState.dayFactor : 0;
+    this.indoorExposureBoost += (targetIndoorBoost - this.indoorExposureBoost) * Math.min(1, dt * 3.5);
+    this.renderer.toneMappingExposure =
+      (this.baseExposure + this.indoorExposureBoost) * this.photoExposureScale;
 
     this.updatePrecipitation(dt);
     this.updateWcMirror();
     this.interactables?.update(dt, this.elapsedSec);
 
+    // Update ambient coastal breeze, ocean surf, nature chirps & rain soundscape (4 Hz)
+    if (this.elapsedSec - this.lastAmbientUpdateSec >= 0.25) {
+      this.lastAmbientUpdateSec = this.elapsedSec;
+      this.ambientAudio.updateEnvironment(
+        this.elapsedSec,
+        this.isIndoors,
+        this.currentWeather,
+        this.currentFloor === 4,
+        sunState.nightFactor > 0.5,
+      );
+    }
+
+    // Distance-based LOD swapping for distant tree chunks (4 Hz)
+    if (this.treeLodPairs.length > 0 && this.elapsedSec - this.lastLodUpdateSec >= 0.25) {
+      this.lastLodUpdateSec = this.elapsedSec;
+      const cx = this.camera.position.x;
+      const cy = this.camera.position.y;
+      const cz = this.camera.position.z;
+      for (let i = 0; i < this.treeLodPairs.length; i++) {
+        const pair = this.treeLodPairs[i];
+        const dx = pair.center.x - cx;
+        const dy = pair.center.y - cy;
+        const dz = pair.center.z - cz;
+        const useLod1 = dx * dx + dy * dy + dz * dz > pair.switchDistSq;
+        pair.lod0.visible = !useLod1;
+        pair.lod1.visible = useLod1;
+      }
+    }
+
     const w = window.innerWidth;
     const h = window.innerHeight;
+    let hasVisibleAvatars = false;
     for (const av of this.avatars.values()) {
       av.update(dt, this.camera, w, h);
+      if (av.root.visible) hasVisibleAvatars = true;
+    }
+
+    // Smart shadow-map scheduling: avoid re-rendering 1M+ tris into the shadow map every single frame
+    if (this.renderer.shadowMap.enabled) {
+      const sinceShadow = this.elapsedSec - this.lastShadowUpdateSec;
+      const doorsMoving = this.interactables?.hasActiveDoorMotion() ?? false;
+      const needShadowRefresh =
+        this.shadowDirty ||
+        (doorsMoving && sinceShadow >= 0.05) ||
+        (hasVisibleAvatars && sinceShadow >= 0.066) ||
+        sinceShadow >= 10.0;
+      if (needShadowRefresh) {
+        this.renderer.shadowMap.needsUpdate = true;
+        this.shadowDirty = false;
+        this.lastShadowUpdateSec = this.elapsedSec;
+      }
     }
 
     this.renderer.render(this.scene, this.camera);
+    this.lastRenderDrawCalls = this.renderer.info.render.calls;
+    this.lastRenderTriangles = this.renderer.info.render.triangles;
+    const cpuFrameMs = performance.now() - frameStartMs;
+    this.smoothedFrameMs = this.smoothedFrameMs * 0.9 + cpuFrameMs * 0.1;
   };
 
   dispose(): void {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
     if (this.weatherRefreshTimer !== null) clearInterval(this.weatherRefreshTimer);
+    if (this.dracoLoader) {
+      this.dracoLoader.dispose();
+      this.dracoLoader = null;
+    }
+    this.interactables?.dispose();
+    this.ambientAudio.dispose();
     this.lightmaps.dispose();
+    if (this.rainLines) {
+      this.rainLines.geometry.dispose();
+      (this.rainLines.material as THREE.Material).dispose();
+      this.rainLines = null;
+    }
+    if (this.snowPoints) {
+      this.snowPoints.geometry.dispose();
+      (this.snowPoints.material as THREE.Material).dispose();
+      this.snowPoints = null;
+    }
+    if (this.campusRoot) {
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
+      this.campusRoot.traverse((obj) => {
+        if (!(obj as THREE.Mesh).isMesh) return;
+        const m = obj as THREE.Mesh;
+        if (m.geometry && !disposedGeos.has(m.geometry)) {
+          disposedGeos.add(m.geometry);
+          m.geometry.dispose();
+        }
+        const mats = Array.isArray(m.material) ? m.material : [m.material];
+        for (const mat of mats) {
+          if (mat && !disposedMats.has(mat)) {
+            disposedMats.add(mat);
+            const std = mat as THREE.MeshStandardMaterial;
+            std.map?.dispose();
+            std.normalMap?.dispose();
+            std.roughnessMap?.dispose();
+            std.metalnessMap?.dispose();
+            std.aoMap?.dispose();
+            mat.dispose();
+          }
+        }
+      });
+      this.campusRoot = null;
+    }
     if (this.wcMirrorReflector) {
       this.wcMirrorReflector.geometry.dispose();
       this.wcMirrorReflector.dispose();
@@ -1715,6 +2407,7 @@ export class CampusWorld {
     window.removeEventListener("mouseup", this.onMouseUp);
     window.removeEventListener("mousemove", this.onMouseMove);
     document.removeEventListener("pointerlockchange", this.onPointerLockChange);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
     this.releasePointerLock();
     if (this.actionRevertTimer !== null) clearTimeout(this.actionRevertTimer);
     if (this.exprRevertTimer !== null) clearTimeout(this.exprRevertTimer);

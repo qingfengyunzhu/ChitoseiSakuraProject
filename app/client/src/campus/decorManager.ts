@@ -279,6 +279,7 @@ export class CampusDecorManager {
   private readonly nav: CampusNavigation;
   private readonly interactables: CampusInteractables;
   private readonly lightmaps: CampusLightmapSystem;
+  private readonly onSceneChanged?: () => void;
 
   private readonly gridByRoomKey = new Map<string, RoomGridSpec>();
   private readonly roomGroups = new Map<string, THREE.Group>();
@@ -291,11 +292,13 @@ export class CampusDecorManager {
     nav: CampusNavigation,
     interactables: CampusInteractables,
     lightmaps: CampusLightmapSystem,
+    onSceneChanged?: () => void,
   ) {
     this.meta = meta;
     this.nav = nav;
     this.interactables = interactables;
     this.lightmaps = lightmaps;
+    this.onSceneChanged = onSceneChanged;
     this.group.name = "CampusDynamicDecorations";
 
     const floorY = (f: number) =>
@@ -534,5 +537,6 @@ export class CampusDecorManager {
       this.nav.setDynamicRoomColliders(roomKey, grid.floor, colliders);
       this.interactables.setDynamicRoomInteractables(roomKey, spots, dynamicBlackboards);
     }
+    this.onSceneChanged?.();
   }
 }

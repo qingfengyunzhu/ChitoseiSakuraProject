@@ -14,6 +14,7 @@ import type {
   PlayerInstrumentState,
   PlayerSnapshot,
   RadioState,
+  RadioTrackInfo,
   RoomDecorLock,
   RoomDecorationData,
   DecorItem,
@@ -25,6 +26,7 @@ export interface WelcomeExtras {
   blackboards: BlackboardData[];
   environment?: EnvironmentState;
   radio?: RadioState;
+  radioTracks?: RadioTrackInfo[];
   openDoors: string[];
   decorations: RoomDecorationData[];
   decorLocks: Record<string, RoomDecorLock>;
@@ -57,6 +59,7 @@ export interface SocketHandlers {
   onChat: (msg: ChatMessage) => void;
   onBlackboardUpdate: (board: BlackboardData) => void;
   onRadioState: (radio: RadioState) => void;
+  onRadioTracksUpdated?: (tracks: RadioTrackInfo[]) => void;
   onEnvironmentState: (env: EnvironmentState) => void;
   onPairInvite: (invite: PairEmoteInvite) => void;
   onPairTrigger: (ev: PairTriggerEvent) => void;
@@ -110,6 +113,7 @@ export class CampusSocket {
           blackboards: msg.blackboards || [],
           environment: msg.environment,
           radio: msg.radio,
+          radioTracks: msg.radioTracks || [],
           openDoors: msg.openDoors || [],
           decorations: msg.decorations || [],
           decorLocks: msg.decorLocks || {},
@@ -127,6 +131,8 @@ export class CampusSocket {
         this.handlers.onBlackboardUpdate(msg.blackboard);
       } else if (msg.type === "radio_state") {
         this.handlers.onRadioState(msg.radio);
+      } else if (msg.type === "radio_tracks_updated") {
+        this.handlers.onRadioTracksUpdated?.(msg.tracks || []);
       } else if (msg.type === "environment_state") {
         this.handlers.onEnvironmentState(msg.environment);
       } else if (msg.type === "pair_invite") {

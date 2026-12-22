@@ -343,39 +343,6 @@ export function seedWhitelistIfNeeded(db) {
     }
   }
 
-  // Seed default classroom blackboards if empty
-  const bbCount = db.prepare("SELECT COUNT(*) AS cnt FROM blackboards").get();
-  if (bbCount && bbCount.cnt === 0) {
-    const defaultBoards = [
-      [
-        "一年A班",
-        "一年A班 黑板",
-        "【今日值日】全体千岁樱同学\n放学后记得去影研社看照片墙，也可以在黑板上涂鸦留言哦！",
-      ],
-      [
-        "一年B班",
-        "一年B班 黑板",
-        "欢迎来到一年B班！\n按 E 可以在这块黑板上写字或画粉笔画（全服实时同步）",
-      ],
-      [
-        "影研社",
-        "影研社 活动黑板",
-        "📸 摄影研究社招新中\n在校园 BBS 标记为「精选」的照片会自动挂到社团照片墙！",
-      ],
-      [
-        "轻音部",
-        "轻音部 排练日程",
-        "🎸 放学后轻音部合奏\n广播点歌台已连线 2F 放送室，欢迎点播校园 BGM~",
-      ],
-    ];
-    const insBb = db.prepare(
-      "INSERT INTO blackboards (room_id, room_name, text, strokes_json, updated_by, updated_at) VALUES (?, ?, ?, '[]', '千岁樱学生会', ?)",
-    );
-    for (const [rid, rname, txt] of defaultBoards) {
-      insBb.run(rid, rname, txt, now);
-    }
-  }
-
   return added;
 }
 

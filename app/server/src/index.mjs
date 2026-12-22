@@ -21,6 +21,14 @@ import {
 } from "./db.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const SERVER_ENV_PATH = path.resolve(__dirname, "..", ".env");
+if (typeof process.loadEnvFile === "function" && fs.existsSync(SERVER_ENV_PATH)) {
+  try {
+    process.loadEnvFile(SERVER_ENV_PATH);
+  } catch (err) {
+    console.warn("[Server] Failed to load .env:", err?.message || err);
+  }
+}
 const CLIENT_DIST_DIR = path.resolve(__dirname, "..", "..", "client", "dist");
 
 const PORT = Number(process.env.PORT || 3100);
@@ -162,6 +170,9 @@ const STATIC_MIME = {
   ".json": "application/json; charset=utf-8",
   ".wasm": "application/wasm",
   ".glb": "model/gltf-binary",
+  ".otf": "font/otf",
+  ".ttf": "font/ttf",
+  ".woff2": "font/woff2",
 };
 
 function tryServeBuiltBbsStatic(res, pathname) {
@@ -171,8 +182,13 @@ function tryServeBuiltBbsStatic(res, pathname) {
   if (!full.startsWith(CLIENT_DIST_DIR)) return false;
   if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return false;
   const ext = path.extname(full).toLowerCase();
+  const isHtml = ext === ".html";
+  const cacheControl = isHtml
+    ? "no-cache"
+    : "public, max-age=2592000, stale-while-revalidate=86400";
   res.writeHead(200, {
     "Content-Type": STATIC_MIME[ext] || "application/octet-stream",
+    "Cache-Control": cacheControl,
     "X-Robots-Tag": "noindex, nofollow",
   });
   fs.createReadStream(full).pipe(res);
@@ -256,12 +272,99 @@ let sharedEnvironment = loadWorldKv("environment", {
   updatedBy: "系统默认",
 });
 
+const RADIO_R2_PUBLIC_URL = String(process.env.RADIO_R2_PUBLIC_URL || "").trim().replace(/\/+$/, "");
+const RADIO_MANIFEST_URL = String(process.env.RADIO_MANIFEST_URL || "").trim();
+
+function resolveRadioAudioUrl(rawUrl) {
+  const s = String(rawUrl || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (RADIO_R2_PUBLIC_URL) {
+    return `${RADIO_R2_PUBLIC_URL}/${s.replace(/^\/+/, "")}`;
+  }
+  return s;
+}
+
+function normalizeCustomRadioTrack(raw, idx = 0) {
+  const audioUrl = resolveRadioAudioUrl(raw?.audioUrl || raw?.url || raw?.key || "");
+  if (!audioUrl) return null;
+  const rawId = String(raw?.id || "").trim() || `r2_${Date.now()}_${idx}`;
+  const id = rawId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48);
+  return {
+    id,
+    title: String(raw?.title || `曲目 ${idx + 1}`).trim().slice(0, 80),
+    artist: String(raw?.artist || "千岁樱专辑").trim().slice(0, 60),
+    album: String(raw?.album || "校园广播专辑").trim().slice(0, 60),
+    mood: String(raw?.mood || "Cloudflare R2 音频").trim().slice(0, 60),
+    audioUrl,
+    source: "r2",
+    durationSec: Number(raw?.durationSec) > 0 ? Math.round(Number(raw.durationSec)) : undefined,
+  };
+}
+
+let customRadioTracks = loadWorldKv("radio_custom_tracks", []);
+if (!Array.isArray(customRadioTracks)) customRadioTracks = [];
+customRadioTracks = customRadioTracks
+  .map((t, i) => normalizeCustomRadioTrack(t, i))
+  .filter(Boolean);
+
+async function syncRadioTracksFromR2Manifest(explicitUrl = "") {
+  const targetUrl =
+    String(explicitUrl || "").trim() ||
+    RADIO_MANIFEST_URL ||
+    (RADIO_R2_PUBLIC_URL ? `${RADIO_R2_PUBLIC_URL}/tracks.json` : "");
+  if (!targetUrl) {
+    throw new Error("未配置 RADIO_MANIFEST_URL 或 RADIO_R2_PUBLIC_URL");
+  }
+  const res = await fetch(targetUrl, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(10000),
+  });
+  if (!res.ok) {
+    throw new Error(`拉取 R2 歌单失败 (HTTP ${res.status})`);
+  }
+  const data = await res.json();
+  const list = Array.isArray(data) ? data : Array.isArray(data?.tracks) ? data.tracks : [];
+  const defaultAlbum = typeof data?.album === "string" ? data.album : "校园广播专辑";
+  const parsed = list
+    .map((item, i) =>
+      normalizeCustomRadioTrack(
+        { ...item, album: item?.album || defaultAlbum },
+        i,
+      ),
+    )
+    .filter(Boolean);
+  if (parsed.length === 0) {
+    throw new Error("R2 歌单中没有有效曲目（需包含 audioUrl / key 字段）");
+  }
+  customRadioTracks = parsed;
+  saveWorldKv("radio_custom_tracks", customRadioTracks);
+  broadcast({ type: "radio_tracks_updated", tracks: customRadioTracks });
+  return customRadioTracks;
+}
+
+// Optional auto-sync from Cloudflare R2 manifest on server startup
+if (RADIO_MANIFEST_URL || RADIO_R2_PUBLIC_URL) {
+  syncRadioTracksFromR2Manifest().then(
+    (tracks) => console.log(`[Radio/R2] Synced ${tracks.length} album tracks from R2 manifest`),
+    (err) => console.log(`[Radio/R2] Startup manifest sync skipped (${err.message}); using ${customRadioTracks.length} saved tracks`),
+  );
+}
+
 let sharedRadio = loadWorldKv("radio", {
-  trackId: "afternoon_breeze",
+  trackId: customRadioTracks[0]?.id || "",
   playing: false,
   startedAt: Date.now(),
   djNickname: "2F 放送室",
 });
+// Clear stale legacy synth track IDs when no longer present
+if (sharedRadio.trackId && !customRadioTracks.some((t) => t.id === sharedRadio.trackId)) {
+  sharedRadio = {
+    ...sharedRadio,
+    trackId: customRadioTracks[0]?.id || "",
+    playing: false,
+  };
+}
 
 /** Currently opened door IDs synced across all online players */
 const openDoorIds = new Set();
@@ -786,7 +889,7 @@ const server = http.createServer(async (req, res) => {
             id: "windows",
             name: "Windows 客户端",
             arch: "x64 · 桌面端 (.exe)",
-            size: "约 35 MB",
+            size: "约 23 MB",
             url: process.env.CLIENT_DOWNLOAD_WIN_URL || "",
             filename: `chitosei-campus-${version}-win-x64.exe`,
           },
@@ -890,6 +993,65 @@ const server = http.createServer(async (req, res) => {
         boundCharId: charId,
         character: characterById.get(charId),
       });
+      return;
+    }
+
+    // ==================== Campus Radio (Cloudflare R2 Album + Dynamic Track Management) ====================
+    if (pathname === "/api/radio/tracks" && req.method === "GET") {
+      sendJson(res, 200, {
+        tracks: customRadioTracks,
+        r2PublicUrl: RADIO_R2_PUBLIC_URL,
+        r2ManifestConfigured: Boolean(RADIO_MANIFEST_URL || RADIO_R2_PUBLIC_URL),
+      });
+      return;
+    }
+
+    if (pathname === "/api/admin/radio/tracks" && req.method === "POST") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可管理放送室 R2 曲库" });
+        return;
+      }
+      const body = await readJsonBody(req);
+      const track = normalizeCustomRadioTrack(body, customRadioTracks.length);
+      if (!track) {
+        sendJson(res, 400, { error: "请提供有效的 R2 音频直链（https://...）或相对对象路径" });
+        return;
+      }
+      const existIdx = customRadioTracks.findIndex((t) => t.id === track.id);
+      if (existIdx >= 0) customRadioTracks[existIdx] = track;
+      else customRadioTracks.push(track);
+      saveWorldKv("radio_custom_tracks", customRadioTracks);
+      broadcast({ type: "radio_tracks_updated", tracks: customRadioTracks });
+      sendJson(res, 200, { ok: true, track, tracks: customRadioTracks });
+      return;
+    }
+
+    const adminRadioDelMatch = pathname.match(/^\/api\/admin\/radio\/tracks\/([^/]+)$/);
+    if (adminRadioDelMatch && req.method === "DELETE") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可删除放送室曲目" });
+        return;
+      }
+      const tid = decodeURIComponent(adminRadioDelMatch[1]);
+      customRadioTracks = customRadioTracks.filter((t) => t.id !== tid);
+      saveWorldKv("radio_custom_tracks", customRadioTracks);
+      broadcast({ type: "radio_tracks_updated", tracks: customRadioTracks });
+      sendJson(res, 200, { ok: true, tracks: customRadioTracks });
+      return;
+    }
+
+    if (pathname === "/api/admin/radio/sync-r2" && req.method === "POST") {
+      if (user.role !== "admin") {
+        sendJson(res, 403, { error: "仅管理员可同步 R2 歌单" });
+        return;
+      }
+      try {
+        const body = await readJsonBody(req);
+        const tracks = await syncRadioTracksFromR2Manifest(body?.manifestUrl || "");
+        sendJson(res, 200, { ok: true, count: tracks.length, tracks });
+      } catch (err) {
+        sendJson(res, 400, { error: err?.message || "同步 R2 歌单失败" });
+      }
       return;
     }
 
@@ -1402,6 +1564,7 @@ wss.on("connection", (ws, user) => {
       blackboards: getAllBlackboards(),
       environment: sharedEnvironment,
       radio: sharedRadio,
+      radioTracks: customRadioTracks,
       openDoors: Array.from(openDoorIds),
       decorations: getAllRoomDecorations(),
       decorLocks: getDecorLocksSnapshot(),

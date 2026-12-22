@@ -452,7 +452,9 @@ async function enterCampusWorld(): Promise<void> {
     openRadioModal({
       rootEl: p3ModalRoot,
       radioEngine,
+      isAdmin: currentUser?.role === "admin",
       onControl: (trackId, playing) => socket?.sendRadioControl(trackId, playing),
+      onToast: (msg) => showToast(msg, 2400),
       onClose: () => {
         activeModal = false;
         world?.setModalOpen(false);
@@ -466,7 +468,7 @@ async function enterCampusWorld(): Promise<void> {
 
     if (spot.kind === "door" && spot.doorId) {
       const nextOpen = !world.isDoorOpen(spot.doorId);
-      world.setDoorOpen(spot.doorId, nextOpen);
+      world.setDoorOpen(spot.doorId, nextOpen, true);
       socket?.sendDoorToggle(spot.doorId, nextOpen);
       return;
     }
@@ -1084,6 +1086,25 @@ async function enterCampusWorld(): Promise<void> {
       floor: world?.getLocalPose().floor ?? 1,
       onlineCount: world?.getOnlineCount() ?? 1,
     }),
+    getPerfDiagnostics: () => world?.getPerfDiagnostics() ?? null,
+    onChangeQuality: (quality) => {
+      world?.setGraphicsQuality(quality);
+    },
+    onChangeTargetFps: (fps) => {
+      world?.setTargetFps(fps);
+    },
+    onChangeFov: (fov) => {
+      world?.setBaseFov(fov);
+    },
+    onChangeHeadBob: (enabled) => {
+      world?.setHeadBobEnabled(enabled);
+    },
+    onChangeSfxMuted: (muted) => {
+      world?.setSfxMuted(muted);
+    },
+    onChangeSfxVolume: (vol) => {
+      world?.setSfxVolume(vol);
+    },
     onOpenCamera: () => openCameraMode(),
     onOpenMap: () => {
       phoneOverlay?.close();
@@ -1109,6 +1130,9 @@ async function enterCampusWorld(): Promise<void> {
         world?.setDoorOpen(doorId, true);
       }
       // Real-time Onagawa (38.5°N, 141.5°E) live weather & astronomical skybox govern weather automatically
+      if (extras.radioTracks && extras.radioTracks.length > 0) {
+        radioEngine?.setCustomTracks(extras.radioTracks);
+      }
       if (extras.radio) {
         radioEngine?.applyServerState(extras.radio);
       }
@@ -1188,6 +1212,9 @@ async function enterCampusWorld(): Promise<void> {
     },
     onRadioState: (radio) => {
       radioEngine?.applyServerState(radio);
+    },
+    onRadioTracksUpdated: (tracks) => {
+      radioEngine?.setCustomTracks(tracks);
     },
     onEnvironmentState: (env) => {
       world?.setTimePreset(env.timePreset);

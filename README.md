@@ -3,7 +3,7 @@
 面向熟人小圈子（10–30 人）的 **第一人称 3D 校园轻社交沙盒 + 校内门户/BBS 社区**。
 使用 **Tauri v2 + Vite 6 + TypeScript + Three.js + Node.js 24 (`node:sqlite` + `ws`) + Blender 5.3 (Cycles)** 构建，角色采用 **YSM 方块人二次元风格（44 名专属角色）**，UI 采用 **Japan Blues**（tweakcn）极简浅/深双主题。
 
-> 👋 **接手或协作开发请同时参阅 [开发者交接指南（HANDOFF.md）](./HANDOFF.md) 与 [Figma UI 导出说明（app/figma-export/README_FIGMA.md）](./app/figma-export/README_FIGMA.md)。**
+> 👋 **接手或协作开发请同时参阅 [开发者交接指南（HANDOFF.md）](./HANDOFF.md) 与 [生产环境部署指南（DEPLOY.md）](./DEPLOY.md)。**
 
 [![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
 
@@ -35,7 +35,7 @@
 * **教室书本留言本（`book_set`）**：左页格线文字 + 右页自由涂鸦画板 + 历史翻页，SQLite 持久化并实时广播。
 * **15×15 桌面五子棋（`gomoku_board`）**：支持单人人机 AI 对战与多人实时联机落座对弈。
 * **Web Audio 乐器合奏系统**：钢琴、吉他、架子鼓三大乐器支持纯前端物理合成发声、落座琴凳/角色手持吉他、多人实时音画同步，以及在手机「设置」中自定义任意按键（自动冲突互换）。
-* **校园广播与社交**：2F 放送室零带宽 Web Audio 校园广播同步点歌；好友近距离按 `G` 发起双人动作互动；座椅与床位独立按 `R` 坐/躺。
+* **校园广播与社交**：2F 放送室支持通过 **Cloudflare R2** 托管专辑音频并全服进度同步点歌（零流量费、随时动态加歌）；好友近距离按 `G` 发起双人动作互动；座椅与床位独立按 `R` 坐/躺。
 
 #### 4. 极简拟现实 UI、手机终端与网页门户
 * **共享极简登录页**：桌面客户端与网页门户统一采用几何色块极简登录墙（支持账密记忆与远程服务器配置）。
@@ -108,3 +108,59 @@ D:\Blender5.3\blender.exe --background --python-exit-code 1 --python app\tools\b
 # 打包发给朋友的轻量源码压缩包（输出至 dist_share/）
 powershell -ExecutionPolicy Bypass -File app/tools/package_for_share.ps1
 ```
+
+---
+
+## 2F 放送室 · Cloudflare R2 广播专辑导入指南
+
+2F 放送室已移除早期测试用的内置合成曲，改为直接流式播放托管在 **Cloudflare R2** 的真实音频专辑（`.mp3` / `.m4a` / `.ogg` / `.opus`），具备 **零出站流量费、全服播放进度同步、后续新增曲目无需重打包客户端** 等优点。
+
+### 第一步：准备 Cloudflare R2 存储桶与公开访问
+1. 登录 Cloudflare 控制台 → **R2 Object Storage** → 新建存储桶（例如 `chitosei-radio`）。
+2. 在存储桶 **Settings → Public Access** 中绑定自定义域名（推荐，如 `https://music.qingfengyunzhu.date`）或开启 `r2.dev` 公开地址。
+3. 在存储桶 **Settings → CORS Policy** 中添加以下规则（确保桌面端与网页端均可跨域播放）：
+   ```json
+   [
+     {
+       "AllowedOrigins": ["*"],
+       "AllowedMethods": ["GET", "HEAD"],
+       "AllowedHeaders": ["*"],
+       "ExposeHeaders": ["Content-Length", "Content-Range", "Accept-Ranges"],
+       "MaxAgeSeconds": 86400
+     }
+   ]
+   ```
+4. 将专辑音频文件上传到存储桶（例如 `album01/01_track.mp3`、`album01/02_track.mp3` ...）。
+
+### 第二步：在服务端配置环境变量
+在 `app/server/.env` 中配置 R2 公开域名（参考 `app/server/.env.example`）：
+```env
+RADIO_R2_PUBLIC_URL=https://music.qingfengyunzhu.date
+# 可选：若使用歌单 JSON 批量导入（默认自动读取 ${RADIO_R2_PUBLIC_URL}/tracks.json）
+RADIO_MANIFEST_URL=https://music.qingfengyunzhu.date/tracks.json
+```
+
+### 第三步：导入整张专辑或随时新增单曲（两种方式可混用）
+
+* **方式 A：整张专辑批量导入（推荐首次上传十几首歌时使用）**
+  1. 参考模板 `app/server/radio-tracks.example.json` 编写 `tracks.json` 并上传到 R2 根目录：
+     ```json
+     {
+       "album": "千岁樱学园精选辑",
+       "tracks": [
+         {
+           "id": "alb01_01",
+           "title": "01. 曲目名称",
+           "artist": "艺术家",
+           "album": "千岁樱学园精选辑",
+           "audioUrl": "album01/01_track.mp3",
+           "durationSec": 215
+         }
+       ]
+     }
+     ```
+     > `audioUrl` 可写相对路径（自动拼接 `RADIO_R2_PUBLIC_URL`）或完整 `https://...` 直链。
+  2. 重启服务端会自动拉取；后续更新 R2 中的 `tracks.json` 后，管理员只需在游戏内走到 **2F 放送室** 按 `E`，点击右上角 **「同步 R2 歌单」** 即可全服即时刷新。
+
+* **方式 B：游戏内随时单首加歌 / 删歌**
+  * 使用管理员账号进入 **2F 放送室** 按 `E`，点击 **「+ 添加曲目」**，填写曲名、艺术家、专辑名与该曲目的 R2 公开直链（或相对路径）保存即可；新歌会立即持久化到服务端 SQLite 并实时广播给全服在线好友。

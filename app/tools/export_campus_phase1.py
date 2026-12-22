@@ -1705,6 +1705,120 @@ def extract_all_floors_furniture_chairs_and_lamps(
     return colliders, chairs, lamps, extra_doors, broadcast_console_pos, wc_mirrors
 
 
+def split_heavy_building_meshes_into_chunks() -> int:
+    """Split huge MainBuilding_*_OpeningsPartitions meshes into West/Center/East spatial chunks for frustum culling."""
+    target_names = [
+        "MainBuilding_1F_OpeningsPartitions",
+        "MainBuilding_2F_OpeningsPartitions",
+        "MainBuilding_3F_OpeningsPartitions",
+    ]
+    created = 0
+    for name in target_names:
+        obj = bpy.data.objects.get(name)
+        if not obj or obj.type != "MESH" or not obj.data:
+            continue
+        mesh = obj.data
+        mats = list(mesh.materials)
+        cols = list(obj.users_collection) or [bpy.context.scene.collection]
+
+        bm_src = bmesh.new()
+        bm_src.from_mesh(mesh)
+        bm_src.faces.ensure_lookup_table()
+        if len(bm_src.faces) < 100:
+            bm_src.free()
+            continue
+
+        xs = [v.co.x for v in bm_src.verts]
+        min_x, max_x = min(xs), max(xs)
+        span = max_x - min_x
+        if span < 30.0:
+            bm_src.free()
+            continue
+
+        cut1 = min_x + span / 3.0
+        cut2 = min_x + 2.0 * span / 3.0
+        uv_layer_src = bm_src.loops.layers.uv.active
+
+        buckets = {"W": [], "C": [], "E": []}
+        for f in bm_src.faces:
+            cx = f.calc_center_median().x
+            if cx < cut1:
+                buckets["W"].append(f)
+            elif cx < cut2:
+                buckets["C"].append(f)
+            else:
+                buckets["E"].append(f)
+
+        for tag, faces in buckets.items():
+            if not faces:
+                continue
+            bm_out = bmesh.new()
+            uv_out = bm_out.loops.layers.uv.new("UVMap") if uv_layer_src else None
+            vert_map: dict[int, bmesh.types.BMVert] = {}
+            for f in faces:
+                new_verts = []
+                for v in f.verts:
+                    nv = vert_map.get(v.index)
+                    if nv is None:
+                        nv = bm_out.verts.new(v.co)
+                        vert_map[v.index] = nv
+                    new_verts.append(nv)
+                try:
+                    nf = bm_out.faces.new(new_verts)
+                except ValueError:
+                    continue
+                nf.material_index = f.material_index
+                nf.smooth = f.smooth
+                if uv_layer_src and uv_out:
+                    for lp_src, lp_dst in zip(f.loops, nf.loops):
+                        lp_dst[uv_out].uv = lp_src[uv_layer_src].uv.copy()
+
+            chunk_mesh = bpy.data.meshes.new(f"{name}_{tag}")
+            bm_out.to_mesh(chunk_mesh)
+            bm_out.free()
+            for m in mats:
+                chunk_mesh.materials.append(m)
+            chunk_obj = bpy.data.objects.new(f"{name}_{tag}", chunk_mesh)
+            chunk_obj.matrix_world = obj.matrix_world.copy()
+            for c in cols:
+                c.objects.link(chunk_obj)
+            created += 1
+
+        bm_src.free()
+        bpy.data.objects.remove(obj, do_unlink=True)
+    return created
+
+
+def generate_far_tree_lod1_templates() -> int:
+    """Create decimated low-poly (~18% tris) __LOD1_* proxy templates for heavy campus tree meshes."""
+    lod_targets = ["Asset_CoastalPine_A", "Asset_CoastalPine_B", "Asset_TohokuZelkova"]
+    created = 0
+    for mesh_name in lod_targets:
+        src_mesh = bpy.data.meshes.get(mesh_name)
+        if not src_mesh:
+            continue
+        lod_mesh = src_mesh.copy()
+        lod_mesh.name = f"__LOD1_{mesh_name}"
+        lod_obj = bpy.data.objects.new(f"__LOD1_{mesh_name}", lod_mesh)
+        lod_obj.location = (0.0, 0.0, -500.0)  # Parked out of sight; world.ts extracts its geometry and removes node
+        bpy.context.scene.collection.objects.link(lod_obj)
+
+        mod = lod_obj.modifiers.new(name="LOD1_Decimate", type="DECIMATE")
+        mod.decimate_type = "COLLAPSE"
+        mod.ratio = 0.18
+        mod.use_collapse_triangulate = True
+
+        deps = bpy.context.evaluated_depsgraph_get()
+        eval_obj = lod_obj.evaluated_get(deps)
+        decimated_mesh = bpy.data.meshes.new_from_object(eval_obj, preserve_all_data_layers=True, depsgraph=deps)
+        decimated_mesh.name = f"__LOD1_{mesh_name}_Geo"
+        lod_obj.modifiers.clear()
+        lod_obj.data = decimated_mesh
+        bpy.data.meshes.remove(lod_mesh)
+        created += 1
+    return created
+
+
 def export_campus_glb(
     carve_boxes_by_floor: dict[int, list[tuple[float, float, float, float, float, float]]],
     layout: dict,
@@ -1724,7 +1838,12 @@ def export_campus_glb(
     )
     converted = convert_all_materials_to_gltf_native()
     carved = carve_openable_door_leaves(carve_boxes_by_floor)
-    print(f"[Export] Converted {converted} materials to glTF PBR textures; carved {carved} static 1F-3F door faces.")
+    chunks_created = split_heavy_building_meshes_into_chunks()
+    lod_created = generate_far_tree_lod1_templates()
+    print(
+        f"[Export] Converted {converted} materials to glTF PBR textures; carved {carved} static 1F-3F door faces; "
+        f"split {chunks_created} building chunks; generated {lod_created} far-distance tree LOD1 templates."
+    )
 
     CLIENT_ASSETS_DIR.mkdir(parents=True, exist_ok=True)
     out_glb = CLIENT_ASSETS_DIR / "campus.glb"

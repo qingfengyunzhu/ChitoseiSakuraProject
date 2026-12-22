@@ -39,6 +39,10 @@ export interface RadioTrackInfo {
   title: string;
   artist: string;
   mood: string;
+  album?: string;
+  audioUrl?: string;
+  source?: "r2" | "synth";
+  durationSec?: number;
 }
 
 export interface RadioState {

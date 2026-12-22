@@ -382,6 +382,29 @@ function getMats(): SharedDecorMats {
   return cachedMats;
 }
 
+const sharedBoxGeoPool = new Map<string, THREE.BoxGeometry>();
+const sharedCylGeoPool = new Map<string, THREE.CylinderGeometry>();
+
+function getPooledBoxGeo(w: number, h: number, d: number): THREE.BoxGeometry {
+  const key = `${w.toFixed(4)}_${h.toFixed(4)}_${d.toFixed(4)}`;
+  let g = sharedBoxGeoPool.get(key);
+  if (!g) {
+    g = new THREE.BoxGeometry(w, h, d);
+    sharedBoxGeoPool.set(key, g);
+  }
+  return g;
+}
+
+function getPooledCylGeo(rt: number, rb: number, h: number, seg: number): THREE.CylinderGeometry {
+  const key = `${rt.toFixed(4)}_${rb.toFixed(4)}_${h.toFixed(4)}_${seg}`;
+  let g = sharedCylGeoPool.get(key);
+  if (!g) {
+    g = new THREE.CylinderGeometry(rt, rb, h, seg);
+    sharedCylGeoPool.set(key, g);
+  }
+  return g;
+}
+
 function addBox(
   parent: THREE.Group,
   w: number,
@@ -392,9 +415,9 @@ function addBox(
   z: number,
   mat: THREE.Material,
 ): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+  const m = new THREE.Mesh(getPooledBoxGeo(w, h, d), mat);
   m.position.set(x, y, z);
-  m.castShadow = true;
+  m.castShadow = false;
   m.receiveShadow = true;
   parent.add(m);
   return m;
@@ -411,9 +434,9 @@ function addCyl(
   mat: THREE.Material,
   seg = 12,
 ): THREE.Mesh {
-  const m = new THREE.Mesh(new THREE.CylinderGeometry(rt, rb, h, seg), mat);
+  const m = new THREE.Mesh(getPooledCylGeo(rt, rb, h, seg), mat);
   m.position.set(x, y, z);
-  m.castShadow = true;
+  m.castShadow = false;
   m.receiveShadow = true;
   parent.add(m);
   return m;

@@ -6,6 +6,7 @@ import type {
   DirectMessage,
   DrawingStroke,
   GuestbookEntry,
+  RadioTrackInfo,
   UserDossierProfile,
   UserProfile,
 } from "./types";
@@ -48,16 +49,22 @@ export function clearSavedCredentials(): void {
   localStorage.removeItem(SAVED_CREDS_KEY);
 }
 
+const DEFAULT_REMOTE_SERVER_URL = String(
+  (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_DEFAULT_SERVER_URL || "",
+)
+  .trim()
+  .replace(/\/+$/, "");
+
 /**
- * Empty string means same-origin (Vite dev proxy -> 127.0.0.1:3100).
- * In Tauri desktop build, defaults to http://127.0.0.1:3100 unless user enters a remote server URL
- * (e.g. https://chitoseiblog.qingfengyunzhu.date).
+ * Empty string means same-origin (Vite dev proxy -> 127.0.0.1:3100, or web portal served by Node).
+ * In Tauri desktop/mobile builds, uses VITE_DEFAULT_SERVER_URL if configured at build time
+ * (e.g. https://campus.example.com), otherwise falls back to http://127.0.0.1:3100.
  */
 export function getServerBaseUrl(): string {
   const saved = localStorage.getItem(SERVER_URL_KEY);
   if (saved !== null) return saved.replace(/\/+$/, "");
   if (window.location.protocol === "tauri:" || window.location.hostname === "tauri.localhost") {
-    return "http://127.0.0.1:3100";
+    return DEFAULT_REMOTE_SERVER_URL || "http://127.0.0.1:3100";
   }
   return "";
 }
@@ -258,5 +265,45 @@ export async function saveGuestbookEntry(
   return apiRequest(`/api/guestbooks/${encodeURIComponent(bookKey)}`, {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+// ==================== Campus Radio (Cloudflare R2 Album APIs) ====================
+export async function fetchRadioTracks(): Promise<{
+  tracks: RadioTrackInfo[];
+  r2PublicUrl: string;
+  r2ManifestConfigured: boolean;
+}> {
+  return apiRequest("/api/radio/tracks");
+}
+
+export async function addAdminRadioTrack(payload: {
+  id?: string;
+  title: string;
+  artist?: string;
+  album?: string;
+  audioUrl: string;
+  durationSec?: number;
+}): Promise<{ ok: boolean; track: RadioTrackInfo; tracks: RadioTrackInfo[] }> {
+  return apiRequest("/api/admin/radio/tracks", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAdminRadioTrack(
+  trackId: string,
+): Promise<{ ok: boolean; tracks: RadioTrackInfo[] }> {
+  return apiRequest(`/api/admin/radio/tracks/${encodeURIComponent(trackId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function syncAdminRadioR2(
+  manifestUrl = "",
+): Promise<{ ok: boolean; count: number; tracks: RadioTrackInfo[] }> {
+  return apiRequest("/api/admin/radio/sync-r2", {
+    method: "POST",
+    body: JSON.stringify({ manifestUrl }),
   });
 }

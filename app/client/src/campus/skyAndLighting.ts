@@ -428,6 +428,9 @@ export class TohokuAtmosphereController {
   private readonly tmpMid = new THREE.Color();
   private readonly tmpHor = new THREE.Color();
   private readonly tmpSun = new THREE.Color();
+  private readonly cSunsetSun = new THREE.Color(0xff8e47);
+  private readonly cWhite = new THREE.Color(0xffffff);
+  private readonly cNightGround = new THREE.Color(0x232533);
 
   constructor(scene: THREE.Scene, renderer?: THREE.WebGLRenderer) {
     this.skyMat = new THREE.ShaderMaterial({
@@ -618,7 +621,7 @@ export class TohokuAtmosphereController {
     this.tmpMid.lerp(this.cOvercastSky, cloudTint);
     this.tmpHor.lerp(this.cOvercastHoriz, cloudTint);
 
-    this.tmpSun.setHex(0xfff5e4).lerp(new THREE.Color(0xff8e47), sunsetFactor);
+    this.tmpSun.setHex(0xfff5e4).lerp(this.cSunsetSun, sunsetFactor);
 
     const u = this.skyMat.uniforms;
     u.uZenithColor.value.copy(this.tmpZen);
@@ -635,7 +638,7 @@ export class TohokuAtmosphereController {
 
     // Update real J2000 Onagawa (38.5°N, 141.5°E) astronomical starfield aligned to exact current date/time
     const effectiveStarAlpha = nightFactor * (1.0 - 0.82 * weatherOvercast);
-    this.realStarfield.update(cameraPos, elapsedSec, effectiveStarAlpha, new Date());
+    this.realStarfield.update(cameraPos, elapsedSec, effectiveStarAlpha);
 
     // Update low-frequency PMREM sky cubemap for realistic Fresnel glass & ocean reflections
     this.refreshSkyEnvMapIfNeeded(elapsedSec, sunState.altitudeDeg, weatherOvercast);
@@ -679,8 +682,8 @@ export class TohokuAtmosphereController {
     }
 
     // Hemisphere & Ambient bounce (slightly deeper night base when baked light volumes illuminate rooms)
-    hemiLight.color.copy(this.tmpMid).lerp(new THREE.Color(0xffffff), 0.3 * dayFactor);
-    hemiLight.groundColor.setHex(0x8e7c6a).lerp(new THREE.Color(0x232533), nightFactor);
+    hemiLight.color.copy(this.tmpMid).lerp(this.cWhite, 0.3 * dayFactor);
+    hemiLight.groundColor.setHex(0x8e7c6a).lerp(this.cNightGround, nightFactor);
     const nightHemiBase = lightmapsReady ? 0.24 : 0.42;
     const nightAmbBase = lightmapsReady ? 0.13 : 0.24;
     hemiLight.intensity = nightHemiBase + (1.10 - nightHemiBase) * dayFactor * (1 - weatherOvercast * 0.18);

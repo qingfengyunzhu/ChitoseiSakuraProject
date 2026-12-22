@@ -54,29 +54,44 @@ def _eval_coastal_z(wx: float, wy: float) -> float:
     hill_dist = max(0.0, math.hypot(dx_w * 0.95, dy_n * 1.05) - cove_wave * 0.35)
 
     if (dx_e > 0.0 or dy_s > 0.0) and hill_dist < 45.0:
-        t_sea = min(1.0, sea_dist / 58.0)
-        smooth_t = t_sea * t_sea * (3.0 - 2.0 * t_sea)
-        wz = -11.5 * smooth_t
-        if wx > 480.0 and wy > 160.0:
+        # Multi-stage coastal transition: campus bluff -> seawall terrace -> gentle pebble beach -> shallow bay -> deep sea
+        t_sea = min(1.0, sea_dist / 92.0)
+        if sea_dist < 14.0:
+            # Upper coastal promenade & retaining slope
+            wz = -0.35 * (sea_dist / 14.0)
+        elif sea_dist < 42.0:
+            # Embankment drop down to natural sandy/pebble beach shelf (z = -0.35 .. -7.6)
+            tb = (sea_dist - 14.0) / 28.0
+            sb = tb * tb * (3.0 - 2.0 * tb)
+            wz = -0.35 - 7.35 * sb
+        else:
+            # Gentle sloped sandy beach & shallow tidal shelf dipping smoothly into Pacific sea (-7.7 .. -12.2)
+            ts = min(1.0, (sea_dist - 42.0) / 52.0)
+            wz = -7.70 - 4.50 * (ts * ts * (3.0 - 2.0 * ts))
+        # Subtle coastal micro-relief along shoreline
+        wz += 0.35 * math.sin(wx * 0.09 + wy * 0.07) * min(1.0, sea_dist / 25.0)
+        if wx > 465.0 and wy > 130.0:
             p_dist = math.hypot((wx - 660.0) * 0.72, (wy - 390.0) * 0.85)
-            pen = max(0.0, 1.0 - p_dist / 250.0)
+            pen = max(0.0, 1.0 - p_dist / 270.0)
             if pen > 0.0:
-                wz = max(wz, -10.0 + pen * 58.0)
+                pen_ridge = 0.78 + 0.22 * math.sin(wx * 0.025) * math.cos(wy * 0.025)
+                wz = max(wz, -10.0 + pen * 64.0 * pen_ridge)
         return wz
 
-    t_hill = min(1.0, hill_dist / 210.0)
+    t_hill = min(1.0, hill_dist / 215.0)
     smooth_h = t_hill * t_hill * (3.0 - 2.0 * t_hill)
     ridge = (
-        0.50 * math.sin(wx * 0.011 + 0.6) * math.cos(wy * 0.010 - 0.3)
-        + 0.30 * math.sin(wx * 0.024 - wy * 0.018)
-        + 0.20 * math.cos(wx * 0.043 + wy * 0.031)
+        0.46 * math.sin(wx * 0.011 + 0.6) * math.cos(wy * 0.010 - 0.3)
+        + 0.28 * math.sin(wx * 0.024 - wy * 0.018)
+        + 0.16 * math.cos(wx * 0.043 + wy * 0.031)
+        + 0.10 * math.sin(wx * 0.075 + wy * 0.062)
     )
     coastal_fade = 1.0
-    if wx > 360.0:
-        coastal_fade *= max(0.0, 1.0 - (wx - 360.0) / 180.0)
-    if wy < -20.0:
-        coastal_fade *= max(0.0, 1.0 - (-20.0 - wy) / 110.0)
-    return smooth_h * coastal_fade * (52.0 + 30.0 * (0.5 + 0.5 * ridge)) - (1.0 - coastal_fade) * 10.5
+    if wx > 355.0:
+        coastal_fade *= max(0.0, 1.0 - (wx - 355.0) / 185.0)
+    if wy < -24.0:
+        coastal_fade *= max(0.0, 1.0 - (-24.0 - wy) / 115.0)
+    return smooth_h * coastal_fade * (56.0 + 34.0 * (0.5 + 0.5 * ridge)) - (1.0 - coastal_fade) * 10.5
 
 
 def _build_ground_and_roads(layout: dict, mats: list, col: bpy.types.Collection) -> None:
@@ -118,26 +133,28 @@ def _build_ground_and_roads(layout: dict, mats: list, col: bpy.types.Collection)
 
 
 def _build_onagawa_coastline(mats: list, col: bpy.types.Collection) -> None:
-    """Create a seamless Onagawa, Miyagi coastal terrain: flat campus terrace -> natural shoreline -> Pacific Bay & Tohoku hills."""
+    """Create a seamless Onagawa, Miyagi coastal terrain: flat campus terrace -> seawall & pebble beach -> shallow bay -> forested Tohoku hills."""
     bm_sea = bmesh.new()
     mesh_utils.add_box(bm_sea, -680.0, -680.0, -10.5, 1150.0, 980.0, -8.5, SM["ocean_pacific"])
     mesh_utils.finalize_bmesh_object("Site_Onagawa_Bay_Ocean", bm_sea, col, mats, uv_scale=0.05)
 
-    # Single continuous terrain mesh: strictly flat Z=0 across entire campus, organically sloping into bay & hills outside
+    # Single continuous terrain mesh: strictly flat Z=0 across entire campus, organically sloping into beach, bay & terraced hills outside
     bm_terr = bmesh.new()
     world_w = config.GRID_W * config.CELL_M  # 315m
     world_h = config.GRID_H * config.CELL_M  # 187.5m
 
-    # Non-uniform grid with extra resolution near campus shoreline boundary
+    # Higher grid density along the coastal shoreline transition band (South & East edges) for smooth beach & bluff profile
     xs = sorted(set(
-        list(np.linspace(-560.0, -25.0, 22))
-        + list(np.linspace(-25.0, world_w + 20.0, 24))
-        + list(np.linspace(world_w + 20.0, 860.0, 22))
+        list(np.linspace(-560.0, -25.0, 24))
+        + list(np.linspace(-25.0, world_w + 14.0, 24))
+        + list(np.linspace(world_w + 14.0, world_w + 95.0, 14))
+        + list(np.linspace(world_w + 95.0, 860.0, 18))
     ))
     ys = sorted(set(
-        list(np.linspace(-420.0, -18.0, 18))
-        + list(np.linspace(-18.0, world_h + 24.0, 18))
-        + list(np.linspace(world_h + 24.0, 780.0, 20))
+        list(np.linspace(-420.0, -105.0, 14))
+        + list(np.linspace(-105.0, -14.0, 14))
+        + list(np.linspace(-14.0, world_h + 24.0, 18))
+        + list(np.linspace(world_h + 24.0, 780.0, 22))
     ))
 
     verts_grid = []
@@ -153,12 +170,15 @@ def _build_onagawa_coastline(mats: list, col: bpy.types.Collection) -> None:
         for i in range(len(xs) - 1):
             quad = (verts_grid[j][i], verts_grid[j][i + 1], verts_grid[j + 1][i + 1], verts_grid[j + 1][i])
             avg_z = 0.25 * sum(v.co.z for v in quad)
+            z_span = max(v.co.z for v in quad) - min(v.co.z for v in quad)
             f = bm_terr.faces.new(quad)
-            # Campus grass on flat/coastal slope, deep mountain pine forest on hills > 6m
-            if avg_z > 6.5:
-                f.material_index = SM["mountain_forest"]
-            elif avg_z < -3.5:
-                f.material_index = SM["concrete_plinth"]  # Rocky coastal sea ledge
+            # Stratified coastal biome coloring: forested hills -> steep rocky cliffs -> campus lawn -> pebble beach -> sea shelf
+            if avg_z > 5.5:
+                f.material_index = SM["concrete_plinth"] if z_span > 5.8 else SM["mountain_forest"]
+            elif avg_z < -6.2:
+                f.material_index = SM["courtyard_paver"]  # Warm sandy/pebble tidal shoreline shelf
+            elif avg_z < -1.8:
+                f.material_index = SM["concrete_plinth"]  # Coastal stone embankment & rocky bluff
             else:
                 f.material_index = SM["site_grass"]
             face_heights.append(avg_z)
@@ -166,6 +186,96 @@ def _build_onagawa_coastline(mats: list, col: bpy.types.Collection) -> None:
     terr_obj = mesh_utils.finalize_bmesh_object("Site_Onagawa_Coastal_Terrain", bm_terr, col, mats, uv_scale=0.04)
     if terr_obj is not None:
         terr_obj.data.polygons.foreach_set("use_smooth", [z > 0.2 or z < -0.2 for z in face_heights])
+
+    # ---- Merged Low-Poly Forested Mountain Canopy Clusters & Coastal Boulders (1 draw call each, zero bald hills!) ----
+    bm_forest = bmesh.new()
+    rng_f = random.Random(9091)
+    for _ in range(210):
+        region = rng_f.choices(["W_HILL", "NW_HILL", "N_HILL", "NE_PEN"], weights=[28, 30, 30, 12], k=1)[0]
+        if region == "W_HILL":
+            fx = rng_f.uniform(-440.0, -95.0)
+            fy = rng_f.uniform(-35.0, world_h + 100.0)
+        elif region == "NW_HILL":
+            fx = rng_f.uniform(-420.0, 20.0)
+            fy = rng_f.uniform(world_h + 75.0, 560.0)
+        elif region == "N_HILL":
+            fx = rng_f.uniform(10.0, world_w + 130.0)
+            fy = rng_f.uniform(world_h + 80.0, 560.0)
+        else:
+            fx = rng_f.uniform(510.0, 770.0)
+            fy = rng_f.uniform(210.0, 520.0)
+        fz = _eval_coastal_z(fx, fy)
+        if fz < 5.0:
+            continue
+        # Cluster of 2-3 layered faceted pine/cedar canopy mounds (low-poly icosphere sub=1 -> 20 faces!)
+        n_mounds = rng_f.randint(2, 3)
+        for _m in range(n_mounds):
+            ox = fx + rng_f.uniform(-16.0, 16.0)
+            oy = fy + rng_f.uniform(-16.0, 16.0)
+            oz = _eval_coastal_z(ox, oy)
+            if oz < 4.5:
+                continue
+            rad = rng_f.uniform(11.0, 22.0)
+            z_sq = rng_f.uniform(0.45, 0.72)
+            ret = bmesh.ops.create_icosphere(bm_forest, subdivisions=1, radius=rad)
+            mat_i = SM["pitch_turf_dark"] if rng_f.random() < 0.35 else SM["mountain_forest"]
+            for v in ret["verts"]:
+                j = 1.0 + rng_f.uniform(-0.22, 0.22)
+                v.co.x = ox + v.co.x * j
+                v.co.y = oy + v.co.y * j
+                v.co.z = oz + rad * z_sq * 0.45 + v.co.z * z_sq * j
+                for face in v.link_faces:
+                    face.material_index = mat_i
+    mesh_utils.finalize_bmesh_object("Site_Coastal_Forest_Canopies", bm_forest, col, mats, uv_scale=0.06)
+
+    # ---- Shoreline Tidal Boulders, Wave-Breaker Tetrapods & Rocky Headland Outcrops ----
+    bm_shore = bmesh.new()
+    rng_s = random.Random(5152)
+    # 1) South & East coastal shoreline rocks + concrete tetrapods along seawall toe
+    for sx in np.arange(-45.0, world_w + 30.0, 16.0):
+        for sy_off in (-18.0, -32.0, -52.0):
+            rx = float(sx) + rng_s.uniform(-5.5, 5.5)
+            ry = sy_off + rng_s.uniform(-4.0, 4.0)
+            rz = _eval_coastal_z(rx, ry)
+            if -9.8 <= rz <= -2.5:
+                rad = rng_s.uniform(1.6, 3.8)
+                ret = bmesh.ops.create_icosphere(bm_shore, subdivisions=1, radius=rad)
+                for v in ret["verts"]:
+                    v.co.x = rx + v.co.x * rng_s.uniform(0.85, 1.35)
+                    v.co.y = ry + v.co.y * rng_s.uniform(0.85, 1.35)
+                    v.co.z = rz + v.co.z * rng_s.uniform(0.45, 0.72)
+                    for face in v.link_faces:
+                        face.material_index = SM["concrete_plinth"]
+    for sy in np.arange(-15.0, world_h + 15.0, 18.0):
+        for sx_off in (world_w + 18.0, world_w + 36.0, world_w + 56.0):
+            rx = sx_off + rng_s.uniform(-4.5, 4.5)
+            ry = float(sy) + rng_s.uniform(-5.5, 5.5)
+            rz = _eval_coastal_z(rx, ry)
+            if -9.8 <= rz <= -2.5:
+                rad = rng_s.uniform(1.8, 4.2)
+                ret = bmesh.ops.create_icosphere(bm_shore, subdivisions=1, radius=rad)
+                for v in ret["verts"]:
+                    v.co.x = rx + v.co.x * rng_s.uniform(0.85, 1.35)
+                    v.co.y = ry + v.co.y * rng_s.uniform(0.85, 1.35)
+                    v.co.z = rz + v.co.z * rng_s.uniform(0.45, 0.75)
+                    for face in v.link_faces:
+                        face.material_index = SM["concrete_plinth"]
+    # 2) Wave-breaker tetrapod armor line protecting the harbor breakwater & seawall corner
+    for tx in np.arange(186.0, 354.0, 6.2):
+        for ty_t in (-106.8, -109.2):
+            rz = -8.4
+            rad = 1.45
+            ret = bmesh.ops.create_icosphere(bm_shore, subdivisions=1, radius=rad)
+            for v in ret["verts"]:
+                v.co.x = float(tx) + v.co.x * 1.15
+                v.co.y = ty_t + v.co.y * 1.15
+                v.co.z = rz + v.co.z * 0.85
+                for face in v.link_faces:
+                    face.material_index = SM["road_curb"]
+    # 3) Subtle pale seafoam/shallow-surf ribbon hugging the waterline (cleanly above -8.5 ocean surface to prevent Z-fighting)
+    mesh_utils.add_box(bm_shore, -60.0, -56.0, -8.38, world_w + 48.0, -48.0, -8.28, SM["ext_wall_accent"])
+    mesh_utils.add_box(bm_shore, world_w + 42.0, -56.0, -8.38, world_w + 52.0, 155.0, -8.28, SM["ext_wall_accent"])
+    mesh_utils.finalize_bmesh_object("Site_Coastal_Shoreline_Rocks", bm_shore, col, mats, uv_scale=0.12)
 
 
 def _build_parking_lots(layout: dict, mats: list, col: bpy.types.Collection) -> None:
@@ -411,7 +521,7 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
     ):
         mesh_utils.add_cylinder_z(bm, lx, ly, 0.02, 11.5, 0.18, 8, SM["metal_steel_light"])
         mesh_utils.add_box(bm, lx - 0.9, ly - 0.3, 11.2, lx + 0.9, ly + 0.3, 12.1, SM["frame_dark_alu"])
-        mesh_utils.add_box(bm, lx - 0.75, ly - 0.34, 11.35, lx + 0.75, ly + 0.34, 11.95, SM["lamp_milk_glass"])
+        mesh_utils.add_box(bm, lx - 0.75, ly - 0.42, 11.35, lx + 0.75, ly + 0.42, 11.95, SM["lamp_milk_glass"])
 
     mesh_utils.finalize_bmesh_object("Site_Playground_SportsField", bm, col, mats)
 
@@ -766,71 +876,137 @@ def _add_tohoku_house(
     roof_axis: str,
     rng: random.Random,
 ) -> None:
-    """Build a realistic low-poly Tohoku coastal town house grounded firmly on sloped terrain."""
+    """Build a detailed low-poly Japanese Tohoku coastal town house (with eaves, balcony, wainscot & yard wall)."""
     z_ground = _eval_coastal_z(cx, cy)
-    if z_ground < -2.2:
+    if z_ground < -2.4:
         return
-    z_base = z_ground - 2.6  # Deep foundation skirt so houses never float on hillside slopes
-    z0 = z_ground + 0.35
+    z_base = z_ground - 3.0  # Deep foundation skirt so houses never float on hillside slopes
+    z0 = z_ground + 0.42
     h = stories * 3.05
     z1 = z0 + h
     x0, x1 = cx - w * 0.5, cx + w * 0.5
     y0, y1 = cy - d * 0.5, cy + d * 0.5
 
-    # Concrete retaining plinth + house walls
-    mesh_utils.add_box(bm, x0 - 0.15, y0 - 0.15, z_base, x1 + 0.15, y1 + 0.15, z0, SM["concrete_plinth"])
-    mesh_utils.add_box(bm, x0, y0, z0, x1, y1, z1, wall_mat)
+    # 1. Stepped stone retaining plinth + subtle yard boundary low wall on South/East street sides
+    mesh_utils.add_box(bm, x0 - 0.22, y0 - 0.22, z_base, x1 + 0.22, y1 + 0.22, z0, SM["concrete_plinth"])
+    if rng.random() < 0.65:
+        yw = 1.6
+        mesh_utils.add_box(bm, x0 - yw, y0 - yw, z_ground - 0.5, x1 + yw, y0 - yw + 0.22, z_ground + 0.95, SM["ext_wall_accent"])
+        mesh_utils.add_box(bm, x1 + yw - 0.22, y0 - yw, z_ground - 0.5, x1 + yw, y1 + 0.6, z_ground + 0.95, SM["ext_wall_accent"])
 
-    # Pitched Japanese roof (gable or hip)
-    rise = 1.9 + rng.uniform(0.2, 0.9)
-    if rng.random() < 0.55:
-        mesh_utils.add_gable_roof_along(bm, x0, y0, x1, y1, z1, z1 + rise, roof_axis, SM["roof_tile_terracotta"], wall_mat, SM["frame_dark_alu"], overhang=0.55)
+    # 2. Ground floor timber/brick wainscot band + upper plaster body + corner timber pilasters
+    if stories >= 2:
+        z_mid = z0 + 3.05
+        lower_mat = SM["door_wood"] if wall_mat == SM["ext_wall_cream"] else wall_mat
+        mesh_utils.add_box(bm, x0, y0, z0, x1, y1, z_mid, lower_mat)
+        mesh_utils.add_box(bm, x0, y0, z_mid, x1, y1, z1, wall_mat)
+        # Japanese overhanging mid-floor rain eave (庇 hisashi) wrapping South & East facades
+        mesh_utils.add_box(bm, x0 - 0.45, y0 - 0.58, z_mid - 0.14, x1 + 0.45, y0 + 0.05, z_mid + 0.04, SM["roof_tile_terracotta"])
+        mesh_utils.add_box(bm, x1 - 0.05, y0 - 0.45, z_mid - 0.14, x1 + 0.55, y1 + 0.45, z_mid + 0.04, SM["roof_tile_terracotta"])
+        # 2F wooden veranda / balcony rail on South side
+        if rng.random() < 0.58:
+            bx0, bx1 = x0 + w * 0.18, x1 - w * 0.18
+            mesh_utils.add_box(bm, bx0, y0 - 0.95, z_mid - 0.05, bx1, y0, z_mid + 0.08, SM["concrete_plinth"])
+            mesh_utils.add_box(bm, bx0, y0 - 0.95, z_mid + 0.08, bx1, y0 - 0.85, z_mid + 0.96, SM["frame_dark_alu"])
+            mesh_utils.add_box(bm, bx0, y0 - 0.95, z_mid + 0.08, bx0 + 0.10, y0, z_mid + 0.96, SM["frame_dark_alu"])
+            mesh_utils.add_box(bm, bx1 - 0.10, y0 - 0.95, z_mid + 0.08, bx1, y0, z_mid + 0.96, SM["frame_dark_alu"])
     else:
-        mesh_utils.add_pitched_hip_roof(bm, x0, y0, x1, y1, z1, z1 + rise, SM["roof_tile_terracotta"], SM["frame_dark_alu"], SM["frame_dark_alu"], overhang=0.55)
+        mesh_utils.add_box(bm, x0, y0, z0, x1, y1, z1, wall_mat)
+        # Ground-floor entry awning
+        mesh_utils.add_box(bm, cx - 1.4, y0 - 0.72, z0 + 2.15, cx + 1.4, y0 + 0.05, z0 + 2.32, SM["roof_tile_terracotta"])
 
-    # Recessed window bands on South & East faces (facing school/coast)
+    # 3. Pitched Japanese roof (gable or hip with deep dark timber eaves & ridge cap)
+    rise = 2.0 + rng.uniform(0.3, 1.1)
+    roof_mat = SM["frame_dark_alu"] if rng.random() < 0.35 else SM["roof_tile_terracotta"]
+    if rng.random() < 0.58:
+        mesh_utils.add_gable_roof_along(bm, x0, y0, x1, y1, z1, z1 + rise, roof_axis, roof_mat, wall_mat, SM["frame_dark_alu"], overhang=0.68)
+    else:
+        mesh_utils.add_pitched_hip_roof(bm, x0, y0, x1, y1, z1, z1 + rise, roof_mat, SM["frame_dark_alu"], SM["frame_dark_alu"], overhang=0.68)
+
+    # 4. Non-overlapping framed windows with generous 0.18m depth clearance (eliminates distant Z-fighting flicker!)
+    def _add_clean_window_y(wx_c: float, y_wall: float, out_sign: float, wz0_w: float, wz1_w: float, w_mat: int) -> None:
+        # Glass pane protrudes cleanly outside wall (0.04..0.18m) with ZERO overlapping dark box behind it!
+        py_in = y_wall + out_sign * 0.04
+        py_out = y_wall + out_sign * 0.18
+        py0, py1 = (py_in, py_out) if py_in < py_out else (py_out, py_in)
+        fy_in = y_wall + out_sign * 0.02
+        fy_out = y_wall + out_sign * 0.22
+        fy0, fy1 = (fy_in, fy_out) if fy_in < fy_out else (fy_out, fy_in)
+        mesh_utils.add_box(bm, wx_c - 0.66, py0, wz0_w, wx_c + 0.66, py1, wz1_w, w_mat)
+        # 4 non-overlapping perimeter trim bars (top lintel, bottom sill, left & right jambs)
+        mesh_utils.add_box(bm, wx_c - 0.78, fy0, wz1_w, wx_c + 0.78, fy1, wz1_w + 0.12, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, wx_c - 0.78, fy0, wz0_w - 0.12, wx_c + 0.78, fy1, wz0_w, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, wx_c - 0.78, fy0, wz0_w, wx_c - 0.66, fy1, wz1_w, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, wx_c + 0.66, fy0, wz0_w, wx_c + 0.78, fy1, wz1_w, SM["frame_dark_alu"])
+
+    def _add_clean_window_x(x_wall: float, wy_c: float, out_sign: float, wz0_w: float, wz1_w: float, w_mat: int) -> None:
+        px_in = x_wall + out_sign * 0.04
+        px_out = x_wall + out_sign * 0.18
+        px0, px1 = (px_in, px_out) if px_in < px_out else (px_out, px_in)
+        fx_in = x_wall + out_sign * 0.02
+        fx_out = x_wall + out_sign * 0.22
+        fx0, fx1 = (fx_in, fx_out) if fx_in < fx_out else (fx_out, fx_in)
+        mesh_utils.add_box(bm, px0, wy_c - 0.66, wz0_w, px1, wy_c + 0.66, wz1_w, w_mat)
+        mesh_utils.add_box(bm, fx0, wy_c - 0.78, wz1_w, fx1, wy_c + 0.78, wz1_w + 0.12, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, fx0, wy_c - 0.78, wz0_w - 0.12, fx1, wy_c + 0.78, wz0_w, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, fx0, wy_c - 0.78, wz0_w, fx1, wy_c - 0.66, wz1_w, SM["frame_dark_alu"])
+        mesh_utils.add_box(bm, fx0, wy_c + 0.66, wz0_w, fx1, wy_c + 0.78, wz1_w, SM["frame_dark_alu"])
+
     for st in range(stories):
-        wz0 = z0 + st * 3.05 + 1.05
-        wz1 = wz0 + 1.25
-        win_mat = SM["lamp_milk_glass"] if rng.random() < 0.38 else SM["glass_window"]
+        wz0 = z0 + st * 3.05 + 1.00
+        wz1 = wz0 + 1.34
         n_w = max(2, int(w // 3.4))
         for i in range(n_w):
             wx = x0 + (i + 0.5) * (w / n_w)
-            mesh_utils.add_box(bm, wx - 0.65, y0 - 0.05, wz0, wx + 0.65, y0 + 0.05, wz1, win_mat)
-            mesh_utils.add_box(bm, wx - 0.65, y1 - 0.05, wz0, wx + 0.65, y1 + 0.05, wz1, SM["glass_window"])
+            win_mat = SM["lamp_milk_glass"] if rng.random() < 0.34 else SM["glass_window"]
+            _add_clean_window_y(wx, y0, -1.0, wz0, wz1, win_mat)
+            _add_clean_window_y(wx, y1, 1.0, wz0, wz1, SM["glass_window"])
         n_d = max(1, int(d // 3.6))
         for j in range(n_d):
             wy = y0 + (j + 0.5) * (d / n_d)
-            mesh_utils.add_box(bm, x1 - 0.05, wy - 0.65, wz0, x1 + 0.05, wy + 0.65, wz1, win_mat)
-            mesh_utils.add_box(bm, x0 - 0.05, wy - 0.65, wz0, x0 + 0.05, wy + 0.65, wz1, SM["glass_window"])
+            win_mat = SM["lamp_milk_glass"] if rng.random() < 0.30 else SM["glass_window"]
+            _add_clean_window_x(x1, wy, 1.0, wz0, wz1, win_mat)
+            _add_clean_window_x(x0, wy, -1.0, wz0, wz1, SM["glass_window"])
 
 
 def _build_surrounding_tohoku_town(mats: list, col: bpy.types.Collection) -> None:
-    """Build surrounding Tohoku coastal neighborhood, roads, harbor seawall & boats outside the campus."""
+    """Build surrounding Tohoku coastal neighborhood, coastal promenade, stepped seawall, fishing harbor & boats."""
     bm = bmesh.new()
     rng = random.Random(202612)
     world_w = config.GRID_W * config.CELL_M  # 315.0m
     world_h = config.GRID_H * config.CELL_M  # 187.5m
 
-    # 1) Outer perimeter coastal road running along South & West edges of campus
-    mesh_utils.add_box(bm, -120.0, -9.2, -0.05, world_w + 6.0, -2.2, 0.03, SM["road_asphalt"])
-    mesh_utils.add_box(bm, -11.5, -9.2, -0.05, -3.5, world_h + 12.0, 0.03, SM["road_asphalt"])
-    for sx in np.arange(-108.0, world_w, 7.5):
+    # 1) Outer perimeter coastal road running along South & West edges + East seaside promenade walkway
+    mesh_utils.add_box(bm, -125.0, -9.5, -0.05, world_w + 8.0, -2.0, 0.03, SM["road_asphalt"])
+    mesh_utils.add_box(bm, -11.5, -9.5, -0.05, -3.5, world_h + 14.0, 0.03, SM["road_asphalt"])
+    mesh_utils.add_box(bm, world_w + 1.2, -9.5, -0.04, world_w + 8.0, 155.0, 0.04, SM["courtyard_paver"])
+    for sx in np.arange(-112.0, world_w, 7.5):
         mesh_utils.add_box(bm, float(sx), -5.8, 0.03, float(sx) + 3.0, -5.6, 0.045, SM["marking_white"])
 
-    # Utility poles along outer south & west avenue
-    for px in np.arange(-95.0, world_w, 28.0):
+    # Coastal steel guardrails & warm streetlamps along South & East seafront promenade
+    for gx in np.arange(-25.0, world_w + 7.5, 4.5):
+        mesh_utils.add_box(bm, float(gx) - 0.05, -10.0, 0.0, float(gx) + 0.05, -9.88, 1.05, SM["metal_steel_light"])
+    mesh_utils.add_box(bm, -25.0, -10.02, 0.96, world_w + 8.0, -9.86, 1.06, SM["metal_steel_light"])
+    mesh_utils.add_box(bm, -25.0, -10.02, 0.52, world_w + 8.0, -9.86, 0.60, SM["metal_steel_light"])
+    for gy in np.arange(-9.0, 148.0, 4.5):
+        mesh_utils.add_box(bm, world_w + 7.6, float(gy) - 0.05, 0.0, world_w + 7.72, float(gy) + 0.05, 1.05, SM["metal_steel_light"])
+    mesh_utils.add_box(bm, world_w + 7.58, -10.0, 0.96, world_w + 7.74, 150.0, 1.06, SM["metal_steel_light"])
+    mesh_utils.add_box(bm, world_w + 7.58, -10.0, 0.52, world_w + 7.74, 150.0, 0.60, SM["metal_steel_light"])
+
+    # Utility poles & seafront promenade lanterns
+    for px in np.arange(-95.0, world_w, 26.0):
         mesh_utils.add_cylinder_z(bm, float(px), -1.8, 0.0, 7.6, 0.11, 8, SM["concrete_plinth"])
         mesh_utils.add_box(bm, float(px) - 0.85, -1.9, 6.9, float(px) + 0.85, -1.7, 7.05, SM["metal_steel_light"])
+        mesh_utils.add_cylinder_z(bm, float(px), -2.2, 6.55, 6.85, 0.16, 8, SM["lamp_milk_glass"])
     for py in np.arange(8.0, world_h, 28.0):
         mesh_utils.add_cylinder_z(bm, -2.5, float(py), 0.0, 7.6, 0.11, 8, SM["concrete_plinth"])
         mesh_utils.add_box(bm, -2.6, float(py) - 0.85, 6.9, -2.4, float(py) + 0.85, 7.05, SM["metal_steel_light"])
 
-    # 2) West Tohoku coastal town neighborhood (visible looking West from campus)
+    # 2) West Tohoku coastal town neighborhood
     wall_palette = [SM["ext_wall_cream"], SM["ext_wall_accent"], SM["door_wood"], SM["ext_brick_warm"]]
     for row_x in (-24.0, -44.0, -68.0, -96.0):
         for py in np.arange(8.0, world_h + 10.0, 17.5):
-            if rng.random() < 0.22:
+            if rng.random() < 0.20:
                 continue
             cx = row_x + rng.uniform(-3.0, 3.0)
             cy = float(py) + rng.uniform(-2.5, 2.5)
@@ -840,10 +1016,10 @@ def _build_surrounding_tohoku_town(mats: list, col: bpy.types.Collection) -> Non
             wmat = rng.choice(wall_palette)
             _add_tohoku_house(bm, cx, cy, w, d, stories, wmat, "Y" if rng.random() < 0.5 else "X", rng)
 
-    # 3) North hillside residential & civic buildings (visible looking North above teaching building/theatre)
-    for row_y in (208.0, 232.0, 260.0):
-        for px in np.arange(-45.0, world_w + 10.0, 22.0):
-            if rng.random() < 0.28:
+    # 3) North hillside residential & civic buildings
+    for row_y in (208.0, 234.0, 264.0):
+        for px in np.arange(-50.0, world_w + 15.0, 22.0):
+            if rng.random() < 0.25:
                 continue
             cx = float(px) + rng.uniform(-4.0, 4.0)
             cy = row_y + rng.uniform(-3.5, 3.5)
@@ -854,28 +1030,60 @@ def _build_surrounding_tohoku_town(mats: list, col: bpy.types.Collection) -> Non
             _add_tohoku_house(bm, cx, cy, w, d, stories, wmat, "X", rng)
 
     # 4) South-West coastal town waterfront shops & station-street buildings
-    for px in np.arange(-105.0, 15.0, 19.0):
-        _add_tohoku_house(bm, float(px), -22.0 + rng.uniform(-2.0, 2.0), rng.uniform(10.0, 14.0), rng.uniform(8.5, 11.0), 2, rng.choice(wall_palette), "X", rng)
+    for px in np.arange(-105.0, 15.0, 18.5):
+        _add_tohoku_house(bm, float(px), -22.5 + rng.uniform(-2.0, 2.0), rng.uniform(10.0, 14.0), rng.uniform(8.5, 11.0), 2, rng.choice(wall_palette), "X", rng)
 
-    # 5) Onagawa Bay waterfront seawall, harbor pier & breakwater (South & East horizon)
-    # Stone seawall retaining edge along South-East shore
-    mesh_utils.add_box(bm, -20.0, -13.0, -4.5, world_w + 10.0, -9.2, 0.35, SM["concrete_plinth"])
-    mesh_utils.add_box(bm, world_w + 6.5, -13.0, -4.5, world_w + 10.5, 140.0, 0.35, SM["concrete_plinth"])
+    # 5) Stepped Coastal Seawall & Embankment Terraces (smooth visual transition from plateau -> beach -> sea!)
+    # Upper retaining seawall + mid stone terrace + lower shoreline revetment steps
+    mesh_utils.add_box(bm, -25.0, -13.2, -3.2, world_w + 11.5, -9.5, 0.35, SM["concrete_plinth"])
+    mesh_utils.add_box(bm, -25.0, -17.5, -5.8, world_w + 15.5, -13.2, -2.6, SM["road_curb"])
+    mesh_utils.add_box(bm, -25.0, -23.0, -8.2, world_w + 20.5, -17.5, -5.4, SM["concrete_plinth"])
+    mesh_utils.add_box(bm, world_w + 7.6, -13.2, -3.2, world_w + 11.5, 150.0, 0.35, SM["concrete_plinth"])
+    mesh_utils.add_box(bm, world_w + 11.5, -17.5, -5.8, world_w + 15.5, 150.0, -2.6, SM["road_curb"])
+    mesh_utils.add_box(bm, world_w + 15.5, -23.0, -8.2, world_w + 20.5, 150.0, -5.4, SM["concrete_plinth"])
 
-    # Harbor concrete breakwater pier extending into Onagawa Bay (visible from playground & 2F/3F windows!)
-    mesh_utils.add_box(bm, 180.0, -105.0, -10.0, 355.0, -96.0, -6.2, SM["concrete_plinth"])
-    mesh_utils.add_box(bm, 355.0, -105.0, -10.0, 364.0, -35.0, -6.2, SM["concrete_plinth"])
-    # Small white coastal harbor lighthouse at breakwater head
-    mesh_utils.add_cylinder_z(bm, 184.0, -100.5, -6.2, 2.8, 1.35, 12, SM["marking_white"])
-    mesh_utils.add_cylinder_z(bm, 184.0, -100.5, 2.8, 4.3, 0.95, 12, SM["lamp_milk_glass"])
-    mesh_utils.add_cylinder_z(bm, 184.0, -100.5, 4.3, 5.1, 1.15, 12, SM["ext_brick_warm"])
+    # Stone beach access stairways descending from seawall promenade toward the shore
+    for st_x in (92.0, 224.0):
+        for step_i in range(8):
+            sy0 = -10.0 - step_i * 1.4
+            sz1 = 0.0 - step_i * 0.85
+            mesh_utils.add_box(bm, st_x - 2.6, sy0 - 1.5, sz1 - 1.2, st_x + 2.6, sy0, sz1, SM["ext_wall_accent"])
 
-    # Small coastal fishing boats docked in Onagawa Bay (z = -8.5 ocean surface)
-    for bx, by, bl in ((230.0, -78.0, 11.0), (268.0, -82.0, 13.0), (382.0, 15.0, 12.0), (395.0, 62.0, 10.5)):
-        mesh_utils.add_box(bm, bx - bl * 0.5, by - 2.0, -8.7, bx + bl * 0.5, by + 2.0, -7.2, SM["marking_white"])
-        mesh_utils.add_box(bm, bx - bl * 0.52, by - 2.05, -8.3, bx + bl * 0.52, by + 2.05, -7.85, SM["road_asphalt"])
-        mesh_utils.add_box(bm, bx - 1.8, by - 1.3, -7.2, bx + 2.2, by + 1.3, -5.2, SM["marking_white"])
-        mesh_utils.add_box(bm, bx - 1.5, by - 1.35, -6.4, bx + 1.9, by + 1.35, -5.6, SM["glass_window"])
+    # 6) Onagawa Fishing Harbor Pier, Waterfront Warehouses & Coastal Lighthouse
+    mesh_utils.add_box(bm, 180.0, -105.0, -10.0, 362.0, -94.0, -6.0, SM["concrete_plinth"])
+    mesh_utils.add_box(bm, 352.0, -105.0, -10.0, 366.0, -20.0, -6.0, SM["concrete_plinth"])
+    # Quay concrete coping & mooring bollards
+    for bx_p in np.arange(196.0, 350.0, 18.0):
+        mesh_utils.add_cylinder_z(bm, float(bx_p), -95.2, -6.0, -5.25, 0.24, 8, SM["frame_dark_alu"])
+    # 2 Traditional Japanese coastal fishery warehouses (水産倉庫) on the East quay apron
+    for wy_wh in (-82.0, -56.0):
+        mesh_utils.add_box(bm, 354.0, wy_wh - 8.5, -6.0, 364.5, wy_wh + 8.5, -0.8, SM["ext_wall_cream"])
+        mesh_utils.add_gable_roof_along(bm, 354.0, wy_wh - 8.5, 364.5, wy_wh + 8.5, -0.8, 1.4, "Y", SM["roof_tile_terracotta"], SM["ext_wall_cream"], SM["frame_dark_alu"], overhang=0.55)
+        mesh_utils.add_box(bm, 353.8, wy_wh - 3.2, -6.0, 354.2, wy_wh + 3.2, -2.4, SM["metal_steel_light"])
+
+    # Classic red-and-white Onagawa harbor breakwater lighthouse
+    mesh_utils.add_cylinder_z(bm, 184.5, -99.5, -6.0, -1.2, 1.65, 12, SM["marking_white"])
+    mesh_utils.add_cylinder_z(bm, 184.5, -99.5, -1.2, 1.4, 1.42, 12, SM["ext_brick_warm"])
+    mesh_utils.add_cylinder_z(bm, 184.5, -99.5, 1.4, 3.8, 1.25, 12, SM["marking_white"])
+    mesh_utils.add_cylinder_z(bm, 184.5, -99.5, 3.8, 5.2, 0.95, 12, SM["lamp_milk_glass"])
+    mesh_utils.add_cylinder_z(bm, 184.5, -99.5, 5.2, 6.2, 1.18, 12, SM["ext_brick_warm"])
+
+    # Detailed Japanese coastal fishing boats (漁船) moored in Onagawa Bay
+    for bx, by, bl in (
+        (225.0, -78.0, 11.5),
+        (264.0, -82.0, 13.5),
+        (308.0, -76.0, 11.0),
+        (382.0, 12.0, 12.5),
+        (396.0, 62.0, 10.8),
+    ):
+        # Hull + dark waterline + deck + wheelhouse cabin + fishing mast
+        mesh_utils.add_box(bm, bx - bl * 0.5, by - 2.1, -8.7, bx + bl * 0.5, by + 2.1, -7.1, SM["marking_white"])
+        mesh_utils.add_box(bm, bx - bl * 0.52, by - 2.15, -8.35, bx + bl * 0.52, by + 2.15, -7.80, SM["ext_brick_warm"])
+        mesh_utils.add_box(bm, bx - bl * 0.44, by - 1.85, -7.1, bx + bl * 0.44, by + 1.85, -6.95, SM["door_wood"])
+        mesh_utils.add_box(bm, bx - 2.0, by - 1.35, -6.95, bx + 2.2, by + 1.35, -4.95, SM["marking_white"])
+        mesh_utils.add_box(bm, bx - 1.7, by - 1.48, -6.2, bx + 1.9, by + 1.48, -5.35, SM["glass_window"])
+        mesh_utils.add_cylinder_z(bm, bx + 0.4, by, -4.95, -1.6, 0.09, 6, SM["metal_steel_light"])
+        mesh_utils.add_box(bm, bx - 1.4, by - 0.08, -2.5, bx + 2.4, by + 0.08, -2.35, SM["metal_steel_light"])
 
     mesh_utils.finalize_bmesh_object("Site_Surrounding_Town_Harbor", bm, col, mats)
 

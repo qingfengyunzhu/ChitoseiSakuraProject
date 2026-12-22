@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { resolveAuthImageUrl, type PhotoWallEntry } from "../bbs/api";
 import type { ActionName, BlackboardData, CampusMeta, DoorMeta, RoomMeta } from "../types";
@@ -69,6 +70,11 @@ export class CampusInteractables {
   private blackboardsData = new Map<string, BlackboardData>();
   private photoWallEntries: PhotoWallEntry[] = [];
   private beaconMeshes: THREE.Mesh[] = [];
+  private doorsAnimating = false;
+  private readonly doorLeafGeoCache = new Map<
+    string,
+    { wood: THREE.BufferGeometry; glass?: THREE.BufferGeometry; brass: THREE.BufferGeometry }
+  >();
 
   // Shared PBR door materials (eliminates 200+ duplicate shaders & shares baked light volume + glass envMap)
   private readonly doorWoodSolidMat = new THREE.MeshStandardMaterial({
@@ -202,6 +208,60 @@ export class CampusInteractables {
     }
   }
 
+  private getDoorLeafGeometries(
+    width: number,
+    height: number,
+    isGlass: boolean,
+    handleOnFarSide: boolean,
+    isStall: boolean,
+  ): { wood: THREE.BufferGeometry; glass?: THREE.BufferGeometry; brass: THREE.BufferGeometry } {
+    const key = `${width.toFixed(3)}|${height.toFixed(3)}|${isGlass ? 1 : 0}|${handleOnFarSide ? 1 : 0}|${isStall ? 1 : 0}`;
+    const cached = this.doorLeafGeoCache.get(key);
+    if (cached) return cached;
+
+    const makeBox = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+      const g = new THREE.BoxGeometry(w, h, d);
+      g.translate(x, y, z);
+      return g;
+    };
+
+    if (isStall) {
+      const panelH = Math.max(1.2, height - 0.12);
+      const wood = makeBox(width, panelH, 0.036, width * 0.5, 0.12 + panelH * 0.5, 0);
+      const hx = handleOnFarSide ? width - 0.08 : 0.08;
+      const brass = makeBox(0.03, 0.12, 0.08, hx, 0.96, 0);
+      const entry = { wood, brass };
+      this.doorLeafGeoCache.set(key, entry);
+      return entry;
+    }
+
+    const thick = 0.052;
+    const lowerH = isGlass ? height * 0.24 : height * 0.47;
+    const stileW = 0.085;
+    const upperH = height - lowerH - 0.02;
+    const gw = Math.max(0.1, width - stileW * 2);
+    const gh = Math.max(0.1, upperH - 0.095);
+
+    const woodParts = [
+      makeBox(width, lowerH, thick, width * 0.5, lowerH * 0.5 + 0.01, 0),
+      makeBox(stileW, upperH, thick, stileW * 0.5, lowerH + upperH * 0.5, 0),
+      makeBox(stileW, upperH, thick, width - stileW * 0.5, lowerH + upperH * 0.5, 0),
+      makeBox(width, 0.095, thick, width * 0.5, height - 0.05, 0),
+      makeBox(0.028, gh, 0.036, width * 0.5, lowerH + gh * 0.5, 0),
+      makeBox(gw, 0.028, 0.036, width * 0.5, lowerH + gh * 0.5, 0),
+    ];
+    const wood = mergeGeometries(woodParts, false)!;
+    for (const part of woodParts) part.dispose();
+
+    const glass = makeBox(gw, gh, 0.018, width * 0.5, lowerH + gh * 0.5, 0);
+    const hx = handleOnFarSide ? width - 0.09 : 0.09;
+    const brass = makeBox(0.032, 0.16, 0.11, hx, 0.98, 0);
+
+    const entry = { wood, glass, brass };
+    this.doorLeafGeoCache.set(key, entry);
+    return entry;
+  }
+
   private buildDoorLeafMesh(
     width: number,
     height: number,
@@ -210,61 +270,25 @@ export class CampusInteractables {
     isStall = false,
   ): THREE.Group {
     const leaf = new THREE.Group();
-    const woodMat = isGlass ? this.doorWoodGlassMat : this.doorWoodSolidMat;
-    const glassMat = this.doorGlassMat;
-    const brassMat = this.doorBrassMat;
+    const woodMat = isGlass || isStall ? this.doorWoodGlassMat : this.doorWoodSolidMat;
+    const geos = this.getDoorLeafGeometries(width, height, isGlass, handleOnFarSide, isStall);
 
-    if (isStall) {
-      // Solid wooden WC stall privacy door (raised 0.12m off floor, no glass window)
-      const panelH = Math.max(1.2, height - 0.12);
-      const panel = new THREE.Mesh(new THREE.BoxGeometry(width, panelH, 0.036), this.doorWoodGlassMat);
-      panel.position.set(width * 0.5, 0.12 + panelH * 0.5, 0);
-      panel.castShadow = true;
-      panel.receiveShadow = true;
-      const hx = handleOnFarSide ? width - 0.08 : 0.08;
-      const latch = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.12, 0.08), brassMat);
-      latch.position.set(hx, 0.96, 0);
-      leaf.add(panel, latch);
-      return leaf;
+    const woodMesh = new THREE.Mesh(geos.wood, woodMat);
+    woodMesh.castShadow = !isStall;
+    woodMesh.receiveShadow = true;
+    leaf.add(woodMesh);
+
+    if (geos.glass) {
+      const glassMesh = new THREE.Mesh(geos.glass, this.doorGlassMat);
+      glassMesh.castShadow = false;
+      glassMesh.receiveShadow = false;
+      leaf.add(glassMesh);
     }
 
-    const thick = 0.052;
-    const lowerH = isGlass ? height * 0.24 : height * 0.47;
-
-    // Lower solid panel
-    const lower = new THREE.Mesh(new THREE.BoxGeometry(width, lowerH, thick), woodMat);
-    lower.position.set(width * 0.5, lowerH * 0.5 + 0.01, 0);
-    lower.castShadow = true;
-    lower.receiveShadow = true;
-    leaf.add(lower);
-
-    // Side stiles & top rail
-    const stileW = 0.085;
-    const upperH = height - lowerH - 0.02;
-    const leftStile = new THREE.Mesh(new THREE.BoxGeometry(stileW, upperH, thick), woodMat);
-    leftStile.position.set(stileW * 0.5, lowerH + upperH * 0.5, 0);
-    const rightStile = new THREE.Mesh(new THREE.BoxGeometry(stileW, upperH, thick), woodMat);
-    rightStile.position.set(width - stileW * 0.5, lowerH + upperH * 0.5, 0);
-    const topRail = new THREE.Mesh(new THREE.BoxGeometry(width, 0.095, thick), woodMat);
-    topRail.position.set(width * 0.5, height - 0.05, 0);
-    leaf.add(leftStile, rightStile, topRail);
-
-    // Upper glazed vision panel + cross muntins
-    const gw = Math.max(0.1, width - stileW * 2);
-    const gh = Math.max(0.1, upperH - 0.095);
-    const glass = new THREE.Mesh(new THREE.BoxGeometry(gw, gh, 0.018), glassMat);
-    glass.position.set(width * 0.5, lowerH + gh * 0.5, 0);
-    const vMuntin = new THREE.Mesh(new THREE.BoxGeometry(0.028, gh, 0.036), woodMat);
-    vMuntin.position.set(width * 0.5, lowerH + gh * 0.5, 0);
-    const hMuntin = new THREE.Mesh(new THREE.BoxGeometry(gw, 0.028, 0.036), woodMat);
-    hMuntin.position.set(width * 0.5, lowerH + gh * 0.5, 0);
-    leaf.add(glass, vMuntin, hMuntin);
-
-    // Brass handle on both sides
-    const hx = handleOnFarSide ? width - 0.09 : 0.09;
-    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.16, 0.11), brassMat);
-    handle.position.set(hx, 0.98, 0);
-    leaf.add(handle);
+    const brassMesh = new THREE.Mesh(geos.brass, this.doorBrassMat);
+    brassMesh.castShadow = false;
+    brassMesh.receiveShadow = false;
+    leaf.add(brassMesh);
 
     return leaf;
   }
@@ -697,11 +721,15 @@ export class CampusInteractables {
     let bestSeatScore = Infinity;
 
     const considerList = (list: CampusInteractSpot[]) => {
-      for (const s of list) {
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
         // Strictly check vertical floor separation so 1F/2F/3F spots never bleed across floors!
         if (Math.abs(pos.y - s.pos.y) > 1.75) continue;
-        const d = Math.hypot(pos.x - s.pos.x, pos.z - s.pos.z);
-        if (d > s.radius) continue;
+        const dx = pos.x - s.pos.x;
+        const dz = pos.z - s.pos.z;
+        const dSq = dx * dx + dz * dz;
+        if (dSq > s.radius * s.radius) continue;
+        const d = Math.sqrt(dSq);
 
         if (s.kind === "seat") {
           if (d < bestSeatScore) {
@@ -732,11 +760,17 @@ export class CampusInteractables {
     return dynList.find((s) => s.kind === "seat" && s.itemId === itemId) || null;
   }
 
+  hasActiveDoorMotion(): boolean {
+    return this.doorsAnimating;
+  }
+
   update(dt: number, elapsedSec: number): void {
     // Animate swinging doors smoothly
     const alpha = 1 - Math.exp(-9 * dt);
+    let anyDoorMoved = false;
     for (const rig of this.animatedDoors.values()) {
       if (Math.abs(rig.targetAngle - rig.currentAngle) > 0.002) {
+        anyDoorMoved = true;
         rig.currentAngle += (rig.targetAngle - rig.currentAngle) * alpha;
         const baseRotY = rig.meta.axis === "X" ? 0 : -Math.PI / 2;
         for (let i = 0; i < rig.pivots.length; i++) {
@@ -746,6 +780,7 @@ export class CampusInteractables {
         }
       }
     }
+    this.doorsAnimating = anyDoorMoved;
 
     for (let i = 0; i < this.beaconMeshes.length; i++) {
       const m = this.beaconMeshes[i];
@@ -753,6 +788,36 @@ export class CampusInteractables {
       m.rotation.y = elapsedSec * 1.4 + i;
       m.position.y = baseY + Math.sin(elapsedSec * 2.2 + i) * 0.08;
     }
+  }
+
+  dispose(): void {
+    for (const entry of this.doorLeafGeoCache.values()) {
+      entry.wood.dispose();
+      entry.glass?.dispose();
+      entry.brass.dispose();
+    }
+    this.doorLeafGeoCache.clear();
+    this.doorWoodSolidMat.dispose();
+    this.doorWoodGlassMat.dispose();
+    this.doorGlassMat.dispose();
+    this.doorBrassMat.dispose();
+
+    for (const bb of this.blackboardCanvases.values()) {
+      bb.texture.dispose();
+    }
+    this.blackboardCanvases.clear();
+
+    for (const pw of this.photoWallCanvases) {
+      pw.texture.dispose();
+    }
+    this.photoWallCanvases.length = 0;
+
+    for (const m of this.beaconMeshes) {
+      m.geometry.dispose();
+      if (Array.isArray(m.material)) m.material.forEach((mt) => mt.dispose());
+      else m.material.dispose();
+    }
+    this.beaconMeshes.length = 0;
   }
 }
 

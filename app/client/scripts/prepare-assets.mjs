@@ -26,12 +26,23 @@ const DRACO_SRC = path.join(
 );
 const DRACO_DEST = path.join(CLIENT_ROOT, "public", "draco");
 
+const DRACO_DECODER_FILES = new Set([
+  "draco_decoder.js",
+  "draco_decoder.wasm",
+  "draco_wasm_wrapper.js",
+]);
+
 if (fs.existsSync(DRACO_SRC)) {
   fs.mkdirSync(DRACO_DEST, { recursive: true });
-  for (const name of fs.readdirSync(DRACO_SRC)) {
+  // Remove unused encoder if previously copied
+  const unusedEncoder = path.join(DRACO_DEST, "draco_encoder.js");
+  if (fs.existsSync(unusedEncoder)) {
+    fs.rmSync(unusedEncoder, { force: true });
+  }
+  for (const name of DRACO_DECODER_FILES) {
     const src = path.join(DRACO_SRC, name);
     const dest = path.join(DRACO_DEST, name);
-    if (fs.statSync(src).isFile() && !fs.existsSync(dest)) {
+    if (fs.existsSync(src) && fs.statSync(src).isFile() && !fs.existsSync(dest)) {
       fs.copyFileSync(src, dest);
     }
   }
@@ -48,19 +59,19 @@ const FONT_DEST_DIR = path.join(CLIENT_ROOT, "public", "assets", "fonts");
 const UI_FILE_MAP = [
   [SCHOOL_SRC_DIR, "白校名.png", "school_name_white.png"],
   [SCHOOL_SRC_DIR, "宝蓝校名.png", "school_name_blue.png"],
-  [SCHOOL_SRC_DIR, "宝蓝校名.png", "school_name_navy.png"],
-  [SCHOOL_SRC_DIR, "朱红校名.png", "school_name_red.png"],
   [SCHOOL_SRC_DIR, "宝蓝校徽.png", "school_crest_blue.png"],
-  [SCHOOL_SRC_DIR, "宝蓝校徽.png", "school_crest_navy.png"],
   [SCHOOL_SRC_DIR, "朱红校徽.png", "school_crest_red.png"],
   [SCHOOL_SRC_DIR, "学校校名_朱红色.png", "school_lockup_vermilion.png"],
-  [SCHOOL_SRC_DIR, "学校校名_宝蓝色.png", "school_lockup_blue.png"],
-  [UI_SRC_ROOT, "学生证正面.png", "student_card_front.png"],
-  [UI_SRC_ROOT, "学生证背面.png", "student_card_back.png"],
 ];
 
 if (fs.existsSync(UI_SRC_ROOT)) {
   fs.mkdirSync(UI_DEST_DIR, { recursive: true });
+  const keepUi = new Set(UI_FILE_MAP.map(([, , destName]) => destName));
+  for (const existing of fs.readdirSync(UI_DEST_DIR)) {
+    if (!keepUi.has(existing)) {
+      fs.rmSync(path.join(UI_DEST_DIR, existing), { force: true });
+    }
+  }
   let uiCopied = 0;
   for (const [srcDir, srcName, destName] of UI_FILE_MAP) {
     const src = path.join(srcDir, srcName);

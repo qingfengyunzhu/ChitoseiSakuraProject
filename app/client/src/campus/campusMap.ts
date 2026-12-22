@@ -148,9 +148,11 @@ function decodeBase64Bytes(b64: string): Uint8Array {
 export class CampusFloorplanSurface {
   readonly meta: CampusMeta;
   readonly canvases = new Map<number, HTMLCanvasElement>();
+  readonly minimapLabeledCanvases = new Map<number, HTMLCanvasElement>();
   readonly scale = 4; // pixels per grid cell
   readonly worldMaxX: number;
   readonly worldMaxY: number;
+  labelVersion = 0;
 
   constructor(meta: CampusMeta) {
     this.meta = meta;
@@ -163,11 +165,54 @@ export class CampusFloorplanSurface {
       c.height = meta.grid_h * this.scale;
       this.bakeFloor(fnum, c);
       this.canvases.set(fnum, c);
+
+      const lc = document.createElement("canvas");
+      lc.width = c.width;
+      lc.height = c.height;
+      this.minimapLabeledCanvases.set(fnum, lc);
+      this.bakeMinimapLabels(fnum, c, lc);
+    }
+
+    // Re-bake cached minimap labels once custom web fonts finish loading
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        for (const fnum of [1, 2, 3, 4]) {
+          const base = this.canvases.get(fnum);
+          const lc = this.minimapLabeledCanvases.get(fnum);
+          if (base && lc) this.bakeMinimapLabels(fnum, base, lc);
+        }
+        this.labelVersion += 1;
+      });
     }
   }
 
   getCanvas(floor: number): HTMLCanvasElement {
     return this.canvases.get(floor) || this.canvases.get(1)!;
+  }
+
+  getMinimapLabeledCanvas(floor: number): HTMLCanvasElement {
+    return this.minimapLabeledCanvases.get(floor) || this.minimapLabeledCanvases.get(1)!;
+  }
+
+  private bakeMinimapLabels(
+    fnum: number,
+    baseCanvas: HTMLCanvasElement,
+    outCanvas: HTMLCanvasElement,
+  ): void {
+    const ctx = outCanvas.getContext("2d")!;
+    ctx.clearRect(0, 0, outCanvas.width, outCanvas.height);
+    ctx.drawImage(baseCanvas, 0, 0);
+    for (const rm of this.meta.rooms) {
+      if ((rm.floor || 1) !== fnum) continue;
+      const b = rm.bounds_three;
+      const tl = this.worldToPixel(b.minX, b.minZ);
+      const br = this.worldToPixel(b.maxX, b.maxZ);
+      const rw = Math.abs(br.px - tl.px);
+      const rh = Math.abs(br.py - tl.py);
+      const rp = this.worldToPixel(rm.center[0], rm.center[2]);
+      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, 7.6, 4.1);
+    }
+    drawOpenStandaloneLabels(ctx, this, fnum, 8.4, 4.4);
   }
 
   worldToPixel(x: number, z: number): { px: number; py: number } {
@@ -338,6 +383,7 @@ export class CampusMinimap {
   private readonly world: CampusWorld;
   private rafId = 0;
   private disposed = false;
+  private lastDrawKey = "";
 
   constructor(canvas: HTMLCanvasElement, surface: CampusFloorplanSurface, world: CampusWorld) {
     this.canvas = canvas;
@@ -350,6 +396,7 @@ export class CampusMinimap {
   private loop = () => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
+    if (document.hidden) return;
     this.draw();
   };
 
@@ -357,6 +404,14 @@ export class CampusMinimap {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = this.canvas.clientWidth || 152;
     const h = this.canvas.clientHeight || 152;
+    const pose = this.world.getLocalPose();
+    const curFloor = pose.floor || 1;
+
+    // Skip expensive 2D canvas redraws when player pose, floor, and size haven't changed
+    const drawKey = `${pose.x.toFixed(2)}|${pose.z.toFixed(2)}|${pose.rotY.toFixed(2)}|${curFloor}|${w}x${h}|${dpr}|${this.surface.labelVersion}`;
+    if (drawKey === this.lastDrawKey) return;
+    this.lastDrawKey = drawKey;
+
     if (this.canvas.width !== Math.round(w * dpr) || this.canvas.height !== Math.round(h * dpr)) {
       this.canvas.width = Math.round(w * dpr);
       this.canvas.height = Math.round(h * dpr);
@@ -365,9 +420,6 @@ export class CampusMinimap {
     const ctx = this.ctx;
     ctx.save();
     ctx.scale(dpr, dpr);
-
-    const pose = this.world.getLocalPose();
-    const curFloor = pose.floor || 1;
 
     ctx.fillStyle = curFloor === 1 ? "#e6e6e6" : "#dedede";
     ctx.fillRect(0, 0, w, h);
@@ -378,19 +430,7 @@ export class CampusMinimap {
     ctx.save();
     ctx.translate(w / 2 - px * zoom, h / 2 - py * zoom);
     ctx.scale(zoom, zoom);
-    ctx.drawImage(this.surface.getCanvas(curFloor), 0, 0);
-
-    for (const rm of this.surface.meta.rooms) {
-      if ((rm.floor || 1) !== curFloor) continue;
-      const b = rm.bounds_three;
-      const tl = this.surface.worldToPixel(b.minX, b.minZ);
-      const br = this.surface.worldToPixel(b.maxX, b.maxZ);
-      const rw = Math.abs(br.px - tl.px);
-      const rh = Math.abs(br.py - tl.py);
-      const rp = this.surface.worldToPixel(rm.center[0], rm.center[2]);
-      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, 7.6, 4.1);
-    }
-    drawOpenStandaloneLabels(ctx, this.surface, curFloor, 8.4, 4.4);
+    ctx.drawImage(this.surface.getMinimapLabeledCanvas(curFloor), 0, 0);
     ctx.restore();
 
     // Player heading cone (Royal Blue) & directional arrow (Vermilion Red) at center
@@ -472,6 +512,10 @@ export class CampusFullMapOverlay {
   private rafId = 0;
   private canvas2D: HTMLCanvasElement | null = null;
   private pinsLayer3D: HTMLElement | null = null;
+  private last2DKey = "";
+  private readonly onWindowMouseUp = () => {
+    this.dragging2D = false;
+  };
 
   constructor(opts: FullMapOptions) {
     this.opts = opts;
@@ -490,6 +534,8 @@ export class CampusFullMapOverlay {
     this.isOpen = true;
     this.viewMode = mode;
     this.viewFloor = this.opts.world.getLocalPose().floor || 1;
+    this.last2DKey = "";
+    window.addEventListener("mouseup", this.onWindowMouseUp);
     this.opts.onVisibilityChange(true);
     this.center2DOnPlayer();
     this.render();
@@ -500,6 +546,7 @@ export class CampusFullMapOverlay {
   close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
+    window.removeEventListener("mouseup", this.onWindowMouseUp);
     cancelAnimationFrame(this.rafId);
     this.opts.world.setMap3DMode(false);
     this.opts.world.setModalOpen(false);
@@ -611,9 +658,6 @@ export class CampusFullMapOverlay {
       this.lastX = e.clientX;
       this.lastY = e.clientY;
     };
-    window.addEventListener("mouseup", () => {
-      this.dragging2D = false;
-    });
     canvas.onmousemove = (e) => {
       if (!this.dragging2D) return;
       const dx = e.clientX - this.lastX;
@@ -682,6 +726,11 @@ export class CampusFullMapOverlay {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = canvas.clientWidth || window.innerWidth;
     const h = canvas.clientHeight || window.innerHeight;
+    const pose = this.opts.world.getLocalPose();
+    const key2D = `${this.viewFloor}|${this.panX.toFixed(1)}|${this.panY.toFixed(1)}|${this.zoom.toFixed(3)}|${pose.x.toFixed(2)}|${pose.z.toFixed(2)}|${pose.rotY.toFixed(2)}|${pose.floor}|${w}x${h}`;
+    if (key2D === this.last2DKey) return;
+    this.last2DKey = key2D;
+
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
       canvas.width = Math.round(w * dpr);
       canvas.height = Math.round(h * dpr);
@@ -720,7 +769,6 @@ export class CampusFullMapOverlay {
     );
 
     // Player marker (Vermilion Red arrow + Royal Blue heading cone on player's current floor)
-    const pose = this.opts.world.getLocalPose();
     const { px, py } = this.opts.surface.worldToPixel(pose.x, pose.z);
     const angle = Math.atan2(Math.cos(pose.rotY), Math.sin(pose.rotY));
     ctx.save();
