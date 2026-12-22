@@ -73,8 +73,9 @@ function renderPortalShell(): void {
       <header class="portal-nav">
         <div class="portal-nav-left">
           <div class="portal-logo">
-            <img class="jb-wordmark-light" src="/assets/ui/school_name_navy.png" alt="千岁樱学园" />
-            <img class="jb-wordmark-dark" src="/assets/ui/school_name_white.png" alt="千岁樱学园" />
+            <img class="portal-logo-crest" src="/assets/ui/school_crest_blue.png" alt="千岁樱学园校徽" />
+            <img class="portal-logo-name jb-wordmark-light" src="/assets/ui/school_name_blue.png" alt="千岁樱学园" />
+            <img class="portal-logo-name jb-wordmark-dark" src="/assets/ui/school_name_white.png" alt="千岁樱学园" />
           </div>
           <nav class="portal-tabs">
             <button class="portal-tab ${activeTab === "bbs" ? "active" : ""}" data-tab="bbs">BBS</button>

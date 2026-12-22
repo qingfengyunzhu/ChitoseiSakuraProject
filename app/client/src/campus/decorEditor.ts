@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
 import type { DecorAssetId, DecorItem } from "../types";
+import { decorFlatIcon } from "../ui/flatIcons";
 import {
   DECOR_ASSET_BY_ID,
   DECOR_ASSET_CATALOG,
@@ -947,17 +948,16 @@ export class CampusDecorEditor {
       <div class="decor-overlay">
         <div class="decor-topbar">
           <div class="decor-top-left">
-            <span class="decor-room-title">室内装修 · ${this.grid.floor}F ${this.grid.room.name}</span>
-            <span id="decor-count-badge" class="decor-status-pill">${this.draftItems.length} 件家具</span>
+            <span class="decor-room-title">${this.grid.floor}F ${this.grid.room.name}</span>
+            <span id="decor-count-badge" class="decor-status-pill">${this.draftItems.length} 件</span>
             <span id="decor-dirty-badge" class="decor-status-pill ${this.dirty ? "dirty" : "clean"}">${this.dirty ? "未保存" : "已保存"}</span>
           </div>
           <div class="decor-top-actions">
-            <span class="decor-keys-tip">左键放置/选择 · 右键取消选择 · R旋转 · X删除模式 · Backspace删选中 · Q/E转视角</span>
             <button id="decor-mode-place" class="decor-btn ${this.toolMode === "place" ? "active" : ""}" type="button">放置</button>
-            <button id="decor-mode-remove" class="decor-btn ${this.toolMode === "remove" ? "active danger" : ""}" type="button">删除模式 [X]</button>
+            <button id="decor-mode-remove" class="decor-btn ${this.toolMode === "remove" ? "active danger" : ""}" type="button">删除 [X]</button>
             ${
               this.toolMode === "remove" && this.selectedRemoveItemId
-                ? `<button id="decor-btn-delete-selected" class="decor-btn active danger" type="button">删除选中 [Backspace]</button>`
+                ? `<button id="decor-btn-delete-selected" class="decor-btn active danger" type="button">删除选中</button>`
                 : ""
             }
             <button id="decor-btn-rotate" class="decor-btn" type="button">旋转 [R]</button>
@@ -990,7 +990,7 @@ export class CampusDecorEditor {
                   this.toolMode === "place" && this.selectedAssetId === a.id ? "selected" : "";
                 return `
                   <button class="decor-asset-card ${activeCls}" data-asset="${a.id}" type="button">
-                    <span class="decor-asset-icon">${a.icon}</span>
+                    <span class="decor-asset-icon">${decorFlatIcon(a.id, 24)}</span>
                     <span class="decor-asset-name">${a.name}</span>
                     <span class="decor-asset-size">${sizeTag}</span>
                   </button>

@@ -1,4 +1,5 @@
 import type { InstrumentKind } from "../types";
+import { flatIcon, instrumentFlatIcon } from "../ui/flatIcons";
 
 function escapeHtml(s: string): string {
   return s
@@ -569,10 +570,10 @@ export function openInstrumentModal(opts: {
 
   const titleMeta =
     instrument === "piano"
-      ? { icon: "🎹", name: "立式钢琴演奏", tip: "按下方琴键对应按键演奏（可在手机「设置 → 乐器键位」自定义） · [-/+] 调八度 · ESC 离开琴凳" }
+      ? { icon: instrumentFlatIcon("piano", 22), name: "立式钢琴", tip: "[-/+] 调八度 · ESC 退出" }
       : instrument === "guitar"
-        ? { icon: "🎸", name: "木吉他演奏", tip: "按和弦键扫弦或单音键拨弦（可在手机「设置 → 乐器键位」自定义） · ESC 放回琴架" }
-        : { icon: "🥁", name: "爵士架子鼓演奏", tip: "按鼓盘对应按键敲击（可在手机「设置 → 乐器键位」自定义） · ESC 离开鼓凳" };
+        ? { icon: instrumentFlatIcon("guitar", 22), name: "木吉他", tip: "[-/+] 调八度 · ESC 退出" }
+        : { icon: instrumentFlatIcon("drum", 22), name: "架子鼓", tip: "ESC 退出" };
 
   const pushTicker = (label: string) => {
     recentNotes.push(label);
@@ -848,10 +849,10 @@ export function openInstrumentModal(opts: {
                 : ""
             }
             <label class="inst-vol-wrap" title="音量">
-              <span>🔊</span>
+              <span>${flatIcon("volumeOn", 16)}</span>
               <input id="inst-vol-slider" type="range" min="0" max="100" value="${Math.round(sharedInstrumentSynth.getVolume() * 100)}" />
             </label>
-            <button id="inst-btn-exit" class="decor-btn primary" type="button">结束演奏 [ESC]</button>
+            <button id="inst-btn-exit" class="decor-btn primary" type="button">退出 [ESC]</button>
           </div>
         </div>
 

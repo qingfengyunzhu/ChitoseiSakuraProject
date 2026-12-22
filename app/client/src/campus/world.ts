@@ -829,6 +829,10 @@ export class CampusWorld {
     };
   }
 
+  getOnlineCount(): number {
+    return Math.max(1, this.avatars.size);
+  }
+
   projectWorldToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
     const v = new THREE.Vector3(x, y, z);
     v.project(this.camera);

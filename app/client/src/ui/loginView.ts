@@ -35,20 +35,47 @@ export function renderMinimalLogin(opts: MinimalLoginOptions): void {
 
   opts.container.innerHTML = `
     <div class="min-login-page">
-      <!-- Flat geometric color-block decorations -->
-      <div class="ml-block ml-block-a" aria-hidden="true"></div>
-      <div class="ml-block ml-block-b" aria-hidden="true"></div>
-      <div class="ml-block ml-block-c" aria-hidden="true"></div>
-      <div class="ml-block ml-block-d" aria-hidden="true"></div>
+      <div class="mondrian-login-grid">
+        <!-- Far-left slender column -->
+        <div class="mg-cell mg-deco mg-white" style="grid-column:1/2;grid-row:1/3;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-yellow" style="grid-column:1/2;grid-row:3/5;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:1/2;grid-row:5/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-blue" style="grid-column:1/2;grid-row:7/8;" aria-hidden="true"></div>
 
-      <div class="ml-frame">
-        <div class="ml-brand">
-          <div class="ml-stripe"></div>
-          <img class="ml-wordmark jb-wordmark-light" src="/assets/ui/school_name_navy.png" alt="千岁樱学园高等学校" />
-          <img class="ml-wordmark jb-wordmark-dark" src="/assets/ui/school_name_white.png" alt="千岁樱学园高等学校" />
+        <!-- Upper-left above Brand -->
+        <div class="mg-cell mg-deco mg-red" style="grid-column:2/3;grid-row:1/3;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:3/4;grid-row:1/3;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-black" style="grid-column:4/5;grid-row:1/2;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:4/5;grid-row:2/3;" aria-hidden="true"></div>
+
+        <!-- LEFT PURE-WHITE BRAND CELL (Asymmetric higher) -->
+        <div class="mg-cell mg-brand-cell" style="grid-column:2/5;grid-row:3/5;">
+          <img class="ml-wordmark" src="/assets/ui/school_lockup_vermilion.png" alt="千岁樱学园高等学校" />
         </div>
 
-        <div class="ml-panel">
+        <!-- Lower-left varied composition -->
+        <div class="mg-cell mg-deco mg-white" style="grid-column:2/3;grid-row:5/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-blue" style="grid-column:3/5;grid-row:5/6;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:3/4;grid-row:6/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-yellow" style="grid-column:4/5;grid-row:6/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:2/3;grid-row:7/8;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-red" style="grid-column:3/4;grid-row:7/8;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:4/5;grid-row:7/8;" aria-hidden="true"></div>
+
+        <!-- Central interlocking narrow spine -->
+        <div class="mg-cell mg-deco mg-white" style="grid-column:5/6;grid-row:1/3;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-yellow" style="grid-column:5/6;grid-row:3/4;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:5/6;grid-row:4/6;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-black" style="grid-column:5/6;grid-row:6/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:5/6;grid-row:7/8;" aria-hidden="true"></div>
+
+        <!-- Upper-right above Login -->
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:6/7;grid-row:1/2;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:6/7;grid-row:2/4;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-blue" style="grid-column:7/8;grid-row:1/4;" aria-hidden="true"></div>
+
+        <!-- RIGHT PURE-WHITE LOGIN CELL (Asymmetric lower) -->
+        <div class="mg-cell mg-login-cell" style="grid-column:6/8;grid-row:4/7;">
           <div id="ml-error" class="error-box ${opts.initialError ? "show" : ""}">${escapeHtml(opts.initialError || "")}</div>
 
           <form id="ml-form" class="ml-form" autocomplete="on">
@@ -93,7 +120,7 @@ export function renderMinimalLogin(opts: MinimalLoginOptions): void {
                 : ""
             }
 
-            <button id="ml-submit" type="submit" class="ml-submit">确定</button>
+            <button id="ml-submit" type="submit" class="ml-submit">登录</button>
           </form>
 
           ${
@@ -102,6 +129,17 @@ export function renderMinimalLogin(opts: MinimalLoginOptions): void {
               : ""
           }
         </div>
+
+        <!-- Bottom-right below Login -->
+        <div class="mg-cell mg-deco mg-red" style="grid-column:6/7;grid-row:7/8;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:7/8;grid-row:7/8;" aria-hidden="true"></div>
+
+        <!-- Far-right slender edge -->
+        <div class="mg-cell mg-deco mg-red" style="grid-column:8/9;grid-row:1/2;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-white" style="grid-column:8/9;grid-row:2/4;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-grey" style="grid-column:8/9;grid-row:4/5;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-yellow" style="grid-column:8/9;grid-row:5/7;" aria-hidden="true"></div>
+        <div class="mg-cell mg-deco mg-black" style="grid-column:8/9;grid-row:7/8;" aria-hidden="true"></div>
       </div>
     </div>
   `;

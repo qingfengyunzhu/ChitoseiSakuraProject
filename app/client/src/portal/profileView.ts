@@ -97,13 +97,16 @@ export class ProfileDossierView {
           <div class="dossier-main">
             <div class="dossier-card">
               <div class="dossier-card-head">
-                <div>
-                  <div class="dossier-name">${escapeHtml(ch ? ch.name : profile.nickname)}</div>
-                  <div class="dossier-sub">${escapeHtml(profile.nickname)} · ID ${escapeHtml(profile.qq)}</div>
+                <div class="dossier-head-brand">
+                  <img class="dossier-crest" src="/assets/ui/school_crest_red.png" alt="" />
+                  <div>
+                    <div class="dossier-name">${escapeHtml(ch ? ch.name : profile.nickname)}</div>
+                    <div class="dossier-sub">${escapeHtml(profile.nickname)} · ID ${escapeHtml(profile.qq)}</div>
+                  </div>
                 </div>
                 ${
                   !this.opts.onBack
-                    ? `<span class="status-pill ${profile.online ? "online" : ""}"><span class="status-dot"></span>${profile.online ? "游戏中在线" : "离线"}</span>`
+                    ? `<span class="status-pill ${profile.online ? "online" : ""}"><span class="status-dot"></span>${profile.online ? "在线" : "离线"}</span>`
                     : ""
                 }
               </div>
@@ -156,7 +159,7 @@ export class ProfileDossierView {
               profile.isMe
                 ? `
               <div class="dossier-pw-trigger-bar">
-                <button id="prof-open-pw" type="button" class="btn btn-ghost">修改登录密码</button>
+                <button id="prof-open-pw" type="button" class="btn btn-ghost">修改密码</button>
               </div>
             `
                 : ""

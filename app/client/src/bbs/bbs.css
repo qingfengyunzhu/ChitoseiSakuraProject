@@ -48,12 +48,12 @@
 }
 
 .nga-tab {
-  padding: 5px 11px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--muted-foreground);
-  font-size: 12px;
+  padding: 6px 13px;
+  border: 1px solid var(--border);
+  border-radius: 0;
+  background: var(--popover);
+  color: var(--foreground);
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.12s ease, color 0.12s ease;
@@ -66,6 +66,7 @@
 
 .nga-tab.active {
   background: var(--primary);
+  border-color: var(--primary);
   color: var(--primary-foreground);
 }
 
@@ -98,8 +99,8 @@
 
 /* ==================== Thread Table (NGA style) ==================== */
 .nga-table {
-  border: 1px solid var(--border);
-  border-radius: 4px;
+  border: 2px solid var(--border-strong);
+  border-radius: 0;
   overflow: hidden;
   background: var(--popover);
 }
@@ -133,7 +134,7 @@
 .nga-thead {
   cursor: default;
   background: var(--sidebar);
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 700;
   color: var(--muted-foreground);
   letter-spacing: 0.04em;
@@ -187,36 +188,36 @@
 }
 
 .nga-tag.pin {
-  padding: 0 5px;
-  border-radius: 2px;
-  background: var(--primary);
-  color: var(--primary-foreground);
-  font-size: 10px;
-}
-
-.nga-tag.feat {
-  padding: 0 5px;
-  border-radius: 2px;
-  background: #c79a2b;
+  padding: 1px 6px;
+  border-radius: 0;
+  background: var(--accent-red);
   color: #ffffff;
   font-size: 10px;
 }
 
+.nga-tag.feat {
+  padding: 1px 6px;
+  border-radius: 0;
+  background: var(--accent-yellow);
+  color: #111111;
+  font-size: 10px;
+}
+
 .nga-subject {
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--card-foreground);
   word-break: break-word;
 }
 
 .nga-img-mark {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   font-weight: 500;
 }
 
 .nga-col-author {
-  font-size: 12px;
+  font-size: 13px;
   border-left: 1px solid color-mix(in oklch, var(--border) 50%, transparent);
   min-width: 0;
 }
@@ -230,7 +231,7 @@
 }
 
 .nga-author-sub {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -238,7 +239,7 @@
 }
 
 .nga-col-time {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
   text-align: right;
   font-family: var(--font-mono);
@@ -301,7 +302,7 @@
 }
 
 .nga-floor-name {
-  font-size: 13px;
+  font-size: 14.5px;
   font-weight: 700;
   color: var(--card-foreground);
   word-break: break-word;
@@ -309,7 +310,7 @@
 
 .nga-floor-char {
   margin-top: 3px;
-  font-size: 11px;
+  font-size: 12px;
   color: var(--muted-foreground);
 }
 
@@ -356,8 +357,8 @@
 }
 
 .nga-floor-text {
-  font-size: 14px;
-  line-height: 1.75;
+  font-size: 15px;
+  line-height: 1.78;
   color: var(--card-foreground);
   white-space: pre-wrap;
   word-break: break-word;

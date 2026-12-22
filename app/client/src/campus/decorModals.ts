@@ -1,5 +1,6 @@
 import { fetchGuestbookEntries, saveGuestbookEntry } from "../api";
 import type { DrawingStroke, GomokuRoomState, GuestbookEntry } from "../types";
+import { flatIcon, weatherFlatIcon } from "../ui/flatIcons";
 import {
   computeTohokuSunState,
   fetchTohokuLiveWeather,
@@ -210,74 +211,74 @@ export function openBookGuestbookModal(opts: {
         <div class="gb-book-shell">
           <div class="gb-book-header">
             <div class="gb-book-title-wrap">
-              <span class="gb-book-icon">📖</span>
+              <span class="gb-book-icon">${flatIcon("book", 22)}</span>
               <div>
-                <div class="gb-book-kicker">${escapeHtml(roomName)} · 桌面留言本</div>
-                <div class="gb-book-title">千岁樱随笔纪念册（共 ${entries.length} 页历史留言）</div>
+                <div class="gb-book-kicker">${escapeHtml(roomName)}</div>
+                <div class="gb-book-title">教室留言本 (${entries.length})</div>
               </div>
             </div>
             <div class="gb-book-header-actions">
               <div class="gb-mode-tabs">
                 <button id="gb-tab-history" class="gb-tab-btn ${mode === "history" ? "active" : ""}" type="button" ${canBrowse ? "" : "disabled"}>
-                  翻阅历史 (${entries.length})
+                  历史 (${entries.length})
                 </button>
                 <button id="gb-tab-compose" class="gb-tab-btn ${mode === "compose" ? "active" : ""}" type="button">
-                  ✎ 写新一页${isDirty() ? " *" : ""}
+                  写新留言${isDirty() ? " *" : ""}
                 </button>
               </div>
-              <button id="gb-btn-close" class="btn btn-ghost btn-sm" type="button">✕ 退出 [ESC]</button>
+              <button id="gb-btn-close" class="btn btn-ghost btn-sm" type="button">退出 [ESC]</button>
             </div>
           </div>
 
           ${
             loading
-              ? `<div class="gb-loading-pane">正在翻开留言本...</div>`
+              ? `<div class="gb-loading-pane">加载中...</div>`
               : mode === "history" && currentEntry
                 ? `
             <div class="gb-spread">
               <div class="gb-page gb-page-left">
                 <div class="gb-page-meta">
-                  <span class="gb-author-tag">✍ ${escapeHtml(currentEntry.authorNickname)}${currentEntry.authorCharName ? ` · ${escapeHtml(currentEntry.authorCharName)}` : ""}</span>
+                  <span class="gb-author-tag">${escapeHtml(currentEntry.authorNickname)}${currentEntry.authorCharName ? ` · ${escapeHtml(currentEntry.authorCharName)}` : ""}</span>
                   <span class="gb-date-tag">${formatTimestamp(currentEntry.createdAt)}</span>
                 </div>
                 <div class="gb-grid-paper gb-grid-readonly">${
                   currentEntry.text.trim()
                     ? escapeHtml(currentEntry.text)
-                    : `<span class="gb-empty-note">（这一页只留下了右侧的手绘涂鸦）</span>`
+                    : `<span class="gb-empty-note">（无文字）</span>`
                 }</div>
-                <div class="gb-page-num">第 ${pageIndex + 1} 页 · 左侧方格文稿</div>
+                <div class="gb-page-num">${pageIndex + 1} / ${entries.length}</div>
               </div>
               <div class="gb-spine" aria-hidden="true"></div>
               <div class="gb-page gb-page-right">
                 <div class="gb-page-meta">
-                  <span class="gb-author-tag">🎨 随手涂鸦</span>
-                  <span class="gb-date-tag">${currentEntry.strokes.length > 0 ? `${currentEntry.strokes.length} 笔` : "空白"}</span>
+                  <span class="gb-author-tag">${flatIcon("brush", 14)} 涂鸦</span>
+                  <span class="gb-date-tag">${currentEntry.strokes.length > 0 ? `${currentEntry.strokes.length} 笔` : ""}</span>
                 </div>
                 <div class="gb-canvas-wrap">
                   <canvas id="gb-history-canvas" width="520" height="400" class="gb-white-canvas"></canvas>
                 </div>
-                <div class="gb-page-num">第 ${pageIndex + 1} 页 · 右侧白纸画页</div>
+                <div class="gb-page-num">${pageIndex + 1} / ${entries.length}</div>
               </div>
             </div>
 
             <div class="gb-book-footer">
               <div class="gb-pager">
-                <button id="gb-prev-page" class="btn btn-ghost btn-sm" type="button" ${pageIndex <= 0 ? "disabled" : ""}>◀ 上一页</button>
-                <span class="gb-pager-info">第 ${pageIndex + 1} / ${entries.length} 页</span>
-                <button id="gb-next-page" class="btn btn-ghost btn-sm" type="button" ${pageIndex >= entries.length - 1 ? "disabled" : ""}>下一页 ▶</button>
+                <button id="gb-prev-page" class="btn btn-ghost btn-sm" type="button" ${pageIndex <= 0 ? "disabled" : ""}>上一页</button>
+                <span class="gb-pager-info">${pageIndex + 1} / ${entries.length}</span>
+                <button id="gb-next-page" class="btn btn-ghost btn-sm" type="button" ${pageIndex >= entries.length - 1 ? "disabled" : ""}>下一页</button>
               </div>
-              <button id="gb-go-compose" class="btn btn-primary btn-sm" style="width:auto;" type="button">✎ 我也来写一页</button>
+              <button id="gb-go-compose" class="btn btn-primary btn-sm" style="width:auto;" type="button">写新留言</button>
             </div>
           `
                 : `
             <div class="gb-spread">
               <div class="gb-page gb-page-left">
                 <div class="gb-page-meta">
-                  <span class="gb-author-tag">✍ 左侧格纸 · 文字留言</span>
+                  <span class="gb-author-tag">${flatIcon("edit", 14)} 文字</span>
                   <span id="gb-char-count" class="gb-date-tag">${draftText.length} / 1000</span>
                 </div>
-                <textarea id="gb-text-input" class="gb-grid-paper gb-grid-textarea" maxlength="1000" placeholder="在方格纸上写下你的心情、约定或到此一游吧...">${escapeHtml(draftText)}</textarea>
-                <div class="gb-page-num">新页面 · 左侧方格稿纸</div>
+                <textarea id="gb-text-input" class="gb-grid-paper gb-grid-textarea" maxlength="1000" placeholder="写点什么...">${escapeHtml(draftText)}</textarea>
+                <div class="gb-page-num">新页面</div>
               </div>
               <div class="gb-spine" aria-hidden="true"></div>
               <div class="gb-page gb-page-right">
@@ -975,17 +976,14 @@ export function openGomokuModal(opts: {
     const { turn, winner } = getCurrentView();
 
     let statusText = "";
-    if (winner === 1) statusText = "🎉 黑棋五连获胜！";
-    else if (winner === 2) statusText = "🎉 白棋五连获胜！";
-    else if (winner === 3) statusText = "棋盘已满，双方平局";
+    if (winner === 1) statusText = "黑棋获胜";
+    else if (winner === 2) statusText = "白棋获胜";
+    else if (winner === 3) statusText = "双方平局";
     else if (mode === "ai") {
-      statusText =
-        turn === humanColor
-          ? `轮到你落子（${humanColor === 1 ? "黑棋" : "白棋"}）`
-          : `电脑思考中（${humanColor === 1 ? "白棋" : "黑棋"}）...`;
+      statusText = turn === humanColor ? `${humanColor === 1 ? "黑方" : "白方"}回合` : "电脑思考中...";
     } else {
-      const turnWho = turn === 1 ? remoteState.black?.nickname || "黑方待入座" : remoteState.white?.nickname || "白方待入座";
-      statusText = `当前回合：${turn === 1 ? "黑棋" : "白棋"}（${turnWho}）`;
+      const turnWho = turn === 1 ? remoteState.black?.nickname || "待入座" : remoteState.white?.nickname || "待入座";
+      statusText = `${turn === 1 ? "黑方" : "白方"}回合 · ${turnWho}`;
     }
 
     const mySeat =
@@ -995,16 +993,19 @@ export function openGomokuModal(opts: {
       <div class="modal-backdrop" id="gomoku-modal-bg">
         <div class="gomoku-shell">
           <div class="gomoku-header">
-            <div>
-              <div class="gb-book-kicker">${escapeHtml(roomName)} · 桌面五子棋</div>
-              <div class="gb-book-title">十五路五子棋</div>
+            <div class="gb-book-title-wrap">
+              <span class="gb-book-icon">${flatIcon("gomoku", 22)}</span>
+              <div>
+                <div class="gb-book-kicker">${escapeHtml(roomName)}</div>
+                <div class="gb-book-title">五子棋</div>
+              </div>
             </div>
             <div class="gb-book-header-actions">
               <div class="gb-mode-tabs">
-                <button id="gomoku-tab-ai" class="gb-tab-btn ${mode === "ai" ? "active" : ""}" type="button">人机对战</button>
-                <button id="gomoku-tab-online" class="gb-tab-btn ${mode === "online" ? "active" : ""}" type="button">同桌联机</button>
+                <button id="gomoku-tab-ai" class="gb-tab-btn ${mode === "ai" ? "active" : ""}" type="button">人机</button>
+                <button id="gomoku-tab-online" class="gb-tab-btn ${mode === "online" ? "active" : ""}" type="button">联机</button>
               </div>
-              <button id="gomoku-close" class="btn btn-ghost btn-sm" type="button">✕ 退出 [ESC]</button>
+              <button id="gomoku-close" class="btn btn-ghost btn-sm" type="button">退出 [ESC]</button>
             </div>
           </div>
 
@@ -1021,20 +1022,19 @@ export function openGomokuModal(opts: {
                 mode === "ai"
                   ? `
                 <div class="gomoku-panel-block">
-                  <div class="gomoku-block-label">选择执子</div>
+                  <div class="gomoku-block-label">执子</div>
                   <div class="gomoku-btn-row">
-                    <button id="gomoku-pick-black" class="decor-btn ${humanColor === 1 ? "active" : ""}" type="button">● 执黑先手</button>
-                    <button id="gomoku-pick-white" class="decor-btn ${humanColor === 2 ? "active" : ""}" type="button">○ 执白后手</button>
+                    <button id="gomoku-pick-black" class="decor-btn ${humanColor === 1 ? "active" : ""}" type="button">执黑先手</button>
+                    <button id="gomoku-pick-white" class="decor-btn ${humanColor === 2 ? "active" : ""}" type="button">执白后手</button>
                   </div>
                 </div>
                 <div class="gomoku-panel-block">
-                  <div class="gomoku-block-label">对局操作</div>
+                  <div class="gomoku-block-label">操作</div>
                   <div class="gomoku-btn-row">
                     <button id="gomoku-undo" class="decor-btn" type="button" ${aiHistory.length === 0 ? "disabled" : ""}>悔棋</button>
-                    <button id="gomoku-restart" class="decor-btn primary" type="button">重新开始</button>
+                    <button id="gomoku-restart" class="decor-btn primary" type="button">重新开局</button>
                   </div>
                 </div>
-                <div class="gomoku-tip">黑棋先手，横/竖/斜任意方向先连成五子即胜。也可切到「同桌联机」和朋友一起下！</div>
               `
                   : `
                 <div class="gomoku-panel-block">
@@ -1229,28 +1229,28 @@ export function openWeatherTerminalModal(opts: {
         <div class="obs-term-shell">
           <div class="obs-term-header">
             <div class="gb-book-title-wrap">
-              <span class="gb-book-icon">🔭</span>
+              <span class="gb-book-icon">${flatIcon("telescope", 22)}</span>
               <div>
-                <div class="gb-book-kicker">宫城县石卷市女川町 · 38.5°N, 141.5°E (JST UTC+9)</div>
-                <div class="gb-book-title">千岁樱天文台 · 气象与星象观测终端</div>
+                <div class="gb-book-kicker">38.5°N · 141.5°E · JST</div>
+                <div class="gb-book-title">女川町观测终端</div>
               </div>
             </div>
             <div class="gb-book-header-actions">
               <button id="obs-weather-refresh" class="decor-btn" type="button" ${loading ? "disabled" : ""}>
-                ${loading ? "刷新中..." : "↻ 刷新实况"}
+                ${loading ? "刷新中..." : "刷新"}
               </button>
-              <button id="obs-weather-close" class="btn btn-ghost btn-sm" type="button">✕ 退出 [ESC]</button>
+              <button id="obs-weather-close" class="btn btn-ghost btn-sm" type="button">退出 [ESC]</button>
             </div>
           </div>
 
           ${
             !state
-              ? `<div class="gb-loading-pane">正在连接女川町气象观测数据...</div>`
+              ? `<div class="gb-loading-pane">加载气象数据...</div>`
               : `
             <div class="obs-summary-grid">
               <div class="obs-now-card">
                 <div class="obs-now-main">
-                  <span class="obs-now-icon">${state.weatherIcon}</span>
+                  <span class="obs-now-icon">${weatherFlatIcon(state.weather, 44)}</span>
                   <div>
                     <div class="obs-now-temp">${state.temperatureC.toFixed(1)}°C · ${escapeHtml(state.weatherLabel)}</div>
                     <div class="obs-now-sub">
@@ -1259,43 +1259,39 @@ export function openWeatherTerminalModal(opts: {
                   </div>
                 </div>
                 <div class="obs-source-tag">
-                  ${state.source === "live" ? "● 实时气象 API（Open-Meteo）" : "○ 离线默认气象模型"} · 更新于 ${formatTimestamp(state.updatedAt)}
+                  ${state.source === "live" ? "实时" : "离线"} · ${formatTimestamp(state.updatedAt)}
                 </div>
               </div>
 
               <div class="obs-astro-card">
-                <div class="obs-astro-title">🌌 当前女川町实时天象</div>
+                <div class="obs-astro-title">实时天象</div>
                 <div class="obs-astro-row">
-                  <span>地方恒星时 (LST)：<strong>${sky.lstText}</strong></span>
-                  <span>太阳高度角：<strong>${sun.altitudeDeg.toFixed(1)}°</strong></span>
-                </div>
-                <div class="obs-astro-row">
-                  <span>北极星仰角：<strong>${sky.polarisAltDeg.toFixed(1)}°（正北）</strong></span>
+                  <span>LST <strong>${sky.lstText}</strong></span>
+                  <span>太阳高度 <strong>${sun.altitudeDeg.toFixed(1)}°</strong></span>
+                  <span>北极星 <strong>${sky.polarisAltDeg.toFixed(1)}°</strong></span>
                 </div>
                 <div class="obs-astro-const">
-                  当前天顶/高空主要星座：<strong>${escapeHtml(sky.visibleConstellations.join(" · ") || "北极星 / 仙后座")}</strong>
+                  <strong>${escapeHtml(sky.visibleConstellations.join(" · ") || "北极星 · 仙后座")}</strong>
                 </div>
               </div>
             </div>
 
             <div class="obs-forecast-section">
-              <div class="obs-section-label">昨天至未来五天天气预报（共 7 日）</div>
               <div class="obs-forecast-grid">
                 ${state.daily
                   .map(
                     (d) => `
                   <div class="obs-day-card ${d.dayOffset === 0 ? "today" : d.dayOffset === -1 ? "past" : ""}">
                     <div class="obs-day-date">${escapeHtml(formatDayOffsetBadge(d.dayOffset, d.date))}</div>
-                    <div class="obs-day-icon">${d.weatherIcon}</div>
+                    <div class="obs-day-icon">${weatherFlatIcon(d.weather, 34)}</div>
                     <div class="obs-day-cond">${escapeHtml(d.weatherLabel)}</div>
                     <div class="obs-day-temp">
                       <span class="hi">${d.tempMax}°</span>
                       <span class="sep">/</span>
                       <span class="lo">${d.tempMin}°</span>
                     </div>
-                    <div class="obs-day-meta">降水 ${d.precipProb}% (${d.precipMm}mm)</div>
-                    <div class="obs-day-meta">风力 ${d.windMaxKmh} km/h</div>
-                    <div class="obs-day-sun">🌅 ${d.sunrise} · 🌇 ${d.sunset}</div>
+                    <div class="obs-day-meta">降水 ${d.precipProb}%</div>
+                    <div class="obs-day-sun">${d.sunrise} — ${d.sunset}</div>
                   </div>
                 `,
                   )

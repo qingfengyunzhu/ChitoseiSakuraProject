@@ -1,5 +1,6 @@
 import { resolveAuthImageUrl, type PhotoWallEntry } from "../bbs/api";
 import type { BlackboardData, RadioState } from "../types";
+import { flatIcon } from "../ui/flatIcons";
 import { CAMPUS_RADIO_TRACKS, type CampusRadioEngine } from "./radio";
 
 function escapeHtml(s: string): string {
@@ -27,38 +28,36 @@ export function openBlackboardModal(opts: {
   const strokes: BlackboardData["strokes"] = JSON.parse(
     JSON.stringify(board.strokes || []),
   );
-  let activeColor = "#f7fff8";
+  let activeColor = "#ffffff";
 
   rootEl.innerHTML = `
     <div class="modal-backdrop" id="bb-modal-bg">
       <div class="jb-card" style="width:min(880px, 94vw); max-height:90vh; display:flex; flex-direction:column; gap:12px;">
         <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div>
-            <div class="jb-kicker">教室黑板 · 全服同步持久化</div>
-            <div class="jb-card-title" style="font-size:19px; margin-top:4px;">${escapeHtml(board.roomName)}</div>
+          <div style="display:flex; align-items:center; gap:10px;">
+            ${flatIcon("chalkboard", 22)}
+            <div class="jb-card-title" style="font-size:19px; margin:0;">黑板留言</div>
           </div>
-          <button id="bb-close" class="btn btn-ghost btn-sm">✕ 关闭</button>
+          <button id="bb-close" class="btn btn-ghost btn-sm">关闭</button>
         </div>
 
         <div class="bb-editor-grid">
           <div style="display:flex; flex-direction:column; gap:8px;">
-            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:12px;">
-              <span style="color:var(--primary); font-weight:600;">粉笔涂鸦：</span>
-              <button class="bb-color-btn active" data-c="#f7fff8" style="background:#f7fff8;" title="白粉笔"></button>
-              <button class="bb-color-btn" data-c="#ff9ec4" style="background:#ff9ec4;" title="樱花粉笔"></button>
-              <button class="bb-color-btn" data-c="#ffe07d" style="background:#ffe07d;" title="黄粉笔"></button>
-              <button class="bb-color-btn" data-c="#66e8ff" style="background:#66e8ff;" title="青粉笔"></button>
-              <button id="bb-undo" class="btn btn-ghost btn-sm" style="margin-left:auto;">撤销一笔</button>
-              <button id="bb-clear-draw" class="btn btn-ghost btn-sm">擦除涂鸦</button>
+            <div style="display:flex; gap:6px; align-items:center; flex-wrap:wrap; font-size:13px;">
+              <button class="bb-color-btn active" data-c="#ffffff" style="background:#ffffff;" title="白粉笔"></button>
+              <button class="bb-color-btn" data-c="#facc15" style="background:#facc15;" title="黄粉笔"></button>
+              <button class="bb-color-btn" data-c="#ff6b6b" style="background:#ff6b6b;" title="红粉笔"></button>
+              <button class="bb-color-btn" data-c="#7dd3fc" style="background:#7dd3fc;" title="蓝粉笔"></button>
+              <button id="bb-undo" class="btn btn-ghost btn-sm" style="margin-left:auto;">撤销</button>
+              <button id="bb-clear-draw" class="btn btn-ghost btn-sm">擦除</button>
             </div>
             <canvas id="bb-draw-canvas" width="640" height="320" class="bb-draw-canvas"></canvas>
           </div>
 
           <div style="display:flex; flex-direction:column; gap:8px;">
-            <label style="font-size:12px; color:var(--card-foreground); font-weight:600;">粉笔文字留言（最多 500 字）</label>
-            <textarea id="bb-text" class="bbs-textarea" style="flex:1; min-height:210px;" maxlength="500" placeholder="在教室黑板留句话吧...">${escapeHtml(board.text || "")}</textarea>
-            <div style="font-size:11px; color:var(--muted-foreground);">最后更新：${escapeHtml(board.updatedBy)}</div>
-            <button id="bb-save" class="btn btn-primary btn-sm">保存并同步到全服黑板</button>
+            <textarea id="bb-text" class="bbs-textarea" style="flex:1; min-height:210px;" maxlength="500" placeholder="写点什么...">${escapeHtml(board.text || "")}</textarea>
+            <div style="font-size:12.5px; font-weight:500; color:var(--muted-foreground);">${escapeHtml(board.updatedBy)}</div>
+            <button id="bb-save" class="btn btn-primary btn-sm">保存上墙</button>
           </div>
         </div>
       </div>
@@ -71,19 +70,19 @@ export function openBlackboardModal(opts: {
 
   const redraw = () => {
     const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    grad.addColorStop(0, "#1d3d2f");
-    grad.addColorStop(1, "#142c22");
+    grad.addColorStop(0, "#275442");
+    grad.addColorStop(1, "#1e4335");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    // Preview text subtly behind drawing
-    ctx.fillStyle = "rgba(244,255,248,0.45)";
-    ctx.font = "18px 'Microsoft YaHei', sans-serif";
+    // Preview handwritten chalk text behind drawing (FZFengYKSJ)
+    ctx.fillStyle = "#ffffff";
+    ctx.font = "bold 25px 'FZFengYKSJ', 'KaiTi', 'STKaiti', serif";
     const lines = textEl.value.split(/\r?\n/);
-    let y = 36;
+    let y = 40;
     for (const line of lines.slice(0, 8)) {
-      ctx.fillText(line.slice(0, 32), 20, y);
-      y += 26;
+      ctx.fillText(line.slice(0, 28), 22, y);
+      y += 32;
     }
 
     ctx.lineCap = "round";
@@ -208,14 +207,11 @@ export function openPhotoWallModal(opts: {
       <div class="modal-backdrop" id="pw-wall-bg">
         <div class="jb-card" style="width:min(900px, 94vw); max-height:88vh; display:flex; flex-direction:column; gap:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
-            <div>
-              <div class="jb-kicker">校园照片墙 · BBS 精选联动</div>
-              <div class="jb-card-title" style="font-size:19px; margin-top:4px;">校园精选照片墙</div>
-            </div>
+            <div class="jb-card-title" style="font-size:18px; margin:0;">校园照片墙</div>
             <div style="display:flex; gap:8px;">
-              <button id="pw-wall-refresh" class="btn btn-ghost btn-sm">刷新墙面</button>
-              <button id="pw-wall-bbs" class="btn btn-primary btn-sm" style="width:auto;">💬 去手机 BBS 看帖</button>
-              <button id="pw-wall-close" class="btn btn-ghost btn-sm">✕ 关闭</button>
+              <button id="pw-wall-refresh" class="btn btn-ghost btn-sm">刷新</button>
+              <button id="pw-wall-bbs" class="btn btn-primary btn-sm" style="width:auto;">${flatIcon("bbs", 15)} BBS</button>
+              <button id="pw-wall-close" class="btn btn-ghost btn-sm">关闭</button>
             </div>
           </div>
 
@@ -308,21 +304,24 @@ export function openRadioModal(opts: {
       <div class="modal-backdrop" id="radio-bg">
         <div class="jb-card" style="width:min(440px, 90vw); display:flex; flex-direction:column; gap:12px;">
           <div style="display:flex; justify-content:space-between; align-items:center;">
-            <div class="jb-card-title" style="font-size:17px;">校园广播站</div>
+            <div style="display:flex; align-items:center; gap:8px;">
+              ${flatIcon("radio", 20)}
+              <div class="jb-card-title" style="font-size:17px; margin:0;">2F 放送室</div>
+            </div>
             <button id="radio-close" class="btn btn-ghost btn-sm" title="关闭 [ESC]">✕</button>
           </div>
 
           <div class="radio-now-card">
             <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
               <div style="font-size:15px; font-weight:700; color:var(--card-foreground);">${escapeHtml(activeTrack.title)}</div>
-              <span style="font-size:11px; color:var(--primary); font-weight:600;">${state.playing ? "播放中" : "已暂停"}</span>
+              <span style="font-size:11px; color:var(--primary); font-weight:600;">${state.playing ? "放送中" : "已暂停"}</span>
             </div>
             <div style="display:flex; gap:8px; align-items:center; margin-top:10px;">
               <button id="radio-toggle-play" class="btn btn-primary btn-sm" style="width:auto;">
-                ${state.playing ? "⏸ 暂停" : "▶ 播放"}
+                ${state.playing ? "暂停" : "播放"}
               </button>
               <button id="radio-mute" class="btn btn-ghost btn-sm">
-                ${radioEngine.isMuted() ? "🔇" : "🔊"}
+                ${radioEngine.isMuted() ? flatIcon("volumeOff", 16) : flatIcon("volumeOn", 16)}
               </button>
               <input id="radio-vol" type="range" min="0" max="100" value="${volValue}" style="flex:1; accent-color:var(--primary);" />
             </div>

@@ -581,7 +581,7 @@ async function enterCampusWorld(): Promise<void> {
             : "drum";
       const roomKey = spot.roomKey || spot.roomId || "room";
       const itemId = spot.itemId || spot.id;
-      const icon = instKind === "piano" ? "🎹" : instKind === "guitar" ? "🎸" : "🥁";
+      const icon = instKind === "piano" ? "♪" : instKind === "guitar" ? "♫" : "♩";
 
       activeModal = true;
       mainHudEl.style.display = "none";
@@ -1080,6 +1080,10 @@ async function enterCampusWorld(): Promise<void> {
   phoneOverlay = new CharacterPhoneOverlay({
     rootEl: phoneRoot,
     user: currentUser,
+    getHudTelemetry: () => ({
+      floor: world?.getLocalPose().floor ?? 1,
+      onlineCount: world?.getOnlineCount() ?? 1,
+    }),
     onOpenCamera: () => openCameraMode(),
     onOpenMap: () => {
       phoneOverlay?.close();
@@ -1178,7 +1182,7 @@ async function enterCampusWorld(): Promise<void> {
       world?.applyPlayerInstrumentState(ev.qq, ev.instrument, ev.roomKey, ev.itemId);
     },
     onInstrumentNote: (ev) => {
-      const icon = ev.instrument === "piano" ? "🎵" : ev.instrument === "guitar" ? "🎸" : "🥁";
+      const icon = ev.instrument === "piano" ? "♪" : ev.instrument === "guitar" ? "♫" : "♩";
       const dist = world?.pulsePlayerInstrument(ev.qq, icon) ?? 999;
       sharedInstrumentSynth.playRemoteNote(ev.instrument, ev.noteId, ev.freq, dist);
     },

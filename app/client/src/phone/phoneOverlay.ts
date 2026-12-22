@@ -13,8 +13,10 @@ import {
   resetInstrumentBindings,
   setInstrumentBinding,
 } from "../campus/instrumentModal";
+import { getCachedOnagawaWeather } from "../campus/skyAndLighting";
 import { ContactsView } from "../portal/contactsView";
 import type { DirectMessage, InstrumentKind, UserProfile } from "../types";
+import { instrumentFlatIcon, weatherFlatIcon } from "../ui/flatIcons";
 import { getJstTimeParts } from "../ui/jstClock";
 
 export type PhoneAppId = "home" | "album" | "bbs" | "contacts" | "settings";
@@ -22,6 +24,7 @@ export type PhoneAppId = "home" | "album" | "bbs" | "contacts" | "settings";
 export interface PhoneOverlayOptions {
   rootEl: HTMLElement;
   user: UserProfile;
+  getHudTelemetry?: () => { floor: number; onlineCount: number };
   onOpenCamera: () => void;
   onOpenMap: () => void;
   onVisibilityChange: (open: boolean) => void;
@@ -29,21 +32,20 @@ export interface PhoneOverlayOptions {
 }
 
 const KEYBIND_LIST: Array<[string, string]> = [
-  ["W A S D / 方向键", "移动"],
-  ["Shift", "奔跑 / 轮盘切换表情动作"],
+  ["W A S D", "移动"],
+  ["Shift", "奔跑 / 切换轮盘"],
   ["Space", "跳跃"],
-  ["鼠标 / 滑屏", "转动视角"],
-  ["E", "场景 / 物品交互（开关门 / 广播终端 / 黑板等）"],
-  ["R", "座椅与床位交互（坐下 / 躺下 / 起身）"],
-  ["F", "室内装修（开放装修房间内）"],
-  ["G", "好友双人互动"],
-  ["C", "表情 / 动作轮盘（滚轮+Enter / 1–5）"],
-  ["T / Enter", "聊天输入"],
+  ["E", "场景与物品交互"],
+  ["R", "就座 / 起身"],
+  ["F", "室内装修"],
+  ["G", "双人互动"],
+  ["C", "表情 / 动作轮盘"],
+  ["T / Enter", "聊天"],
   ["Ctrl + T", "完整聊天频道"],
-  ["Tab", "打开 / 收起手机"],
-  ["1 – 6", "手机快捷进入应用"],
-  ["M", "完整地图（平面 / 3D）"],
-  ["Esc", "释放鼠标 / 返回 / 退出"],
+  ["Tab", "手机"],
+  ["1 – 6", "手机应用快捷"],
+  ["M", "校园地图"],
+  ["Esc", "返回 / 退出"],
 ];
 
 const THEME_KEY = "chitosei_jb_theme_v1";
@@ -313,72 +315,150 @@ export class CharacterPhoneOverlay {
 
   private renderHome(screen: HTMLElement): void {
     const jst = getJstTimeParts();
+    const weather = getCachedOnagawaWeather();
+    const telemetry = this.opts.getHudTelemetry?.() ?? { floor: 1, onlineCount: 1 };
+    const tempText = weather ? `${weather.temperatureC.toFixed(1)}°C` : "--°C";
+    const condText = weather ? weather.weatherLabel : "多云";
+    const weatherKind = weather ? weather.weather : "cloudy";
+
     const apps = [
       {
         key: "1",
         id: "camera",
         name: "相机",
-        bg: "#3b4c63",
-        svg: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>`,
+        bg: "#111111",
+        light: false,
+        svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="6" width="20" height="14"/><path d="M8 6L10 3H14L16 6"/><circle cx="12" cy="13" r="4"/><circle cx="18" cy="9.5" r="1.2" fill="#FACC15" stroke="none"/></svg>`,
       },
       {
         key: "2",
         id: "album",
         name: "相册",
-        bg: "#57738f",
-        svg: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>`,
+        bg: "#FACC15",
+        light: true,
+        svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16"/><circle cx="8.5" cy="9" r="1.5" fill="currentColor" stroke="none"/><polyline points="3,17 9,11 14,15 17,12 21,17"/></svg>`,
       },
       {
         key: "3",
         id: "map",
         name: "地图",
-        bg: "#4a7268",
-        svg: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/></svg>`,
+        bg: "#1D4ED8",
+        light: false,
+        svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><path d="M12 2C8.1 2 5 5.1 5 9c0 5.2 7 13 7 13s7-7.8 7-13c0-3.9-3.1-7-7-7z"/><circle cx="12" cy="9" r="2.6" fill="#FACC15" stroke="none"/></svg>`,
       },
       {
         key: "4",
         id: "bbs",
         name: "BBS",
-        bg: "#466384",
-        svg: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>`,
+        bg: "#FFFFFF",
+        light: true,
+        svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="13"/><polyline points="7,17 7,21 12,17"/><line x1="7" y1="8.5" x2="17" y2="8.5" stroke="#1D4ED8"/><line x1="7" y1="12.5" x2="14" y2="12.5"/></svg>`,
       },
       {
         key: "5",
         id: "contacts",
         name: "通讯录",
-        bg: "#5d6c7e",
-        svg: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>`,
+        bg: "#D93829",
+        light: false,
+        svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/></svg>`,
       },
       {
         key: "6",
         id: "settings",
         name: "设置",
-        bg: "#535861",
-        svg: `<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>`,
+        bg: "#3A3A3A",
+        light: false,
+        svg: `<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><circle cx="12" cy="12" r="3.5"/><circle cx="12" cy="12" r="7.5" stroke-dasharray="3.5 3.5"/></svg>`,
       },
     ];
 
     screen.innerHTML = `
-      <div class="phone-home-os">
-        <div class="phone-home-clock">
-          <div id="phone-home-time" class="phone-clock-big">${jst.hhmm}</div>
-          <div id="phone-home-date" class="phone-clock-date">${jst.dateLabel}</div>
+      <div class="phone-mondrian">
+        <!-- Top Strip: Red Block + PURE-WHITE Weather/Online/Floor Cell + Yellow Block -->
+        <div class="pm-row pm-top-band">
+          <div class="pm-red" style="width:42px;flex-shrink:0;"></div>
+          <div class="pm-white pm-weather-cell">
+            <div class="pm-weather-line">
+              <span class="pm-weather-left">
+                ${weatherFlatIcon(weatherKind, 20)}
+                <span>女川町 ${tempText}</span>
+              </span>
+              <span class="pm-mono-tag" style="color:#858585;">5G</span>
+            </div>
+            <div class="pm-weather-line">
+              <span class="pm-weather-sub">
+                <span class="pm-online-sq"></span>
+                <span>${condText} · ${telemetry.onlineCount} 人在线</span>
+              </span>
+              <span class="pm-mono-tag">${telemetry.floor}F</span>
+            </div>
+          </div>
+          <div class="pm-yellow" style="width:66px;flex-shrink:0;"></div>
         </div>
 
-        <div class="phone-os-grid">
-          ${apps
-            .map(
-              (a) => `
-            <button type="button" class="phone-os-app" data-os-app="${a.id}">
-              <span class="phone-os-icon" style="background:${a.bg};">
-                ${a.svg}
-                <span class="phone-os-key">${a.key}</span>
-              </span>
-              <span class="phone-os-label">${a.name}</span>
-            </button>
-          `,
-            )
-            .join("")}
+        <!-- Clock & Date Band: Pure-White Clock & Date Cells + Mondrian Color Blocks -->
+        <div class="pm-row pm-clock-band">
+          <div class="pm-col" style="flex:1.85;">
+            <div class="pm-white pm-clock-cell">
+              <div id="phone-home-time" class="phone-clock-big">${jst.hhmm}</div>
+            </div>
+            <div class="pm-row" style="height:44px;flex-shrink:0;">
+              <div class="pm-yellow" style="width:42px;flex-shrink:0;"></div>
+              <div class="pm-white pm-date-cell">
+                <span id="phone-home-date" class="phone-clock-date">${jst.dateLabel}</span>
+              </div>
+            </div>
+          </div>
+          <div class="pm-col" style="flex:1;">
+            <div class="pm-blue" style="height:68px;flex-shrink:0;"></div>
+            <div class="pm-row" style="flex:1;">
+              <div class="pm-grey" style="flex:1.5;"></div>
+              <div class="pm-black" style="flex:1;"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- App List Band: Slender Left Accent + Spacious PURE-WHITE 6-App Metro Panel -->
+        <div class="pm-row pm-apps-band">
+          <div class="pm-col" style="width:22px;flex-shrink:0;">
+            <div class="pm-grey" style="flex:1.5;"></div>
+            <div class="pm-blue" style="flex:1.2;"></div>
+            <div class="pm-white" style="flex:1;"></div>
+          </div>
+          <div class="pm-white pm-apps-panel">
+            <div class="phone-os-grid">
+              ${apps
+                .map(
+                  (a) => `
+                <button type="button" class="phone-os-app" data-os-app="${a.id}">
+                  <span class="phone-os-icon ${a.light ? "light-tile" : ""}" style="background:${a.bg};">
+                    ${a.svg}
+                    <span class="phone-os-key">${a.key}</span>
+                  </span>
+                  <span class="phone-os-label">${a.name}</span>
+                </button>
+              `,
+                )
+                .join("")}
+            </div>
+          </div>
+        </div>
+
+        <!-- Bottom Pure Abstract Mondrian Composition (Zero Information Below Apps) -->
+        <div class="pm-row pm-bottom-art" aria-hidden="true">
+          <div class="pm-red" style="flex:1.15;"></div>
+          <div class="pm-col" style="flex:1.15;">
+            <div class="pm-white" style="flex:1.2;"></div>
+            <div class="pm-yellow" style="flex:1;"></div>
+          </div>
+          <div class="pm-col" style="flex:0.75;">
+            <div class="pm-black" style="flex:1.2;"></div>
+            <div class="pm-grey" style="flex:1;"></div>
+          </div>
+          <div class="pm-col" style="flex:1.35;">
+            <div class="pm-blue" style="flex:2;"></div>
+            <div class="pm-white" style="flex:1;"></div>
+          </div>
         </div>
       </div>
     `;
@@ -492,9 +572,9 @@ export class CharacterPhoneOverlay {
 
     const isDark = document.documentElement.classList.contains("dark");
     const instTabs: Array<{ id: InstrumentKind; label: string }> = [
-      { id: "piano", label: "🎹 钢琴" },
-      { id: "guitar", label: "🎸 吉他" },
-      { id: "drum", label: "🥁 架子鼓" },
+      { id: "piano", label: `${instrumentFlatIcon("piano", 15)}<span>钢琴</span>` },
+      { id: "guitar", label: `${instrumentFlatIcon("guitar", 15)}<span>吉他</span>` },
+      { id: "drum", label: `${instrumentFlatIcon("drum", 15)}<span>鼓组</span>` },
     ];
     const items = getInstrumentKeybindItems(this.settingsInstTab);
 
@@ -509,8 +589,8 @@ export class CharacterPhoneOverlay {
         </div>
 
         <div class="ps-section-head" style="margin-top:16px;">
-          <div class="ps-section-title" style="margin:0;">乐器键位自定义</div>
-          <button id="ps-inst-reset" class="ps-mini-link" type="button">恢复默认</button>
+          <div class="ps-section-title" style="margin:0;">乐器键位</div>
+          <button id="ps-inst-reset" class="ps-mini-link" type="button">重置</button>
         </div>
         <div class="ps-inst-tabs">
           ${instTabs
@@ -520,13 +600,11 @@ export class CharacterPhoneOverlay {
             )
             .join("")}
         </div>
-        <div class="ps-inst-tip">
-          ${
-            this.rebindTarget
-              ? `请按下键盘任意键以绑定「${this.rebindTarget.label}」（按 ESC 取消）`
-              : "点击右侧键帽后按下新按键即可改键，同乐器冲突键会自动互换"
-          }
-        </div>
+        ${
+          this.rebindTarget
+            ? `<div class="ps-inst-tip">按下新按键绑定「${this.rebindTarget.label}」（ESC 取消）</div>`
+            : ""
+        }
         <div class="ps-key-list ps-inst-key-list">
           ${items
             .map((it) => {

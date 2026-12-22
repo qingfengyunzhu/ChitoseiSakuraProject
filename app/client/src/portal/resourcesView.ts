@@ -46,7 +46,7 @@ export async function renderResourcesView(container: HTMLElement): Promise<void>
             (p) => `
           <div class="res-card">
             <div class="res-card-top">
-              <div class="res-icon">${iconSvg(p.id)}</div>
+              <div class="res-icon ${p.id === "windows" ? "windows" : "android"}">${iconSvg(p.id)}</div>
               <div>
                 <div class="res-name">${escapeHtml(p.name)}</div>
                 <div class="res-arch">${escapeHtml(p.arch)} · ${escapeHtml(p.size)}</div>
@@ -57,7 +57,7 @@ export async function renderResourcesView(container: HTMLElement): Promise<void>
               ${
                 p.url
                   ? `<a class="btn btn-primary" href="${escapeHtml(p.url)}" target="_blank" rel="noopener noreferrer">下载客户端</a>`
-                  : `<button class="btn btn-ghost" disabled>暂未配置外链</button>`
+                  : `<button class="btn btn-ghost" disabled>暂未开放</button>`
               }
             </div>
           </div>

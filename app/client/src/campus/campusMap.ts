@@ -84,12 +84,17 @@ function drawFittedRoomLabel(
   const lineH = fontSize * 1.16;
   const startY = cy - ((lines.length - 1) * lineH) * 0.5;
 
-  ctx.font = `600 ${fontSize.toFixed(2)}px system-ui, "Microsoft YaHei", sans-serif`;
+  ctx.font = `700 ${fontSize.toFixed(2)}px "FZPinShangHei", "方正品尚黑简体", "Microsoft YaHei", sans-serif`;
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillStyle = "#263c54";
+  ctx.lineJoin = "round";
+  ctx.lineWidth = Math.max(1.5, fontSize * 0.24);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.88)";
+  ctx.fillStyle = "#111111";
   for (let i = 0; i < lines.length; i++) {
-    ctx.fillText(lines[i], cx, startY + i * lineH);
+    const ly = startY + i * lineH;
+    ctx.strokeText(lines[i], cx, ly);
+    ctx.fillText(lines[i], cx, ly);
   }
 }
 
@@ -137,7 +142,7 @@ function decodeBase64Bytes(b64: string): Uint8Array {
 }
 
 /**
- * Pre-renders clean flat Japan Blues architectural floorplans for 1F, 2F, and 3F
+ * Pre-renders crisp Mondrian Flat architectural floorplans for 1F–4F
  * onto offscreen canvases so minimap & full map draw smoothly at 60 FPS.
  */
 export class CampusFloorplanSurface {
@@ -183,7 +188,7 @@ export class CampusFloorplanSurface {
       : null;
     const s = this.scale;
 
-    ctx.fillStyle = fnum === 1 ? "#ecebe4" : "#e3e5e8";
+    ctx.fillStyle = fnum === 1 ? "#e6e6e6" : "#dedede";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
     if (grid && roomGrid) {
@@ -195,18 +200,18 @@ export class CampusFloorplanSurface {
 
           let fill = "";
           if (rid > 0) {
-            fill = "#d3e2ef";
+            fill = "#ffffff";
           } else if (cid === ct.corridor || (ct.skybridge !== undefined && cid === ct.skybridge)) {
-            fill = "#faf9f5";
+            fill = "#f2f2f2";
           } else if (cid === ct.stair) {
-            fill = "#b8cbe0";
+            fill = "#dbeafe";
           } else if (ct.atrium !== undefined && cid === ct.atrium) {
-            fill = "#d8dce2";
+            fill = "#dcdcdc";
           } else if (fnum === 1) {
-            if (cid === ct.courtyard) fill = "#dfe8df";
-            else if (cid === ct.road) fill = "#e3e1d8";
-            else if (cid === ct.parking) fill = "#d8d8d2";
-            else if (cid === ct.orange_l || cid === ct.orange_d) fill = "#d6d3c9";
+            if (cid === ct.courtyard) fill = "#ececec";
+            else if (cid === ct.road) fill = "#e0e0e0";
+            else if (cid === ct.parking) fill = "#d4d4d4";
+            else if (cid === ct.orange_l || cid === ct.orange_d) fill = "#d8d8d8";
           }
 
           if (fill) {
@@ -236,18 +241,18 @@ export class CampusFloorplanSurface {
         ctx.fillRect(x, y, w, h);
         if (stroke) {
           ctx.strokeStyle = stroke;
-          ctx.lineWidth = 1.2;
+          ctx.lineWidth = 1.3;
           ctx.strokeRect(x, y, w, h);
         }
         return { x, y, w, h };
       };
 
       if (fnum === 1) {
-        const pgRect = drawZoneRect(ob.playground, "#d5e4cf");
+        const pgRect = drawZoneRect(ob.playground, "#ededed", "#262626");
         if (pgRect) {
-          // Subtle athletic running track ring
-          ctx.strokeStyle = "#d4a595";
-          ctx.lineWidth = Math.max(4, s * 2.2);
+          // Crisp Vermilion-accented athletic running track ring
+          ctx.strokeStyle = "rgba(217, 56, 41, 0.72)";
+          ctx.lineWidth = Math.max(4, s * 2.0);
           const padX = pgRect.w * 0.14;
           const padY = pgRect.h * 0.13;
           const rw = Math.max(4, pgRect.w - padX * 2);
@@ -257,22 +262,22 @@ export class CampusFloorplanSurface {
           ctx.roundRect(pgRect.x + padX, pgRect.y + padY, rw, rh, rad);
           ctx.stroke();
         }
-        drawZoneRect(ob.gym_1_corridor, "#faf9f5", "#5a7496");
-        drawZoneRect(ob.gym_1, "#d3e2ef", "#5a7496");
-        drawZoneRect(ob.playground_shed, "#d3e2ef", "#5a7496");
+        drawZoneRect(ob.gym_1_corridor, "#f2f2f2", "#262626");
+        drawZoneRect(ob.gym_1, "#ffffff", "#111111");
+        drawZoneRect(ob.playground_shed, "#ffffff", "#111111");
       }
 
       if (ob.museum && fnum >= 1 && fnum <= (ob.museum.maxFloor ?? 2)) {
-        drawZoneRect(ob.museum, "#d3e2ef", "#5a7496");
+        drawZoneRect(ob.museum, "#ffffff", "#111111");
       }
       if (ob.observatory && fnum >= 1 && fnum <= (ob.observatory.maxFloor ?? 4)) {
         const obsRect = drawZoneRect(
           ob.observatory,
-          fnum === 4 ? "#d9e8e3" : "#d3e2ef",
-          "#5a7496",
+          fnum === 4 ? "#f4f6ff" : "#ffffff",
+          "#111111",
         );
         if (fnum === 4 && obsRect) {
-          // Draw subtle verdigris dome circle outline on 4F rooftop terrace
+          // Royal Blue dome circle outline on 4F rooftop terrace
           const domeCenter = this.worldToPixel(
             0.5 * (ob.observatory.minX + ob.observatory.maxX) - 0.75,
             0.5 * (ob.observatory.minZ + ob.observatory.maxZ),
@@ -280,10 +285,10 @@ export class CampusFloorplanSurface {
           const domeRad = (3.45 / this.meta.cell_m) * s;
           ctx.beginPath();
           ctx.arc(domeCenter.px, domeCenter.py, domeRad, 0, Math.PI * 2);
-          ctx.fillStyle = "rgba(92, 138, 125, 0.24)";
+          ctx.fillStyle = "rgba(29, 78, 216, 0.16)";
           ctx.fill();
-          ctx.strokeStyle = "#4f7a6e";
-          ctx.lineWidth = 1.4;
+          ctx.strokeStyle = "#1d4ed8";
+          ctx.lineWidth = 1.6;
           ctx.stroke();
         }
       }
@@ -291,9 +296,9 @@ export class CampusFloorplanSurface {
 
     // Crisp wall segments for this floor
     if (this.meta.walls && this.meta.walls.length > 0) {
-      ctx.strokeStyle = "#485a70";
-      ctx.lineWidth = Math.max(1.5, s * 0.28);
-      ctx.lineCap = "round";
+      ctx.strokeStyle = "#111111";
+      ctx.lineWidth = Math.max(1.6, s * 0.3);
+      ctx.lineCap = "square";
       ctx.beginPath();
       for (const w of this.meta.walls) {
         if ((w.floor || 1) !== fnum) continue;
@@ -306,7 +311,7 @@ export class CampusFloorplanSurface {
     }
 
     // Room outlines for this floor (skip phantom internal lines for open-plan Library & Seminar zones!)
-    ctx.strokeStyle = "#5a7496";
+    ctx.strokeStyle = "#262626";
     ctx.lineWidth = 1.2;
     for (const rm of this.meta.rooms) {
       if ((rm.floor || 1) !== fnum) continue;
@@ -364,7 +369,7 @@ export class CampusMinimap {
     const pose = this.world.getLocalPose();
     const curFloor = pose.floor || 1;
 
-    ctx.fillStyle = curFloor === 1 ? "#ecebe4" : "#e3e5e8";
+    ctx.fillStyle = curFloor === 1 ? "#e6e6e6" : "#dedede";
     ctx.fillRect(0, 0, w, h);
 
     const { px, py } = this.surface.worldToPixel(pose.x, pose.z);
@@ -375,10 +380,6 @@ export class CampusMinimap {
     ctx.scale(zoom, zoom);
     ctx.drawImage(this.surface.getCanvas(curFloor), 0, 0);
 
-    ctx.font = "600 7.2px system-ui, sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillStyle = "#2f4258";
     for (const rm of this.surface.meta.rooms) {
       if ((rm.floor || 1) !== curFloor) continue;
       const b = rm.bounds_three;
@@ -387,12 +388,12 @@ export class CampusMinimap {
       const rw = Math.abs(br.px - tl.px);
       const rh = Math.abs(br.py - tl.py);
       const rp = this.surface.worldToPixel(rm.center[0], rm.center[2]);
-      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, 6.8, 3.6);
+      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, 7.6, 4.1);
     }
-    drawOpenStandaloneLabels(ctx, this.surface, curFloor, 7.6, 3.8);
+    drawOpenStandaloneLabels(ctx, this.surface, curFloor, 8.4, 4.4);
     ctx.restore();
 
-    // Player heading cone & dot at center
+    // Player heading cone (Royal Blue) & directional arrow (Vermilion Red) at center
     const dirX = Math.sin(pose.rotY);
     const dirY = Math.cos(pose.rotY);
     const angle = Math.atan2(dirY, dirX);
@@ -403,35 +404,35 @@ export class CampusMinimap {
 
     ctx.beginPath();
     ctx.moveTo(0, 0);
-    ctx.arc(0, 0, 22, -0.45, 0.45);
+    ctx.arc(0, 0, 23, -0.45, 0.45);
     ctx.closePath();
-    ctx.fillStyle = "rgba(74, 107, 142, 0.28)";
+    ctx.fillStyle = "rgba(29, 78, 216, 0.22)";
     ctx.fill();
 
     ctx.beginPath();
-    ctx.moveTo(7, 0);
-    ctx.lineTo(-4.5, -4.5);
+    ctx.moveTo(7.5, 0);
+    ctx.lineTo(-4.8, -4.8);
     ctx.lineTo(-2.5, 0);
-    ctx.lineTo(-4.5, 4.5);
+    ctx.lineTo(-4.8, 4.8);
     ctx.closePath();
-    ctx.fillStyle = "#35557a";
+    ctx.fillStyle = "#d93829";
     ctx.fill();
     ctx.strokeStyle = "#ffffff";
-    ctx.lineWidth = 1.4;
+    ctx.lineWidth = 1.5;
     ctx.stroke();
     ctx.restore();
 
-    // Crisp floor pill in top-left corner of minimap
-    ctx.fillStyle = "rgba(255,255,255,0.88)";
-    ctx.fillRect(6, 6, 26, 16);
-    ctx.strokeStyle = "rgba(72,90,112,0.35)";
+    // Mondrian Royal Blue floor badge in top-left corner of minimap
+    ctx.fillStyle = "#1d4ed8";
+    ctx.fillRect(6, 6, 30, 18);
+    ctx.strokeStyle = "#111111";
     ctx.lineWidth = 1;
-    ctx.strokeRect(6, 6, 26, 16);
-    ctx.fillStyle = "#263c54";
-    ctx.font = "700 10px ui-monospace, monospace";
+    ctx.strokeRect(6, 6, 30, 18);
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '700 11px "FZPinShangHei", ui-monospace, monospace';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(`${curFloor}F`, 19, 14.5);
+    ctx.fillText(`${curFloor}F`, 21, 15.5);
 
     ctx.restore();
   }
@@ -690,7 +691,7 @@ export class CampusFullMapOverlay {
     ctx.save();
     ctx.scale(dpr, dpr);
 
-    ctx.fillStyle = this.viewFloor === 1 ? "#e6e4dc" : "#dde0e5";
+    ctx.fillStyle = this.viewFloor === 1 ? "#e5e5e5" : "#dcdcdc";
     ctx.fillRect(0, 0, w, h);
 
     ctx.save();
@@ -699,7 +700,7 @@ export class CampusFullMapOverlay {
     ctx.drawImage(this.opts.surface.getCanvas(this.viewFloor), 0, 0);
 
     // Room labels for active floor (dynamically sized & wrapped to fit strictly inside each room!)
-    const maxFont = Math.max(6.4, 9.2 / Math.sqrt(this.zoom));
+    const maxFont = Math.max(7.2, 10.6 / Math.sqrt(this.zoom));
     for (const rm of this.opts.surface.meta.rooms) {
       if ((rm.floor || 1) !== this.viewFloor) continue;
       const b = rm.bounds_three;
@@ -708,17 +709,17 @@ export class CampusFullMapOverlay {
       const rw = Math.abs(br.px - tl.px);
       const rh = Math.abs(br.py - tl.py);
       const rp = this.opts.surface.worldToPixel(rm.center[0], rm.center[2]);
-      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, maxFont, 3.2);
+      drawFittedRoomLabel(ctx, rm.name, rp.px, rp.py, rw, rh, maxFont, 3.8);
     }
     drawOpenStandaloneLabels(
       ctx,
       this.opts.surface,
       this.viewFloor,
-      Math.max(8.8, 12.0 / Math.sqrt(this.zoom)),
-      4.0,
+      Math.max(9.6, 13.0 / Math.sqrt(this.zoom)),
+      4.4,
     );
 
-    // Player marker (shown brightly on player's current floor, faint outline on other floors)
+    // Player marker (Vermilion Red arrow + Royal Blue heading cone on player's current floor)
     const pose = this.opts.world.getLocalPose();
     const { px, py } = this.opts.surface.worldToPixel(pose.x, pose.z);
     const angle = Math.atan2(Math.cos(pose.rotY), Math.sin(pose.rotY));
@@ -727,12 +728,18 @@ export class CampusFullMapOverlay {
     ctx.rotate(angle);
     ctx.globalAlpha = (pose.floor || 1) === this.viewFloor ? 1.0 : 0.35;
     ctx.beginPath();
-    ctx.moveTo(9 / this.zoom + 3, 0);
-    ctx.lineTo(-6 / this.zoom - 2, -6 / this.zoom - 2);
-    ctx.lineTo(-3 / this.zoom - 1, 0);
-    ctx.lineTo(-6 / this.zoom - 2, 6 / this.zoom + 2);
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, 22 / this.zoom + 6, -0.45, 0.45);
     ctx.closePath();
-    ctx.fillStyle = "#2b4d73";
+    ctx.fillStyle = "rgba(29, 78, 216, 0.22)";
+    ctx.fill();
+    ctx.beginPath();
+    ctx.moveTo(9 / this.zoom + 3.5, 0);
+    ctx.lineTo(-6 / this.zoom - 2.2, -6 / this.zoom - 2.2);
+    ctx.lineTo(-3 / this.zoom - 1, 0);
+    ctx.lineTo(-6 / this.zoom - 2.2, 6 / this.zoom + 2.2);
+    ctx.closePath();
+    ctx.fillStyle = "#d93829";
     ctx.fill();
     ctx.strokeStyle = "#ffffff";
     ctx.lineWidth = 2 / this.zoom;

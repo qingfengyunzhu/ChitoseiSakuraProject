@@ -190,6 +190,16 @@ export class CampusInteractables {
         seatRotY: ch.rotY,
       });
     }
+
+    // Re-render all 3D chalkboards once custom web fonts (FZFengYKSJ / FZPinShangHei) finish loading
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        for (const [roomId] of this.blackboardCanvases) {
+          const data = this.blackboardsData.get(roomId);
+          if (data) this.drawBlackboardCanvas(roomId, data);
+        }
+      });
+    }
   }
 
   private buildDoorLeafMesh(
@@ -358,7 +368,13 @@ export class CampusInteractables {
     frame.position.set(x, floorY + 1.63, z);
     frame.rotation.y = -Math.PI / 2; // Front faces -X (toward class desks)
 
-    const boardMat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85 });
+    const boardMat = new THREE.MeshStandardMaterial({
+      map: texture,
+      emissive: new THREE.Color(0xffffff),
+      emissiveMap: texture,
+      emissiveIntensity: 0.65,
+      roughness: 0.85,
+    });
     const surface = new THREE.Mesh(new THREE.PlaneGeometry(3.74, 1.32), boardMat);
     frame.add(surface);
     this.group.add(frame);
@@ -432,7 +448,7 @@ export class CampusInteractables {
     return (
       this.blackboardsData.get(roomId) || {
         roomId,
-        roomName: `${roomId} 黑板`,
+        roomName: "教室黑板",
         text: "",
         strokes: [],
         updatedBy: "值日生",
@@ -444,45 +460,57 @@ export class CampusInteractables {
   private drawBlackboardCanvas(roomId: string, data: BlackboardData): void {
     const entry = this.blackboardCanvases.get(roomId);
     if (!entry) return;
+    if (!this.blackboardsData.has(roomId)) {
+      this.blackboardsData.set(roomId, data);
+    }
     const { canvas, texture } = entry;
     const ctx = canvas.getContext("2d")!;
 
     const grad = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
-    grad.addColorStop(0, "#1d3d2f");
-    grad.addColorStop(1, "#142c22");
+    grad.addColorStop(0, "#275442");
+    grad.addColorStop(1, "#1e4335");
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
 
-    ctx.strokeStyle = "rgba(255,255,255,0.22)";
-    ctx.lineWidth = 2;
+    ctx.strokeStyle = "rgba(255,255,255,0.42)";
+    ctx.lineWidth = 3;
     ctx.strokeRect(20, 20, canvas.width - 40, canvas.height - 40);
 
-    ctx.fillStyle = "rgba(205, 240, 224, 0.88)";
-    ctx.font = "bold 28px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(`✦ ${data.roomName}`, 42, 66);
+    const hasCleanRoomName = Boolean(data.roomName && !/^decor_bb_/i.test(data.roomName));
+    if (hasCleanRoomName) {
+      ctx.fillStyle = "#e6fff2";
+      ctx.font = "700 30px 'FZPinShangHei', 'Microsoft YaHei', sans-serif";
+      ctx.fillText(data.roomName, 44, 68);
+    }
 
-    ctx.fillStyle = "rgba(255, 255, 255, 0.58)";
-    ctx.font = "20px 'Microsoft YaHei', sans-serif";
-    ctx.fillText(`最后更新：${data.updatedBy}`, canvas.width - 310, 64);
+    ctx.fillStyle = "rgba(255, 255, 255, 0.88)";
+    ctx.font = "600 22px 'FZPinShangHei', 'Microsoft YaHei', sans-serif";
+    ctx.textAlign = "right";
+    ctx.fillText(data.updatedBy || "", canvas.width - 44, 66);
+    ctx.textAlign = "left";
 
-    ctx.fillStyle = "#f4fff8";
-    ctx.font = "30px 'Microsoft YaHei', sans-serif";
+    ctx.save();
+    ctx.fillStyle = "#ffffff";
+    ctx.shadowColor = "rgba(255, 255, 255, 0.32)";
+    ctx.shadowBlur = 2;
+    ctx.font = "bold 42px 'FZFengYKSJ', 'KaiTi', 'STKaiti', serif";
     const lines = (data.text || "").split(/\r?\n/);
-    let y = 124;
+    let y = 132;
     for (const rawLine of lines) {
-      for (let i = 0; i < Math.max(1, rawLine.length); i += 28) {
-        if (y > canvas.height - 44) break;
-        ctx.fillText(rawLine.slice(i, i + 28), 46, y);
-        y += 42;
+      for (let i = 0; i < Math.max(1, rawLine.length); i += 24) {
+        if (y > canvas.height - 40) break;
+        ctx.fillText(rawLine.slice(i, i + 24), 46, y);
+        y += 50;
       }
     }
+    ctx.restore();
 
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
     for (const stroke of data.strokes || []) {
       if (stroke.points.length < 2) continue;
       ctx.strokeStyle = stroke.color || "#ffffff";
-      ctx.lineWidth = stroke.width || 4;
+      ctx.lineWidth = Math.max(5, stroke.width || 5);
       ctx.beginPath();
       ctx.moveTo(stroke.points[0][0] * canvas.width, stroke.points[0][1] * canvas.height);
       for (let i = 1; i < stroke.points.length; i++) {
@@ -630,7 +658,13 @@ export class CampusInteractables {
         frame.rotation.y = bb.rotY;
         frame.userData.boardKey = bb.boardKey;
 
-        const boardMat = new THREE.MeshStandardMaterial({ map: texture, roughness: 0.85 });
+        const boardMat = new THREE.MeshStandardMaterial({
+          map: texture,
+          emissive: new THREE.Color(0xffffff),
+          emissiveMap: texture,
+          emissiveIntensity: 0.65,
+          roughness: 0.85,
+        });
         const surface = new THREE.Mesh(new THREE.PlaneGeometry(3.62, 1.28), boardMat);
         frame.add(surface);
         this.group.add(frame);
