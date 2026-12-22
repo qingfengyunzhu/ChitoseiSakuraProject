@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { WebGPURenderer } from "three/webgpu";
 import { DRACOLoader } from "three/examples/jsm/loaders/DRACOLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
@@ -170,10 +169,7 @@ export class CampusWorld {
   private readonly nameplateLayer: HTMLElement;
   private readonly callbacks: WorldCallbacks;
 
-  private readonly renderer: WebGPURenderer;
-  private rendererReady = false;
-  private readonly rendererInitPromise: Promise<void>;
-  private backendName: "WebGPU" | "WebGL2" = "WebGPU";
+  private readonly renderer: THREE.WebGLRenderer;
   private readonly scene = new THREE.Scene();
   private readonly camera: THREE.PerspectiveCamera;
   private readonly gltfLoader: GLTFLoader;
@@ -207,7 +203,6 @@ export class CampusWorld {
   private interactables: CampusInteractables | null = null;
   private decorManager: CampusDecorManager | null = null;
   private avatars = new Map<string, CharacterAvatar>();
-  private readonly remoteShadowPos = new Map<string, THREE.Vector3>();
   private localQq = "";
   private wcMirrorsMeta: WcMirrorMeta[] = [];
   private wcMirrorReflector: Reflector | null = null;
@@ -264,6 +259,7 @@ export class CampusWorld {
   private syncAccumulator = 0;
   private clock = new THREE.Clock();
   private elapsedSec = 0;
+  private rafId = 0;
   private disposed = false;
 
   // Camera Photo Mode state
@@ -294,23 +290,6 @@ export class CampusWorld {
   private touchLookId: number | null = null;
   private lastTouchX = 0;
   private lastTouchY = 0;
-  private readonly lightmapSystem = new CampusLightmapSystem();
-  private timeOverrideHour: number | null = null;
-  private fpsSmoothed = 60;
-  private frameMsSmoothed = 16.6;
-  private lastNightFactor = 0;
-  private lastJstHour = 12;
-  private optInstancedMeshes = 0;
-  private optStaticMeshes = 0;
-  private perfHudEl: HTMLDivElement | null = null;
-  private perfHudVisible = false;
-  private lastPerfHudAt = 0;
-  private cameraSensitivity = 1.0;
-  private pendingUrlTp: [number, number, number, number | undefined] | null = null;
-  private readonly tmpCamTarget = new THREE.Vector3();
-  private readonly tmpLookTarget = new THREE.Vector3();
-  private readonly tmpEye = new THREE.Vector3();
-  private readonly tmpLookAt = new THREE.Vector3();
 
   // Performance, GPU diagnostics, FPS pacing & first-person feel
   private graphicsQuality: GraphicsQuality = loadSavedQuality();
@@ -348,15 +327,11 @@ export class CampusWorld {
     this.nameplateLayer = nameplateLayer;
     this.callbacks = callbacks;
 
-    const params = new URLSearchParams(window.location.search);
-    const forceWebGL = params.get("backend") === "webgl";
-
-    this.renderer = new WebGPURenderer({
+    this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
       preserveDrawingBuffer: false,
       powerPreference: "high-performance",
-      forceWebGL,
     });
     const profile = QUALITY_PROFILES[this.graphicsQuality];
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, profile.dprCap));
@@ -389,130 +364,7 @@ export class CampusWorld {
     this.setupSnowSystem();
     this.startLiveWeatherSync();
     this.bindInputEvents();
-    this.installPerfDebugHandle();
-    this.rendererInitPromise = this.initRendererBackend();
-  }
-
-  private async initRendererBackend(): Promise<void> {
-    await this.renderer.init();
-    if (this.disposed) return;
-    const isWebGPU = Boolean(
-      (this.renderer.backend as { isWebGPUBackend?: boolean } | undefined)?.isWebGPUBackend,
-    );
-    this.backendName = isWebGPU ? "WebGPU" : "WebGL2";
-    this.rendererReady = true;
-    console.info(`[CampusWorld] Renderer initialized on ${this.backendName} backend.`);
-    await this.renderer.setAnimationLoop(this.animate);
-  }
-
-  private getPerfSnapshot() {
-    const cull = this.culler?.stats;
-    return {
-      backend: this.backendName,
-      fps: Math.round(this.fpsSmoothed * 10) / 10,
-      frameMs: Math.round(this.frameMsSmoothed * 100) / 100,
-      drawCalls: this.renderer.info.render.drawCalls,
-      triangles: Math.round(this.renderer.info.render.triangles),
-      geometries: this.renderer.info.memory.geometries,
-      textures: this.renderer.info.memory.textures,
-      instancedMeshes: this.optInstancedMeshes,
-      staticMeshes: this.optStaticMeshes,
-      staticChunksVisible: cull?.visibleStaticChunks ?? this.optStaticMeshes,
-      staticChunksTotal: cull?.totalStaticChunks ?? this.optStaticMeshes,
-      instancedVisible: cull?.visibleInstances ?? 0,
-      instancedTotal: cull?.totalInstances ?? 0,
-      cullTrisVisible: cull?.visibleTrackedTris ?? 0,
-      cullTrisTotal: cull?.totalTrackedTris ?? 0,
-      culledRatio: Math.round((cull?.culledRatio ?? 0) * 1000) / 1000,
-      shadowPass: this.atmosphere?.isShadowPassActive() ?? false,
-      lightmapsLoaded: `${this.lightmapSystem.loadedAtlases}/${this.lightmapSystem.totalAtlases}`,
-      probeLoaded: this.lightmapSystem.probeLoaded,
-      nightFactor: Math.round(this.lastNightFactor * 1000) / 1000,
-      jstHour: Math.round(this.lastJstHour * 100) / 100,
-    };
-  }
-
-  setPerfHudVisible(visible: boolean): void {
-    this.togglePerfHud(visible);
-  }
-
-  setCameraSensitivity(multiplier: number): void {
-    this.cameraSensitivity = Math.max(0.35, Math.min(2.5, multiplier));
-  }
-
-  setGraphicsQuality(quality: "low" | "medium" | "high" | "ultra"): void {
-    const dpr = window.devicePixelRatio || 1;
-    const cap =
-      quality === "low" ? 1.0 : quality === "medium" ? 1.25 : quality === "high" ? 1.65 : 2.0;
-    this.renderer.setPixelRatio(Math.min(dpr, cap));
-    this.renderer.shadowMap.enabled = quality !== "low";
-    this.atmosphere?.invalidateShadows();
-  }
-
-  private togglePerfHud(force?: boolean): void {
-    const next = force !== undefined ? force : !this.perfHudVisible;
-    this.perfHudVisible = next;
-    if (next && !this.perfHudEl) {
-      const el = document.createElement("div");
-      el.id = "campus-perf-hud";
-      el.style.cssText =
-        "position:fixed;top:10px;left:50%;transform:translateX(-50%);z-index:9999;" +
-        "pointer-events:none;font:12px/1.4 ui-monospace,Consolas,monospace;" +
-        "color:#eaf6ff;background:rgba(10,16,28,0.78);border:1px solid rgba(140,200,255,0.28);" +
-        "border-radius:8px;padding:6px 10px;backdrop-filter:blur(6px);white-space:nowrap;";
-      document.body.appendChild(el);
-      this.perfHudEl = el;
-    }
-    if (this.perfHudEl) {
-      this.perfHudEl.style.display = next ? "block" : "none";
-    }
-  }
-
-  private readonly onPerfKeyDown = (e: KeyboardEvent): void => {
-    if (e.code === "F3") {
-      e.preventDefault();
-      this.togglePerfHud();
-    }
-  };
-
-  private installPerfDebugHandle(): void {
-    const params = new URLSearchParams(window.location.search);
-    const hourParam = params.get("hour");
-    if (hourParam !== null && hourParam.trim() !== "") {
-      const h = Number(hourParam);
-      if (Number.isFinite(h)) this.timeOverrideHour = h;
-    }
-    const tpParam = params.get("tp");
-    if (tpParam) {
-      const parts = tpParam.split(",").map((s) => Number(s.trim()));
-      if (parts.length >= 3 && parts.slice(0, 3).every((n) => Number.isFinite(n))) {
-        this.pendingUrlTp = [
-          parts[0],
-          parts[1],
-          parts[2],
-          Number.isFinite(parts[3]) ? parts[3] : undefined,
-        ];
-      }
-    }
-    if (params.get("perf") === "1") {
-      this.togglePerfHud(true);
-    }
-    window.addEventListener("keydown", this.onPerfKeyDown);
-
-    const win = window as unknown as Record<string, unknown>;
-    win.__campusPerf = () => this.getPerfSnapshot();
-    win.__campusSetTimeOverride = (hour: number | null) => {
-      if (this.timeOverrideHour !== hour) {
-        this.timeOverrideHour = hour;
-        this.atmosphere?.invalidateShadows();
-      }
-    };
-    win.__campusTeleport = (x: number, y: number, z: number, rotY?: number) => {
-      this.teleportTo([x, y, z]);
-      if (typeof rotY === "number") {
-        this.localRotY = rotY;
-      }
-    };
+    this.animate();
   }
 
   private detectGpuRenderer(): void {
@@ -699,14 +551,9 @@ export class CampusWorld {
     const refresh = async () => {
       const live = await fetchTohokuLiveWeather();
       if (this.disposed) return;
-      const changed =
-        this.currentWeather !== live.weather || Math.abs(this.cloudCover - live.cloudCover) > 0.05;
       this.currentWeather = live.weather;
       this.cloudCover = live.cloudCover;
       this.syncPrecipitationVisibility();
-      if (changed) {
-        this.atmosphere?.invalidateShadows();
-      }
     };
     refresh();
     this.weatherRefreshTimer = window.setInterval(refresh, 15 * 60 * 1000);
@@ -761,17 +608,12 @@ export class CampusWorld {
   }
 
   async loadCampus(): Promise<CampusMeta> {
-    this.callbacks.onLoadProgress("正在初始化 WebGPU 引擎并加载校园数据...");
-    const [, metaRes] = await Promise.all([
-      this.rendererInitPromise,
-      fetch(`/assets/campus_meta.json?v=${Date.now()}`),
-      this.lightmapSystem.preloadVolumes(),
-    ]);
+    this.callbacks.onLoadProgress("正在加载校园地形、墙体与门洞数据...");
+    const metaRes = await fetch(`/assets/campus_meta.json?v=${Date.now()}`);
     if (!metaRes.ok) {
       throw new Error("无法加载校园元数据 campus_meta.json");
     }
     const meta = (await metaRes.json()) as CampusMeta;
-    if (this.disposed) return meta;
     this.nav = new CampusNavigation(meta);
 
     this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园与烘焙光场...");
@@ -826,6 +668,7 @@ export class CampusWorld {
     this.campusRoot = gltf.scene;
     this.scene.add(gltf.scene);
 
+    this.atmosphere.registerCampusLamps(meta.lamps || [], gltf.scene);
     this.interactables = new CampusInteractables(meta);
     this.lightmaps.attachToObject(this.interactables.group);
     this.atmosphere.registerReflectiveObject(this.interactables.group);
@@ -869,13 +712,6 @@ export class CampusWorld {
       meta.default_spawn[2],
     );
     this.localRotY = Math.PI; // Face North toward the Taisho main building across the Courtyard
-    if (this.pendingUrlTp) {
-      this.localPos.set(this.pendingUrlTp[0], this.pendingUrlTp[1], this.pendingUrlTp[2]);
-      if (typeof this.pendingUrlTp[3] === "number") {
-        this.localRotY = this.pendingUrlTp[3];
-      }
-      this.pendingUrlTp = null;
-    }
     const localAvatar = this.avatars.get(this.localQq);
     if (localAvatar) {
       localAvatar.root.position.copy(this.localPos);
@@ -1413,13 +1249,11 @@ export class CampusWorld {
       av.dispose();
     }
     this.avatars.clear();
-    this.remoteShadowPos.clear();
 
     this.spawnAvatar(self, true);
     for (const peer of peers) {
       this.spawnAvatar(peer, false);
     }
-    this.atmosphere?.invalidateShadows();
     this.emitCurrentZone();
     this.callbacks.onLocalStateEmit(
       [this.localPos.x, this.localPos.y, this.localPos.z],
@@ -1442,16 +1276,12 @@ export class CampusWorld {
       this.nameplateLayer,
       (modelRoot) => this.lightmaps.attachToObject(modelRoot),
     );
-    // Pure First-Person: hide local body from main camera (Layer 0) while STILL casting real 3D shadows (Layer 2)!
+    // Pure First-Person: always hide local character body except during camera photo mode
     if (isLocal && this.photoMode === "off") {
-      avatar.setFirstPersonShadowOnly(true);
+      avatar.root.visible = false;
     }
     this.scene.add(avatar.root);
     this.avatars.set(snapshot.qq, avatar);
-    if (!isLocal) {
-      this.remoteShadowPos.delete(snapshot.qq);
-      this.atmosphere?.invalidateShadows();
-    }
   }
 
   removeAvatar(qq: string): void {
@@ -1465,8 +1295,6 @@ export class CampusWorld {
     this.scene.remove(av.root);
     av.dispose();
     this.avatars.delete(qq);
-    this.remoteShadowPos.delete(qq);
-    this.atmosphere?.invalidateShadows();
   }
 
   applyRemoteState(update: {
@@ -1592,7 +1420,6 @@ export class CampusWorld {
 
   setMap3DMode(active: boolean): void {
     this.map3DMode = active;
-    this.atmosphere?.invalidateShadows();
     const localAv = this.avatars.get(this.localQq);
     if (active) {
       this.releasePointerLock();
@@ -1601,10 +1428,10 @@ export class CampusWorld {
       this.map3DDist = 68;
       this.map3DPitch = 0.9;
       this.nameplateLayer.style.display = "none";
-      if (localAv) localAv.setFirstPersonShadowOnly(false);
+      if (localAv) localAv.root.visible = true;
     } else {
       this.nameplateLayer.style.display = this.photoMode === "off" ? "block" : "none";
-      if (localAv && this.photoMode === "off") localAv.setFirstPersonShadowOnly(true);
+      if (localAv && this.photoMode === "off") localAv.root.visible = false;
     }
   }
 
@@ -1656,7 +1483,6 @@ export class CampusWorld {
     const localAv = this.avatars.get(this.localQq);
     localAv?.root.position.copy(this.localPos);
     this.emitCurrentZone();
-    this.atmosphere?.invalidateShadows();
     this.forceEmitState();
   }
 
@@ -1695,7 +1521,7 @@ export class CampusWorld {
       this.photoExposureScale = 1.0;
       this.renderer.toneMappingExposure = this.baseExposure;
       this.nameplateLayer.style.display = "block";
-      if (localAv) localAv.setFirstPersonShadowOnly(true);
+      if (localAv) localAv.root.visible = false;
       return;
     }
 
@@ -1703,14 +1529,14 @@ export class CampusWorld {
     this.nameplateLayer.style.display = "none";
 
     if (mode === "rear") {
-      // Rear phone camera: look forward from handheld eye height while still casting own shadow
-      if (localAv) localAv.setFirstPersonShadowOnly(true);
+      // Rear phone camera: look forward from handheld eye height (hide own body to avoid clipping)
+      if (localAv) localAv.root.visible = false;
       this.photoHeightOffset = 0;
       this.camera.fov = 54;
       this.camera.updateProjectionMatrix();
     } else if (mode === "selfie") {
       // Front selfie camera: flip lens toward self & show character for posing
-      if (localAv) localAv.setFirstPersonShadowOnly(false);
+      if (localAv) localAv.root.visible = true;
       this.photoYaw = this.localRotY;
       this.photoPitch = 0.14;
       this.photoDistance = 1.85;
@@ -1719,7 +1545,7 @@ export class CampusWorld {
       this.camera.updateProjectionMatrix();
     } else if (mode === "tripod") {
       // Tripod camera: place camera slightly in front/back of player & let player walk into frame
-      if (localAv) localAv.setFirstPersonShadowOnly(false);
+      if (localAv) localAv.root.visible = true;
       // If coming from rear/first-person eye position, step camera back 2.8m in front of player so they're framed
       const eyeDist = Math.hypot(
         this.camera.position.x - this.localPos.x,
@@ -1768,9 +1594,7 @@ export class CampusWorld {
     width: number;
     height: number;
   } {
-    if (this.rendererReady) {
-      this.renderer.render(this.scene, this.camera);
-    }
+    this.renderer.render(this.scene, this.camera);
     const src = this.renderer.domElement;
     const out = document.createElement("canvas");
     out.width = src.width;
@@ -1896,10 +1720,9 @@ export class CampusWorld {
     if (this.isPointerLocked && this.photoMode === "off" && !this.modalOpen && !this.map3DMode) {
       const dx = e.movementX || 0;
       const dy = e.movementY || 0;
-      const sens = this.cameraSensitivity;
       // Mouse moves left (dx < 0) -> localRotY increases -> view turns left!
-      this.localRotY -= dx * 0.0026 * sens;
-      this.fpPitch = Math.max(-1.05, Math.min(1.05, this.fpPitch - dy * 0.0024 * sens));
+      this.localRotY -= dx * 0.0026;
+      this.fpPitch = Math.max(-1.05, Math.min(1.05, this.fpPitch - dy * 0.0024));
       return;
     }
 
@@ -2421,11 +2244,6 @@ export class CampusWorld {
 
     const dt = Math.min(0.05, this.clock.getDelta());
     this.elapsedSec += dt;
-    if (rawDt > 0.0005 && rawDt < 0.5) {
-      const instMs = rawDt * 1000;
-      this.frameMsSmoothed = this.frameMsSmoothed * 0.9 + instMs * 0.1;
-      this.fpsSmoothed = 1000 / Math.max(0.5, this.frameMsSmoothed);
-    }
 
     this.fpsFrames += 1;
     this.fpsAccum += dt;
@@ -2436,33 +2254,6 @@ export class CampusWorld {
     }
 
     this.updateLocalMovement(dt);
-    this.camera.updateMatrixWorld();
-
-    const doorsMoved = this.interactables?.update(dt, this.elapsedSec) ?? false;
-
-    let remoteAvatarMoved = false;
-    const w = window.innerWidth;
-    const h = window.innerHeight;
-    for (const [qq, av] of this.avatars.entries()) {
-      av.update(dt, this.camera, w, h);
-      if (!av.isLocal) {
-        let prev = this.remoteShadowPos.get(qq);
-        if (!prev) {
-          prev = av.root.position.clone();
-          this.remoteShadowPos.set(qq, prev);
-          remoteAvatarMoved = true;
-        } else if (prev.distanceToSquared(av.root.position) > 0.015 * 0.015) {
-          prev.copy(av.root.position);
-          remoteAvatarMoved = true;
-        }
-      }
-    }
-
-    // Real-time Tohoku (UTC+9) atmospheric skybox, sun/moon trajectory & baked 600-lamp night lighting
-    const sunState = computeTohokuSunState(new Date(), this.timeOverrideHour);
-    this.lastNightFactor = sunState.nightFactor;
-    this.lastJstHour = sunState.jstHour;
-    this.lightmapSystem.setNightFactor(sunState.nightFactor);
 
     // Throttle astronomical sun calculation to 2 Hz (solar elevation moves ~0.004 deg/s)
     if (this.elapsedSec - this.lastSunStateSec >= 0.5) {
@@ -2473,7 +2264,6 @@ export class CampusWorld {
     const lightmapsReady = this.lightmaps.isReady();
     this.lightmaps.setNightFactor(sunState.nightFactor);
     this.baseExposure = this.atmosphere.update({
-      dt,
       elapsedSec: this.elapsedSec,
       sunState,
       weather: this.currentWeather,
@@ -2481,9 +2271,6 @@ export class CampusWorld {
       playerPos: this.localPos,
       playerFloor: this.currentFloor,
       isIndoors: this.isIndoors,
-      map3DMode: this.map3DMode,
-      lightmapsReady: this.lightmapSystem.isReady(),
-      forceShadowRefresh: doorsMoved || remoteAvatarMoved,
       cameraPos: this.camera.position,
       sunLight: this.sunLight,
       hemiLight: this.hemiLight,
@@ -2563,9 +2350,7 @@ export class CampusWorld {
 
   dispose(): void {
     this.disposed = true;
-    if (this.rendererReady) {
-      void this.renderer.setAnimationLoop(null);
-    }
+    cancelAnimationFrame(this.rafId);
     if (this.weatherRefreshTimer !== null) clearInterval(this.weatherRefreshTimer);
     if (this.dracoLoader) {
       this.dracoLoader.dispose();
@@ -2616,12 +2401,6 @@ export class CampusWorld {
       this.wcMirrorReflector = null;
     }
     this.atmosphere.dispose();
-    this.lightmapSystem.dispose();
-    window.removeEventListener("keydown", this.onPerfKeyDown);
-    if (this.perfHudEl) {
-      this.perfHudEl.remove();
-      this.perfHudEl = null;
-    }
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("resize", this.onResize);
@@ -2641,9 +2420,6 @@ export class CampusWorld {
     this.canvas.removeEventListener("touchcancel", this.onTouchEnd);
     for (const av of this.avatars.values()) av.dispose();
     this.avatars.clear();
-    this.remoteShadowPos.clear();
-    if (this.rendererReady) {
-      this.renderer.dispose();
-    }
+    this.renderer.dispose();
   }
 }

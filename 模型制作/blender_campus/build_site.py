@@ -1,69 +1,40 @@
-"""Stage 3B: Onagawa, Miyagi coastal site, roads, stone courtyard, athletics field, sakura & pine trees, courts, pond & outdoor props."""
+"""Stage 3B: Onagawa, Miyagi coastal site, roads, stone courtyard, athletics field, pine trees & bay."""
 
 import math
 import random
 import bmesh
 import bpy
 import numpy as np
-from mathutils import Matrix, Vector
-from mathutils.bvhtree import BVHTree
+from mathutils import Vector
 
 from . import config
 from . import mesh_utils
 
 
 SMAT_KEYS = [
-    "site_grass",           # 0
-    "road_asphalt",         # 1
-    "road_curb",            # 2
-    "marking_white",        # 3
-    "parking_asphalt",      # 4
-    "courtyard_paver",      # 5  Stone flagstone courtyard (石畳)
-    "track_red",            # 6  Weathered Tohoku clay/red track
-    "pitch_turf_dark",      # 7
-    "pitch_turf_light",     # 8
-    "metal_steel_light",    # 9  Wrought iron
-    "frame_dark_alu",       # 10 Dark Taisho timber / cast iron
-    "glass_window",         # 11
-    "concrete_plinth",      # 12 Coastal stone masonry
-    "door_wood",            # 13 Aged wood benches & timber
-    "roof_tile_terracotta", # 14 Smoked kawara roofs
-    "ocean_pacific",        # 15 Onagawa Bay Pacific Ocean
-    "mountain_forest",      # 16 Tohoku coastal ria mountain ridges
-    "ext_wall_cream",       # 17 Tohoku plaster facades
-    "ext_brick_warm",       # 18 Taisho red brick gate & accent walls
-    "ext_wall_accent",      # 19 Stone coping & gate caps
-    "lamp_milk_glass",      # 20 Warm town/gate lamps (lit at night)
-    # Tier 1-3 Outdoor Campus Expansion PBR Materials
-    "sakura_blossom",       # 21 Somei-Yoshino cherry blossoms
-    "brass_gold",           # 22 Polished antique brass plaques & finials
-    "vending_red",          # 23 Lacquered red enamel (vending / retro bike / hoop rim)
-    "vending_blue",         # 24 Cool enamel blue (bicycles / recycling trim)
-    "green_felt",           # 25 Tennis inner court / ping-pong tabletop
-    "leather_brown",        # 26 Bicycle saddles, baskets & stray cat coat
-    "cork_board",           # 27 Bulletin board accents
-    "screen_glow",          # 28 Backlit vending machine display
-    "pond_water",           # 29 Tranquil NW woods artificial pond water
-    "plant_leaf",           # 30 Gardening club vegetables & lily pads
-    "terracotta_pot",       # 31 Garden bed rich soil & clay accents
-    "court_blue",           # 32 Outdoor basketball & tennis acrylic court
-    "stainless_steel",      # 33 Flagpole mast, trash bins, motorcycle chrome
+    "site_grass",          # 0
+    "road_asphalt",        # 1
+    "road_curb",           # 2
+    "marking_white",       # 3
+    "parking_asphalt",     # 4
+    "courtyard_paver",     # 5  Stone flagstone courtyard (石畳)
+    "track_red",           # 6  Weathered Tohoku clay/red track
+    "pitch_turf_dark",     # 7
+    "pitch_turf_light",    # 8
+    "metal_steel_light",   # 9  Wrought iron
+    "frame_dark_alu",      # 10 Dark Taisho timber
+    "glass_window",        # 11
+    "concrete_plinth",     # 12 Coastal stone masonry
+    "door_wood",           # 13 Aged wood benches
+    "roof_tile_terracotta",# 14 Smoked kawara roofs
+    "ocean_pacific",       # 15 Onagawa Bay Pacific Ocean
+    "mountain_forest",     # 16 Tohoku coastal ria mountain ridges
+    "ext_wall_cream",      # 17 Tohoku plaster facades
+    "ext_brick_warm",      # 18 Taisho red brick gate & accent walls
+    "ext_wall_accent",     # 19 Stone coping & gate caps
+    "lamp_milk_glass",     # 20 Warm town/gate lamps (lit at night)
 ]
 SM = {k: i for i, k in enumerate(SMAT_KEYS)}
-
-
-# Canonical world-space bounding boxes for newly added outdoor landmarks (shared by builders & tree clearance)
-OUTDOOR_LANDMARK_BOXES = {
-    "east_bball_court": (270.2, 46.2, 299.8, 65.8),
-    "east_tennis_court": (270.2, 20.2, 299.8, 39.8),
-    "east_pingpong_pad": (263.5, 29.5, 267.5, 48.5),
-    "nw_pond": (20.2, 82.0, 35.0, 96.2),
-    "nw_swing": (39.5, 91.2, 43.5, 95.2),
-    "se_guardhouse": (213.8, 7.5, 222.2, 11.5),
-    "garden_beds": (115.0, 53.3, 125.0, 57.6),
-    "flagpole": (113.6, 44.5, 115.9, 46.7),
-    "chitosei_sakura_plaza": (123.5, 92.0, 128.5, 97.0),
-}
 
 
 def _eval_coastal_z(wx: float, wy: float) -> float:
@@ -126,11 +97,11 @@ def _eval_coastal_z(wx: float, wy: float) -> float:
 def _build_ground_and_roads(layout: dict, mats: list, col: bpy.types.Collection) -> None:
     bm = bmesh.new()
 
-    # Exact merged road network from 1F purple cells (bottom sunk to z=-0.04 to eliminate coplanar Z-fighting vs terrain z=0)
+    # Exact merged road network from 1F purple cells (campus plateau itself is seamless terrain below)
     road_mask = layout["site"]["road_mask"]
     for c0, r0, c1, r1 in mesh_utils.merge_grid_to_rectangles(road_mask):
         x0, y0, x1, y1 = config.bbox_to_world(c0, r0, c1, r1)
-        mesh_utils.add_box(bm, x0, y0, -0.04, x1, y1, 0.04, SM["road_asphalt"])
+        mesh_utils.add_box(bm, x0, y0, 0.0, x1, y1, 0.04, SM["road_asphalt"])
         dx, dy = x1 - x0, y1 - y0
         if dx >= 12.0 and dy <= 9.0:
             my = 0.5 * (y0 + y1)
@@ -214,7 +185,7 @@ def _build_onagawa_coastline(mats: list, col: bpy.types.Collection) -> None:
 
     terr_obj = mesh_utils.finalize_bmesh_object("Site_Onagawa_Coastal_Terrain", bm_terr, col, mats, uv_scale=0.04)
     if terr_obj is not None:
-        terr_obj.data.polygons.foreach_set("use_smooth", [True] * len(face_heights))
+        terr_obj.data.polygons.foreach_set("use_smooth", [z > 0.2 or z < -0.2 for z in face_heights])
 
     # ---- Merged Low-Poly Forested Mountain Canopy Clusters & Coastal Boulders (1 draw call each, zero bald hills!) ----
     bm_forest = bmesh.new()
@@ -311,7 +282,7 @@ def _build_parking_lots(layout: dict, mats: list, col: bpy.types.Collection) -> 
     bm = bmesh.new()
     for pspec in layout["site"]["parking_specs"]:
         x0, y0, x1, y1 = config.bbox_to_world(*pspec["bbox"])
-        mesh_utils.add_box(bm, x0, y0, -0.04, x1, y1, 0.045, SM["parking_asphalt"])
+        mesh_utils.add_box(bm, x0, y0, 0.0, x1, y1, 0.045, SM["parking_asphalt"])
         dx, dy = x1 - x0, y1 - y0
 
         if pspec["kind"] == "car":
@@ -331,10 +302,7 @@ def _build_parking_lots(layout: dict, mats: list, col: bpy.types.Collection) -> 
             # Vintage dark-timber & smoked-kawara pitched bicycle parking shed
             shed_y0, shed_y1 = y0 + 0.7, y1 - 0.7
             shed_x0, shed_x1 = x0 + 0.9, x1 - 0.9
-            mesh_utils.add_gable_roof_along(
-                bm, shed_x0, shed_y0, shed_x1, shed_y1, 2.35, 3.10, "X",
-                SM["roof_tile_terracotta"], SM["frame_dark_alu"], SM["frame_dark_alu"], overhang=0.35,
-            )
+            mesh_utils.add_gable_roof_along(bm, shed_x0, shed_y0, shed_x1, shed_y1, 2.35, 3.10, "X", SM["roof_tile_terracotta"], SM["frame_dark_alu"], SM["frame_dark_alu"], overhang=0.35)
             n_cols = max(2, int((shed_x1 - shed_x0) // 5.0) + 1)
             for i in range(n_cols):
                 px = shed_x0 + (shed_x1 - shed_x0) * i / (n_cols - 1)
@@ -368,34 +336,21 @@ def _add_stadium_ring_band(bm, cx, cy, straight_half, r_in, r_out, z0, z1, mat_i
         f.material_index = mat_idx
 
 
-def _add_arc_band(bm, cx, cy, r_in, r_out, ang0, ang1, z_top, mat_idx, segs=16):
-    """Flat circular arc ribbon on the XY plane (e.g. basketball 3-point arc & circles)."""
-    v_in, v_out = [], []
-    for i in range(segs + 1):
-        ang = ang0 + (ang1 - ang0) * i / segs
-        ca, sa = math.cos(ang), math.sin(ang)
-        v_in.append(bm.verts.new((cx + r_in * ca, cy + r_in * sa, z_top)))
-        v_out.append(bm.verts.new((cx + r_out * ca, cy + r_out * sa, z_top)))
-    for i in range(segs):
-        f = bm.faces.new((v_out[i], v_out[i + 1], v_in[i + 1], v_in[i]))
-        f.material_index = mat_idx
-
-
 def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> None:
     bm = bmesh.new()
     x0, y0, x1, y1 = config.bbox_to_world(*layout["site"]["standalone_specs"]["playground"]["bbox"])
     cx, cy = 0.5 * (x0 + x1), 0.5 * (y0 + y1)
 
-    mesh_utils.add_box(bm, x0, y0, -0.04, x1, y1, 0.035, SM["site_grass"])
+    mesh_utils.add_box(bm, x0, y0, 0.0, x1, y1, 0.025, SM["site_grass"])
 
     r_outer, track_w = 29.5, 7.4
     r_inner = r_outer - track_w
     straight_half = 18.5
 
-    _add_stadium_ring_band(bm, cx, cy, straight_half, r_inner, r_outer, 0.035, 0.060, SM["track_red"])
+    _add_stadium_ring_band(bm, cx, cy, straight_half, r_inner, r_outer, 0.025, 0.05, SM["track_red"])
     for lane in range(7):
         rl = r_inner + track_w * lane / 6.0
-        _add_stadium_ring_band(bm, cx, cy, straight_half, rl - 0.04, rl + 0.04, 0.060, 0.072, SM["marking_white"])
+        _add_stadium_ring_band(bm, cx, cy, straight_half, rl - 0.04, rl + 0.04, 0.05, 0.062, SM["marking_white"])
 
     pw, pl = 38.0, 60.0
     px0, px1 = cx - pw * 0.5, cx + pw * 0.5
@@ -403,13 +358,10 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
     n_stripes = 10
     sh = pl / n_stripes
     for i in range(n_stripes):
-        mesh_utils.add_box(
-            bm, px0, py0 + i * sh, 0.035, px1, py0 + (i + 1) * sh, 0.056,
-            SM["pitch_turf_dark"] if i % 2 == 0 else SM["pitch_turf_light"],
-        )
+        mesh_utils.add_box(bm, px0, py0 + i * sh, 0.025, px1, py0 + (i + 1) * sh, 0.045, SM["pitch_turf_dark"] if i % 2 == 0 else SM["pitch_turf_light"])
 
     lw = 0.14
-    z0, z1 = 0.056, 0.072
+    z0, z1 = 0.045, 0.062
     mesh_utils.add_box(bm, px0, py0, z0, px1, py0 + lw, z1, SM["marking_white"])
     mesh_utils.add_box(bm, px0, py1 - lw, z0, px1, py1, z1, SM["marking_white"])
     mesh_utils.add_box(bm, px0, py0, z0, px0 + lw, py1, z1, SM["marking_white"])
@@ -439,6 +391,7 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
         gw = 3.65
         gy_back = end_y - sgn * 1.8
         by0, by1 = min(end_y, gy_back), max(end_y, gy_back)
+        # Net back & side panels (subtle crisp white mesh grid)
         for nx in np.arange(cx - gw + 0.45, cx + gw, 0.55):
             mesh_utils.add_box(bm, float(nx) - 0.015, gy_back - 0.015, 0.05, float(nx) + 0.015, gy_back + 0.015, 2.42, SM["marking_white"])
         for nz in (0.55, 1.15, 1.75, 2.25):
@@ -459,6 +412,7 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
         if not in_gap:
             mesh_utils.add_box(bm, x0 + 0.2, float(fy) - 0.06, 0.02, x0 + 0.32, float(fy) + 0.06, 3.0, SM["metal_steel_light"])
         mesh_utils.add_box(bm, x1 - 0.32, float(fy) - 0.06, 0.02, x1 - 0.2, float(fy) + 0.06, 3.0, SM["metal_steel_light"])
+    # Fence top & mid rails along East, North, South and non-gap West stretches
     for rz in (1.5, 2.92):
         mesh_utils.add_box(bm, x1 - 0.30, y0 + 0.5, rz, x1 - 0.22, y1 - 0.5, rz + 0.06, SM["metal_steel_light"])
         mesh_utils.add_box(bm, x0 + 0.3, y0 + 0.22, rz, x1 - 0.3, y0 + 0.30, rz + 0.06, SM["metal_steel_light"])
@@ -467,6 +421,7 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
             mesh_utils.add_box(bm, x0 + 0.22, wy0, rz, x0 + 0.30, wy1, rz + 0.06, SM["metal_steel_light"])
 
     # Stone spectator bleachers (center) + covered wooden team dugouts (north/south flanking)
+    # Kept strictly inside x0+0.65 .. x0+2.45 (192.65..194.45), leaving >=1.05m clear buffer before running track (195.5)!
     for tier in range(3):
         tx0 = x0 + 0.65 + tier * 0.60
         th = 0.42 * (3 - tier)
@@ -553,6 +508,7 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
         mesh_utils.add_cylinder_z(bm, bx0, by_a, 0.02, bh, 0.045, 8, SM["metal_steel_light"])
         mesh_utils.add_cylinder_z(bm, bx0, by_b, 0.02, bh, 0.045, 8, SM["metal_steel_light"])
         mesh_utils.add_box(bm, bx0 - 0.03, by_a, bh - 0.04, bx0 + 0.03, by_b, bh + 0.02, SM["metal_steel_light"])
+    # Sand pit frame + sand bed
     mesh_utils.add_box(bm, x1 - 5.8, cy + 4.0, 0.02, x1 - 2.0, cy + 14.5, 0.12, SM["ext_wall_accent"])
     mesh_utils.add_box(bm, x1 - 5.5, cy + 4.3, 0.04, x1 - 2.3, cy + 14.2, 0.10, SM["courtyard_paver"])
 
@@ -570,22 +526,35 @@ def _build_playground(layout: dict, mats: list, col: bpy.types.Collection) -> No
     mesh_utils.finalize_bmesh_object("Site_Playground_SportsField", bm, col, mats)
 
 
-# ==============================================================================
-# Reusable GPU-Instanced Asset_* Mesh Builders (1-3 Materials Each)
-# ==============================================================================
+def _add_tapered_limb(bm: bmesh.types.BMesh, p0: Vector, p1: Vector, r0: float, r1: float, segs: int, mat_idx: int) -> None:
+    """Create a realistic tapered cylinder limb between arbitrary 3D points p0 -> p1."""
+    axis = p1 - p0
+    if axis.length < 1e-4:
+        return
+    z_dir = axis.normalized()
+    up = Vector((0.0, 0.0, 1.0)) if abs(z_dir.z) < 0.95 else Vector((1.0, 0.0, 0.0))
+    x_dir = z_dir.cross(up).normalized()
+    y_dir = z_dir.cross(x_dir).normalized()
+
+    ring0, ring1 = [], []
+    for i in range(segs):
+        ang = 2.0 * math.pi * i / segs
+        ca, sa = math.cos(ang), math.sin(ang)
+        off = x_dir * ca + y_dir * sa
+        ring0.append(bm.verts.new(p0 + off * r0))
+        ring1.append(bm.verts.new(p1 + off * r1))
+    for i in range(segs):
+        ni = (i + 1) % segs
+        f = bm.faces.new((ring0[i], ring0[ni], ring1[ni], ring1[i]))
+        f.material_index = mat_idx
 
 
-def _create_realistic_tree_mesh(
-    name: str,
-    foliage_mat: bpy.types.Material,
-    bark_mat: bpy.types.Material,
-    seed: int,
-    is_pine: bool,
-) -> bpy.types.Mesh:
+def _create_realistic_tree_mesh(name: str, foliage_mat: bpy.types.Material, bark_mat: bpy.types.Material, seed: int, is_pine: bool) -> bpy.types.Mesh:
     """Build an organic branched Japanese Black Pine (黒松) or Tohoku Zelkova (欅) tree."""
     rng = random.Random(seed)
     bm = bmesh.new()
 
+    # Organic slightly curved multi-segment tapered trunk
     pts = [Vector((0.0, 0.0, 0.0))]
     cur = Vector((0.0, 0.0, 0.0))
     trunk_h = 4.6 if is_pine else 3.8
@@ -596,6 +565,7 @@ def _create_realistic_tree_mesh(
     for s in range(4):
         _add_tapered_limb(bm, pts[s], pts[s + 1], radii[s], radii[s + 1], 7, 0)
 
+    # Branch boughs + irregular flattened foliage clusters (NO cartoon lollipop spheres!)
     branch_tips: list[tuple[Vector, float]] = [(pts[-1] + Vector((0.0, 0.0, 0.45)), 1.35)]
     n_branches = 7 if is_pine else 6
     for bi in range(n_branches):
@@ -606,11 +576,13 @@ def _create_realistic_tree_mesh(
         tip = base_pt + Vector((math.cos(ang) * reach, math.sin(ang) * reach, lift))
         _add_tapered_limb(bm, base_pt, tip, 0.09, 0.035, 5, 0)
         branch_tips.append((tip, rng.uniform(0.95, 1.40)))
+        # Secondary fork twig
         ang2 = ang + rng.uniform(-0.55, 0.55)
         tip2 = base_pt.lerp(tip, 0.55) + Vector((math.cos(ang2) * reach * 0.65, math.sin(ang2) * reach * 0.65, lift * 0.7))
         _add_tapered_limb(bm, base_pt.lerp(tip, 0.55), tip2, 0.06, 0.025, 4, 0)
         branch_tips.append((tip2, rng.uniform(0.75, 1.15)))
 
+    # Populate layered, organically noise-displaced foliage tufts around each branch tip
     for tip, rad in branch_tips:
         for _ in range(2):
             off = Vector((rng.uniform(-0.48, 0.48), rng.uniform(-0.48, 0.48), rng.uniform(-0.18, 0.32)))
@@ -622,6 +594,7 @@ def _create_realistic_tree_mesh(
                 v.co.x = c.x + v.co.x * jitter
                 v.co.y = c.y + v.co.y * jitter
                 v.co.z = c.z + v.co.z * z_squash * jitter
+            # Assign foliage material index directly on each newly created cluster's linked faces
             for v in ret["verts"]:
                 for f in v.link_faces:
                     f.material_index = 1
@@ -630,6 +603,7 @@ def _create_realistic_tree_mesh(
     mesh = bpy.data.meshes.new(name)
     bm.to_mesh(mesh)
     bm.free()
+    # Keep slightly crisp leaf-cluster normals on foliage (avoid glossy balloon look!)
     mesh.polygons.foreach_set("use_smooth", [p.material_index == 0 for p in mesh.polygons])
     mesh.materials.append(bark_mat)
     mesh.materials.append(foliage_mat)
@@ -680,9 +654,9 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
     tree_positions: list[tuple[float, float, float, str]] = []
     shrub_positions: list[tuple[float, float, float, str, float]] = []
     planter_cells = [
-        (46, 90, 50, 94, "sakura_a"),
+        (46, 90, 50, 94, "autumn"),
         (58, 90, 62, 94, "pine"),
-        (70, 90, 74, 94, "sakura_b"),
+        (70, 90, 74, 94, "autumn"),
         (98, 90, 102, 93, "pine"),
     ]
     for c0, r0, c1, r1, tkind in planter_cells:
@@ -743,7 +717,6 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
                     shrub_positions.append((wx + 0.95, wy - 0.65, 0.0, "green", 0.95))
                     idx_seed += 1
 
-    # Build reusable 2-material tree meshes (all GPU-instanced with automatic LOD1!)
     tree_col = mesh_utils.ensure_collection("Site_Trees", parent=col)
     pine_mesh_a = _create_realistic_tree_mesh("Asset_CoastalPine_A", mat_lib["tree_foliage"], mat_lib["tree_bark"], seed=101, is_pine=True)
     pine_mesh_b = _create_realistic_tree_mesh("Asset_CoastalPine_B", mat_lib["tree_foliage"], mat_lib["tree_bark"], seed=202, is_pine=True)
@@ -759,8 +732,10 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
         sobj.rotation_euler = (0.0, 0.0, (s_idx * 1.91) % (2.0 * math.pi))
         tree_col.objects.link(sobj)
 
-    # 4) Scatter instanced coastal pines & zelkova along surrounding hills & outer shoreline (BVH terrain raycast!)
+    # Scatter instanced coastal pines & zelkova along surrounding hills & town edges
     rng_hill = random.Random(7788)
+    world_w = config.GRID_W * config.CELL_M
+    world_h = config.GRID_H * config.CELL_M
     for _ in range(110):
         side = rng_hill.choice(["W", "NW", "N", "NE"])
         if side == "W":
@@ -775,51 +750,26 @@ def _build_courtyard_and_trees(layout: dict, mats: list, mat_lib: dict, col: bpy
         else:
             tx = rng_hill.uniform(world_w + 15.0, world_w + 75.0)
             ty = rng_hill.uniform(90.0, world_h + 85.0)
-        tz = _sample_terrain_z(tx, ty, terr_bvh)
+        tz = _eval_coastal_z(tx, ty)
         if tz > -1.0:
             tkind = "autumn" if rng_hill.random() < 0.22 else "pine"
-            tree_entries.append((tx, ty, tz - 0.18, tkind, 1.0, None))
+            tree_positions.append((tx, ty, tz - 0.15, tkind))
 
-    sakura_idx = 0
-    other_idx = 0
-    for idx, (tx, ty, tz, tkind, scale_mult, forced_name) in enumerate(tree_entries, 1):
-        if tkind == "sakura_a":
-            m = sakura_mesh_a
-            sakura_idx += 1
-            obj_name = forced_name or f"Tree_Sakura_{sakura_idx:03d}"
-        elif tkind == "sakura_b":
-            m = sakura_mesh_b
-            sakura_idx += 1
-            obj_name = forced_name or f"Tree_Sakura_{sakura_idx:03d}"
-        elif tkind == "autumn":
+    for idx, (tx, ty, tz, tkind) in enumerate(tree_positions, 1):
+        if tkind == "autumn":
             m = autumn_mesh
-            other_idx += 1
-            obj_name = forced_name or f"Tree_{other_idx:03d}"
         else:
             m = pine_mesh_a if idx % 2 == 0 else pine_mesh_b
-            other_idx += 1
-            obj_name = forced_name or f"Tree_{other_idx:03d}"
-
-        base_sc = (0.90 + 0.40 * ((idx * 43) % 10) / 10.0) if forced_name is None else 1.0
-        sc = base_sc * scale_mult
-        sz = sc * (0.95 + 0.16 * (idx % 3) / 2.0) if forced_name is None else sc * 0.96
-        _place_instance(
-            obj_name,
-            m,
-            tree_col,
-            (tx, ty, tz),
-            rot_z=(idx * 1.37) % (2.0 * math.pi),
-            scale=(sc, sc, sz),
-        )
-
-
-# ==============================================================================
-# Campus Perimeter Walls, Ceremonial Gate Plaques & Surrounding Coastal Town
-# ==============================================================================
+        obj = bpy.data.objects.new(f"Tree_{idx:03d}", m)
+        sc = 0.90 + 0.45 * ((idx * 43) % 10) / 10.0
+        obj.location = (tx, ty, tz)
+        obj.scale = (sc, sc, sc * (0.95 + 0.18 * (idx % 3) / 2.0))
+        obj.rotation_euler = (0.0, 0.0, (idx * 1.37) % (2.0 * math.pi))
+        tree_col.objects.link(obj)
 
 
 def _build_campus_perimeter_and_gate(layout: dict, mats: list, col: bpy.types.Collection) -> None:
-    """Build solid campus perimeter wall around the entire boundary, with iron gates & brass school plaques at the 3 entrances."""
+    """Build solid campus perimeter wall around the entire boundary, with iron gates ONLY at the 3 purple road entrances."""
     bm = bmesh.new()
     world_w = config.GRID_W * config.CELL_M  # 315.0m
     world_h = config.GRID_H * config.CELL_M  # 187.5m
@@ -828,6 +778,9 @@ def _build_campus_perimeter_and_gate(layout: dict, mats: list, col: bpy.types.Co
     y_min, y_max = 0.7, world_h - 0.7
 
     # Exact 3 entrances from 地图_1F.png purple road endpoints:
+    # 1) West Upper Entrance (rows 96..100 -> y in [37.5, 43.5])
+    # 2) West Lower Entrance (rows 120..124 -> y in [1.5, 7.5])
+    # 3) South-East Entrance (cols 147..151 -> x in [220.5, 226.5])
     west_gate_1 = (37.5, 43.5)
     west_gate_2 = (1.5, 7.5)
     south_gate_3 = (220.5, 226.5)
@@ -835,6 +788,7 @@ def _build_campus_perimeter_and_gate(layout: dict, mats: list, col: bpy.types.Co
     def add_solid_wall_x(xa: float, xb: float, y: float):
         if xb - xa < 0.3:
             return
+        # Solid Japanese school perimeter wall: granite base + plastered/brick wall + coping cap + pilasters
         mesh_utils.add_box(bm, xa, y - 0.18, 0.0, xb, y + 0.18, 0.48, SM["concrete_plinth"])
         mesh_utils.add_box(bm, xa, y - 0.15, 0.48, xb, y + 0.15, 2.02, SM["ext_wall_cream"])
         mesh_utils.add_box(bm, xa, y - 0.21, 2.02, xb, y + 0.21, 2.16, SM["ext_wall_accent"])
@@ -853,27 +807,24 @@ def _build_campus_perimeter_and_gate(layout: dict, mats: list, col: bpy.types.Co
             mesh_utils.add_box(bm, x - 0.26, float(py) - 0.24, 2.22, x + 0.26, float(py) + 0.24, 2.32, SM["ext_wall_accent"])
 
     def add_iron_gate_x(xa: float, xb: float, y: float):
-        # Twin brick gate piers + vertical brass_gold school name plaques + double wrought-iron gate
+        # Twin brick gate piers + double wrought-iron lattice gate across [xa, xb]
         for gx in (xa, xb):
             mesh_utils.add_box(bm, gx - 0.44, y - 0.44, 0.0, gx + 0.44, y + 0.44, 0.45, SM["concrete_plinth"])
             mesh_utils.add_box(bm, gx - 0.38, y - 0.38, 0.45, gx + 0.38, y + 0.38, 2.85, SM["ext_brick_warm"])
             mesh_utils.add_box(bm, gx - 0.46, y - 0.46, 2.85, gx + 0.46, y + 0.46, 3.04, SM["ext_wall_accent"])
             mesh_utils.add_cylinder_z(bm, gx, y, 3.04, 3.42, 0.18, 10, SM["lamp_milk_glass"])
-            # Vertical Taisho brass_gold school name plaque (千歲桜私立女子学园) on outer South face (and inner North face)
-            for face_y, dir_s in ((y - 0.38, -1.0), (y + 0.38, 1.0)):
-                ya_f, yb_f = min(face_y, face_y + dir_s * 0.03), max(face_y, face_y + dir_s * 0.03)
-                ya_b, yb_b = min(face_y + dir_s * 0.02, face_y + dir_s * 0.055), max(face_y + dir_s * 0.02, face_y + dir_s * 0.055)
-                mesh_utils.add_box(bm, gx - 0.16, ya_f, 1.12, gx + 0.16, yb_f, 2.36, SM["frame_dark_alu"])
-                mesh_utils.add_box(bm, gx - 0.125, ya_b, 1.16, gx + 0.125, yb_b, 2.32, SM["brass_gold"])
         ia, ib = xa + 0.42, xb - 0.42
         mid = 0.5 * (ia + ib)
+        # Iron gate frames & rails
         for gz in (0.20, 1.15, 2.22):
             mesh_utils.add_box(bm, ia, y - 0.04, gz, mid - 0.04, y + 0.04, gz + 0.07, SM["metal_steel_light"])
             mesh_utils.add_box(bm, mid + 0.04, y - 0.04, gz, ib, y + 0.04, gz + 0.07, SM["metal_steel_light"])
+        # Vertical iron pickets
         for px in np.arange(ia + 0.12, ib - 0.08, 0.24):
             if abs(float(px) - mid) < 0.08:
                 continue
             mesh_utils.add_box(bm, float(px) - 0.02, y - 0.025, 0.14, float(px) + 0.02, y + 0.025, 2.38, SM["metal_steel_light"])
+        # Center meeting stiles
         mesh_utils.add_box(bm, mid - 0.08, y - 0.045, 0.14, mid - 0.02, y + 0.045, 2.42, SM["metal_steel_light"])
         mesh_utils.add_box(bm, mid + 0.02, y - 0.045, 0.14, mid + 0.08, y + 0.045, 2.42, SM["metal_steel_light"])
 
@@ -883,12 +834,6 @@ def _build_campus_perimeter_and_gate(layout: dict, mats: list, col: bpy.types.Co
             mesh_utils.add_box(bm, x - 0.38, gy - 0.38, 0.45, x + 0.38, gy + 0.38, 2.85, SM["ext_brick_warm"])
             mesh_utils.add_box(bm, x - 0.46, gy - 0.46, 2.85, x + 0.46, gy + 0.46, 3.04, SM["ext_wall_accent"])
             mesh_utils.add_cylinder_z(bm, x, gy, 3.04, 3.42, 0.18, 10, SM["lamp_milk_glass"])
-            # Vertical brass_gold school name plaque on outer West face (and inner East face)
-            for face_x, dir_s in ((x - 0.38, -1.0), (x + 0.38, 1.0)):
-                xa_f, xb_f = min(face_x, face_x + dir_s * 0.03), max(face_x, face_x + dir_s * 0.03)
-                xa_b, xb_b = min(face_x + dir_s * 0.02, face_x + dir_s * 0.055), max(face_x + dir_s * 0.02, face_x + dir_s * 0.055)
-                mesh_utils.add_box(bm, xa_f, gy - 0.16, 1.12, xb_f, gy + 0.16, 2.36, SM["frame_dark_alu"])
-                mesh_utils.add_box(bm, xa_b, gy - 0.125, 1.16, xb_b, gy + 0.125, 2.32, SM["brass_gold"])
         ia, ib = ya + 0.42, yb - 0.42
         mid = 0.5 * (ia + ib)
         for gz in (0.20, 1.15, 2.22):
@@ -930,7 +875,6 @@ def _add_tohoku_house(
     wall_mat: int,
     roof_axis: str,
     rng: random.Random,
-    terr_bvh: BVHTree | None = None,
 ) -> None:
     """Build a detailed low-poly Japanese Tohoku coastal town house (with eaves, balcony, wainscot & yard wall)."""
     z_ground = _eval_coastal_z(cx, cy)
@@ -1070,7 +1014,7 @@ def _build_surrounding_tohoku_town(mats: list, col: bpy.types.Collection) -> Non
             d = rng.uniform(7.5, 11.5)
             stories = 2 if rng.random() < 0.72 else 1
             wmat = rng.choice(wall_palette)
-            _add_tohoku_house(bm, cx, cy, w, d, stories, wmat, "Y" if rng.random() < 0.5 else "X", rng, terr_bvh)
+            _add_tohoku_house(bm, cx, cy, w, d, stories, wmat, "Y" if rng.random() < 0.5 else "X", rng)
 
     # 3) North hillside residential & civic buildings
     for row_y in (208.0, 234.0, 264.0):
@@ -1083,7 +1027,7 @@ def _build_surrounding_tohoku_town(mats: list, col: bpy.types.Collection) -> Non
             d = rng.uniform(8.0, 12.5)
             stories = 2 if rng.random() < 0.65 else 3
             wmat = rng.choice(wall_palette)
-            _add_tohoku_house(bm, cx, cy, w, d, stories, wmat, "X", rng, terr_bvh)
+            _add_tohoku_house(bm, cx, cy, w, d, stories, wmat, "X", rng)
 
     # 4) South-West coastal town waterfront shops & station-street buildings
     for px in np.arange(-105.0, 15.0, 18.5):
@@ -1146,20 +1090,12 @@ def _build_surrounding_tohoku_town(mats: list, col: bpy.types.Collection) -> Non
 
 def build_site(layout: dict, mat_lib: dict[str, bpy.types.Material]) -> None:
     col = mesh_utils.ensure_collection("00_Site_Context")
-    prop_col = mesh_utils.ensure_collection("Site_Outdoor_Props", parent=col)
     mats = [mat_lib[k] for k in SMAT_KEYS]
 
     _build_ground_and_roads(layout, mats, col)
     _build_onagawa_coastline(mats, col)
-    terr_bvh = _build_terrain_bvh()
-
     _build_parking_lots(layout, mats, col)
     _build_playground(layout, mats, col)
-    _build_east_sports_courts(mats, mat_lib, col, prop_col)
-    _build_nw_woods_pond_and_swing(mats, mat_lib, col, prop_col)
-    _build_garden_beds_and_flagpole(mats, mat_lib, col, prop_col)
-    _build_guardhouse_and_vehicles(mats, mat_lib, col, prop_col)
-    _build_street_furniture(mat_lib, prop_col)
-    _build_courtyard_and_trees(layout, mats, mat_lib, col, terr_bvh)
+    _build_courtyard_and_trees(layout, mats, mat_lib, col)
     _build_campus_perimeter_and_gate(layout, mats, col)
-    _build_surrounding_tohoku_town(mats, col, terr_bvh)
+    _build_surrounding_tohoku_town(mats, col)

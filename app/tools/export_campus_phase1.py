@@ -30,7 +30,6 @@ sys.path.insert(0, str(WORKSPACE))
 sys.path.insert(0, str(WORKSPACE / "模型制作"))
 
 from blender_campus import build_architecture as arch
-from blender_campus import build_site as site_mod
 from blender_campus import config as campus_cfg
 from blender_campus import room_registry
 from blender_campus.parse_floorplans import parse_all_floorplans
@@ -58,7 +57,7 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
     walls_three: list[dict] = []
     doors_meta: list[dict] = []
     stairs_meta: list[dict] = []
-    carve_boxes_by_floor: dict[int, list[tuple[float, float, float, float, float, float]]] = {1: [], 2: [], 3: [], 4: []}
+    carve_boxes_by_floor: dict[int, list[tuple[float, float, float, float, float, float]]] = {1: [], 2: [], 3: []}
     door_counter = 0
 
     for fnum in (1, 2, 3):
@@ -269,7 +268,7 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
 
             thick = (
                 campus_cfg.EXT_WALL_THICK
-                if kind.startswith("EXT") or kind in ("GYM1_DOOR", "GYM1_SOLID", "SKYBRIDGE_SIDE", "LIB_SEP_WALL", "LIB_ENTRANCE")
+                if kind.startswith("EXT") or kind in ("GYM1_DOOR", "SKYBRIDGE_SIDE", "LIB_SEP_WALL", "LIB_ENTRANCE")
                 else campus_cfg.INT_WALL_THICK
             )
             door_ops: list[dict] = []
@@ -996,20 +995,6 @@ def convert_all_materials_to_gltf_native() -> int:
     tex_autumn = _make_plaster_tex("Tex_Autumn", (0.48, 0.22, 0.07), (0.34, 0.14, 0.05), seed=48)
     tex_ocean = _make_plaster_tex("Tex_Ocean", (0.05, 0.16, 0.28), (0.09, 0.24, 0.38), seed=49)
 
-    # Tiers 1-3 Expansion Procedural PBR Textures
-    tex_sakura = _make_plaster_tex("Tex_SakuraBlossom", (0.98, 0.80, 0.86), (0.86, 0.56, 0.67), seed=51)
-    tex_curtain = _make_plaster_tex("Tex_CurtainWhite", (0.93, 0.91, 0.86), (0.85, 0.82, 0.77), seed=52)
-    tex_steel = _make_wood_tex("Tex_StainlessSteel", (0.78, 0.80, 0.82), (0.69, 0.71, 0.74), planks=0, vertical=False, seed=53)
-    tex_brass = _make_plaster_tex("Tex_BrassGold", (0.82, 0.64, 0.27), (0.72, 0.54, 0.20), seed=54)
-    tex_green_felt = _make_plaster_tex("Tex_GreenFelt", (0.11, 0.36, 0.20), (0.07, 0.26, 0.14), seed=55)
-    tex_velvet_purple = _make_plaster_tex("Tex_VelvetPurple", (0.26, 0.12, 0.30), (0.16, 0.07, 0.20), seed=56)
-    tex_leather_brown = _make_plaster_tex("Tex_LeatherBrown", (0.30, 0.14, 0.065), (0.20, 0.09, 0.04), seed=57)
-    tex_cork = _make_plaster_tex("Tex_CorkBoard", (0.58, 0.42, 0.25), (0.45, 0.31, 0.17), seed=58)
-    tex_pond = _make_plaster_tex("Tex_PondWater", (0.06, 0.20, 0.22), (0.09, 0.27, 0.29), seed=59)
-    tex_plant_leaf = _make_plaster_tex("Tex_PlantLeaf", (0.19, 0.42, 0.13), (0.09, 0.25, 0.07), seed=60)
-    tex_terracotta = _make_plaster_tex("Tex_TerracottaPot", (0.50, 0.23, 0.13), (0.36, 0.16, 0.09), seed=61)
-    tex_court_blue = _make_plaster_tex("Tex_CourtBlue", (0.20, 0.33, 0.48), (0.14, 0.25, 0.37), seed=62)
-
     spec_map = {
         "ext_brick_warm": ((0.34, 0.12, 0.07, 1), 0.80, 0.0, tex_brick_red, (2.2, 2.2), 1.0, None, 0.0),
         "ext_wall_cream": ((0.80, 0.75, 0.66, 1), 0.82, 0.0, tex_plaster_ext, (1.5, 1.5), 1.0, None, 0.0),
@@ -1072,15 +1057,9 @@ def convert_all_materials_to_gltf_native() -> int:
 def carve_openable_door_leaves(
     carve_boxes_by_floor: dict[int, list[tuple[float, float, float, float, float, float]]],
 ) -> int:
-    """Remove static door leaf faces inside openable 1F-4F & standalone doorways so Three.js animated doors sit cleanly."""
+    """Remove static door leaf faces inside openable 1F/2F/3F doorways so Three.js animated doors sit cleanly."""
     removed_faces = 0
-    standalone_door_targets = {
-        "Standalone_第一体育馆",
-        "Standalone_食堂",
-        "Standalone_校史馆",
-        "Standalone_天文台",
-    }
-    for fnum in (1, 2, 3, 4):
+    for fnum in (1, 2, 3):
         carve_boxes = carve_boxes_by_floor.get(fnum, [])
         if not carve_boxes:
             continue
@@ -1147,20 +1126,6 @@ def extract_all_floors_furniture_chairs_and_lamps(
     chair_idx = 0
     stall_door_idx = 0
 
-    SKIP_COLLIDER_PREFIXES = ("Decor_", "WallProp_", "Curtain_", "Sign_", "Lamp_", "TieredHall_")
-    NON_BLOCKING_MESHES = {
-        "Asset_DeskBooks",
-        "Asset_CurtainPanel",
-        "Asset_WallClock",
-        "Asset_WallAC",
-        "Asset_NoticeBoard",
-        "Asset_WallMirror",
-    }
-
-    cant_box = campus_cfg.bbox_to_world(*layout["site"]["standalone_specs"]["canteen"]["bbox"])
-    mus_box = campus_cfg.bbox_to_world(*layout["site"]["standalone_specs"]["museum"]["bbox"])
-    obs_box = campus_cfg.bbox_to_world(*layout["site"]["standalone_specs"]["observatory"]["bbox"])
-
     def local_box_to_three_aabb(obj: bpy.types.Object, lx0: float, ly0: float, lx1: float, ly1: float) -> dict:
         mw = obj.matrix_world
         pts = [
@@ -1199,7 +1164,6 @@ def extract_all_floors_furniture_chairs_and_lamps(
                 if obj.type != "MESH":
                     continue
                 loc = obj.location
-                mesh_name = obj.data.name if obj.data else ""
 
                 if "_Lamp_" in obj.name or "_RoomLamp_" in obj.name or "_CorrLamp_" in obj.name:
                     lkind = "corridor" if "_CorrLamp_" in obj.name else "room"
@@ -1208,13 +1172,8 @@ def extract_all_floors_furniture_chairs_and_lamps(
                             "floor": fnum,
                             "pos": [round(float(loc.x), 2), round(float(loc.z) - 0.76, 2), round(-float(loc.y), 2)],
                             "kind": lkind,
-                            "watt": 105 if lkind == "corridor" else 148,
                         }
                     )
-                    continue
-
-                # Zero-Air-Wall Filter: skip pure wall/ceiling/floor decor & tiered hall geometry
-                if obj.name.startswith(SKIP_COLLIDER_PREFIXES) or mesh_name in NON_BLOCKING_MESHES:
                     continue
 
                 col = int(loc.x / campus_cfg.CELL_M)
@@ -1427,6 +1386,8 @@ def extract_all_floors_furniture_chairs_and_lamps(
                         )
 
                 else:
+                    mw = obj.matrix_world
+                    corners = [mw @ mathutils.Vector(c) for c in obj.bound_box]
                     xs = [p.x for p in corners]
                     zs = [-p.y for p in corners]
                     colliders.append(
@@ -1441,151 +1402,20 @@ def extract_all_floors_furniture_chairs_and_lamps(
                     )
 
         # Fallback corridor lamp sampling ONLY if no corridor 3D lamp models were placed from annotated maps
-        if grid is not None:
-            has_corr_models = any(l["floor"] == fnum and l["kind"] == "corridor" for l in lamps)
-            if not has_corr_models:
-                corr_mask = (grid == campus_cfg.CID_CORRIDOR) | (grid == campus_cfg.CID_SKYBRIDGE)
-                for r in range(2, campus_cfg.GRID_H - 2, 5):
-                    for c in range(2, campus_cfg.GRID_W - 2, 6):
-                        if corr_mask[r, c]:
-                            bx, by = campus_cfg.cell_to_world_xy(c + 0.5, r + 0.5)
-                            lamps.append(
-                                {
-                                    "floor": fnum,
-                                    "pos": [round(bx, 2), round(z_ceil - 0.76, 2), round(-by, 2)],
-                                    "kind": "corridor",
-                                    "watt": 105,
-                                }
-                            )
-
-    # ---- Extract 1F Outdoor Sittable Benches & Instanced Facility Colliders from Site_Outdoor_Props ----
-    seen_outdoor_types: set[str] = set()
-    outdoor_prop_col = bpy.data.collections.get("Site_Outdoor_Props")
-    if outdoor_prop_col is not None:
-        for obj in outdoor_prop_col.objects:
-            if obj.type != "MESH":
-                continue
-            mesh_name = obj.data.name if obj.data else ""
-            if "OutdoorBench" in mesh_name:
-                seen_outdoor_types.add("bench")
-                z_base = float(obj.location.z)
-                rot_ob = local_dir_to_three_rot_y(obj, 0.0, -1.0)
-                for sx_seat, bx0_h, bx1_h in ((-0.42, -0.80, 0.0), (0.42, 0.0, 0.80)):
-                    chair_idx += 1
-                    cid_str = f"chair_1f_outdoor_{chair_idx}"
-                    box_ob = local_box_to_three_aabb(obj, bx0_h, -0.26, bx1_h, 0.24)
-                    colliders.append({**box_ob, "floor": 1, "name": "校园室外长椅", "chairId": cid_str})
-                    chairs.append(
-                        {
-                            "id": cid_str,
-                            "floor": 1,
-                            "roomName": "校园室外",
-                            "label": "坐在「校园长椅」上",
-                            "pos": local_pt_to_three(obj, sx_seat, -0.04, z_base),
-                            "standPos": local_pt_to_three(obj, sx_seat, -0.78, z_base),
-                            "rotY": rot_ob,
-                        }
-                    )
-            elif "BasketballHoop" in mesh_name:
-                # Base stanchion only (never block walkable court under elevated backboard/rim!)
-                seen_outdoor_types.add("hoop")
-                box_hp = local_box_to_three_aabb(obj, -0.55, -0.45, 0.22, 0.45)
-                colliders.append({**box_hp, "floor": 1, "name": "室外篮球架"})
-            elif "PingPongTable" in mesh_name:
-                seen_outdoor_types.add("pingpong")
-                box_pp = local_box_to_three_aabb(obj, -0.77, -1.37, 0.77, 1.37)
-                colliders.append({**box_pp, "floor": 1, "name": "室外乒乓球台"})
-            elif "GardenBed" in mesh_name:
-                seen_outdoor_types.add("garden_bed")
-                box_gb = local_box_to_three_aabb(obj, -1.60, -0.80, 1.60, 0.80)
-                colliders.append({**box_gb, "floor": 1, "name": "园艺部花坛"})
-            elif "VendingMachine" in mesh_name:
-                seen_outdoor_types.add("vending")
-                box_vm = local_box_to_three_aabb(obj, -0.58, -0.36, 0.58, 0.36)
-                colliders.append({**box_vm, "floor": 1, "name": "室外自动贩卖机"})
-            elif "Motorcycle" in mesh_name:
-                seen_outdoor_types.add("motorcycle")
-                mw = obj.matrix_world
-                corners = [mw @ mathutils.Vector(c) for c in obj.bound_box]
-                xs = [p.x for p in corners]
-                zs = [-p.y for p in corners]
-                colliders.append(
-                    {
-                        "floor": 1,
-                        "minX": round(min(xs), 3),
-                        "maxX": round(max(xs), 3),
-                        "minZ": round(min(zs), 3),
-                        "maxZ": round(max(zs), 3),
-                        "name": "校门口摩托车",
-                    }
-                )
-            elif "TrashBin" in mesh_name:
-                box_tb = local_box_to_three_aabb(obj, -0.40, -0.22, 0.40, 0.22)
-                colliders.append({**box_tb, "floor": 1, "name": "分类垃圾桶"})
-
-    # ---- Add 1F Static Outdoor Landmark Colliders from build_site.OUTDOOR_LANDMARK_BOXES ----
-    def _add_1f_box_collider(bx0: float, by0: float, bx1: float, by1: float, label: str):
-        colliders.append(
-            {
-                "floor": 1,
-                "minX": round(bx0, 3),
-                "maxX": round(bx1, 3),
-                "minZ": round(-by1, 3),
-                "maxZ": round(-by0, 3),
-                "name": label,
-            }
-        )
-
-    lm_boxes = site_mod.OUTDOOR_LANDMARK_BOXES
-    # 1) SE Main Gate Guardhouse (building footprint x=[214.0, 218.2], y=[8.2, 11.2]; East bay holds motorcycles)
-    if "se_guardhouse" in lm_boxes:
-        gh_x0, gh_y0, _, gh_y1 = lm_boxes["se_guardhouse"]
-        _add_1f_box_collider(gh_x0 + 0.12, gh_y0 + 0.62, gh_x0 + 4.48, gh_y1 - 0.22, "门卫室")
-    # 2) Hero Chitosei Sakura octagonal stone tree surround at (126.0, 94.5)
-    if "chitosei_sakura_plaza" in lm_boxes:
-        sk_x0, sk_y0, sk_x1, sk_y1 = lm_boxes["chitosei_sakura_plaza"]
-        _add_1f_box_collider(sk_x0 + 0.25, sk_y0 + 0.25, sk_x1 - 0.25, sk_y1 - 0.25, "千岁樱树坛")
-    # 3) NW Artificial Pond (3-part surround leaving South wooden viewing pier x=[25.2, 29.8], y=[82.6, 86.2] walkable!)
-    if "nw_pond" in lm_boxes:
-        pd_x0, pd_y0, pd_x1, pd_y1 = lm_boxes["nw_pond"]
-        _add_1f_box_collider(pd_x0 + 0.30, 86.20, pd_x1 - 0.50, pd_y1 - 0.40, "人工湖")
-        _add_1f_box_collider(pd_x0 + 0.60, 84.20, 25.20, 86.20, "人工湖西岸")
-        _add_1f_box_collider(29.80, 84.20, pd_x1 - 0.80, 86.20, "人工湖东岸")
-        _add_1f_box_collider(32.40, 81.60, 34.00, 82.80, "湖畔石凳")
-    # 4) NW Run-Down Swing A-frame leg strips (leaves center swing bay open!)
-    if "nw_swing" in lm_boxes:
-        sw_x0, sw_y0, sw_x1, sw_y1 = lm_boxes["nw_swing"]
-        sw_cx, sw_cy = 0.5 * (sw_x0 + sw_x1), 0.5 * (sw_y0 + sw_y1)
-        _add_1f_box_collider(sw_cx - 1.20, sw_cy - 1.82, sw_cx + 1.20, sw_cy - 1.48, "破旧秋千架")
-        _add_1f_box_collider(sw_cx - 1.20, sw_cy + 1.48, sw_cx + 1.20, sw_cy + 1.82, "破旧秋千架")
-    # 5) Flagpole granite plinth
-    if "flagpole" in lm_boxes:
-        fp_x0, fp_y0, fp_x1, fp_y1 = lm_boxes["flagpole"]
-        _add_1f_box_collider(fp_x0 + 0.20, fp_y0 + 0.15, fp_x1 - 0.20, fp_y1 - 0.15, "升旗台")
-    # 6) Gardening Club water tap (+ fallback beds if Site_Outdoor_Props absent)
-    if "garden_beds" in lm_boxes:
-        _add_1f_box_collider(115.26, 56.48, 115.94, 57.12, "园艺部水栓柱")
-        if "garden_bed" not in seen_outdoor_types:
-            for gbx, gby in ((118.8, 54.3), (123.0, 54.3), (118.8, 56.6), (123.0, 56.6)):
-                _add_1f_box_collider(gbx - 1.60, gby - 0.80, gbx + 1.60, gby + 0.80, "园艺部花坛")
-    # 7) East Tennis Court center net
-    if "east_tennis_court" in lm_boxes:
-        tc_x0, tc_y0, tc_x1, tc_y1 = lm_boxes["east_tennis_court"]
-        tc_cx, tc_cy = 0.5 * (tc_x0 + tc_x1), 0.5 * (tc_y0 + tc_y1)
-        _add_1f_box_collider(tc_cx - 0.10, tc_cy - 6.05, tc_cx + 0.10, tc_cy + 6.05, "室外网球网")
-    # 8) Fallbacks if Site_Outdoor_Props instances were not found in blend
-    if "east_bball_court" in lm_boxes and "hoop" not in seen_outdoor_types:
-        _add_1f_box_collider(270.05, 55.55, 270.82, 56.45, "室外篮球架")
-        _add_1f_box_collider(299.18, 55.55, 299.95, 56.45, "室外篮球架")
-    if "east_pingpong_pad" in lm_boxes and "pingpong" not in seen_outdoor_types:
-        for py in (32.0, 39.0, 46.0):
-            _add_1f_box_collider(264.73, py - 1.37, 266.27, py + 1.37, "室外乒乓球台")
-    if "vending" not in seen_outdoor_types:
-        _add_1f_box_collider(114.19, 89.42, 114.91, 90.58, "室外自动贩卖机")
-        _add_1f_box_collider(191.09, 46.42, 191.81, 47.58, "室外自动贩卖机")
-    if "motorcycle" not in seen_outdoor_types:
-        _add_1f_box_collider(218.95, 8.40, 219.85, 10.40, "校门口摩托车")
-        _add_1f_box_collider(220.55, 8.40, 221.45, 10.40, "校门口摩托车")
+        has_corr_models = any(l["floor"] == fnum and l["kind"] == "corridor" for l in lamps)
+        if not has_corr_models:
+            corr_mask = (grid == campus_cfg.CID_CORRIDOR) | (grid == campus_cfg.CID_SKYBRIDGE)
+            for r in range(2, campus_cfg.GRID_H - 2, 5):
+                for c in range(2, campus_cfg.GRID_W - 2, 6):
+                    if corr_mask[r, c]:
+                        bx, by = campus_cfg.cell_to_world_xy(c + 0.5, r + 0.5)
+                        lamps.append(
+                            {
+                                "floor": fnum,
+                                "pos": [round(bx, 2), round(z_ceil - 0.76, 2), round(-by, 2)],
+                                "kind": "corridor",
+                            }
+                        )
 
     # ---- Add First Gymnasium (第一体育馆, shifted East by GYM1_SHIFT_X) high-bay lamps, corridor lamp, colliders & benches ----
     gym1_spec = layout["site"]["standalone_specs"]["gym_1"]
@@ -1612,7 +1442,6 @@ def extract_all_floors_furniture_chairs_and_lamps(
                     "floor": 1,
                     "pos": [round(lx, 2), round(gz0 + geh - 1.25, 2), round(-ly, 2)],
                     "kind": "gym",
-                    "watt": 1350,
                 }
             )
 
@@ -2066,18 +1895,9 @@ def export_campus_meta(
     wc_mirrors: list[dict] | None = None,
 ) -> Path:
     f1 = layout["floors"][1]
-    grid1: np.ndarray = f1["grid"].astype(np.uint8).copy()
+    grid1: np.ndarray = f1["grid"].astype(np.uint8)
     room_id_grid1: np.ndarray = f1["room_id_grid"].astype(np.uint8)
     z1 = campus_cfg.floor_z(1)
-
-    # Seal 1F closed standalone entrance steps so players cannot walk into closed porticos/steps (canteen/museum/observatory are open!)
-    closed_keys = ("theatre", "gym_2")
-    for skey in closed_keys:
-        sspec = layout["site"]["standalone_specs"].get(skey)
-        if sspec and sspec.get("stair_bbox"):
-            sc0, sr0, sc1, sr1 = sspec["stair_bbox"]
-            sub = grid1[sr0:sr1, sc0:sc1]
-            sub[sub == campus_cfg.CID_STAIR] = campus_cfg.CID_ORANGE_D
 
     floors_meta: dict[str, dict] = {}
     rooms_meta = []
@@ -2204,16 +2024,6 @@ def export_campus_meta(
             "floor": 1,
             "pos": [round(pg_x0_lm + 4.5, 3), 0.20, round(-(pg_y1_lm - 5.2), 3)],
         }
-    )
-    landmarks.extend(
-        [
-            {"id": "canteen", "label": "1F 食堂", "floor": 1, "pos": [102.0, 0.34, -87.6]},
-            {"id": "museum", "label": "1F 校史馆", "floor": 1, "pos": [27.0, 0.54, -51.8]},
-            {"id": "observatory", "label": "1F 天文台", "floor": 1, "pos": [186.0, 0.34, -173.2]},
-            {"id": "rooftop_terrace", "label": "4F 屋上·观海天台", "floor": 4, "pos": [83.0, 11.1, -27.0]},
-            {"id": "east_sports_courts", "label": "室外 东侧室外球场", "floor": 1, "pos": [274.0, 0.04, -43.0]},
-            {"id": "nw_woods_pond", "label": "室外 小树林与人工湖", "floor": 1, "pos": [27.5, 0.05, -81.8]},
-        ]
     )
 
     for name, label in [

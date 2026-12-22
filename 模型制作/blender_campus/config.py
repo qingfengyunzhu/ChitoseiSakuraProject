@@ -3,8 +3,8 @@
 from pathlib import Path
 
 # Workspace & I/O paths
+WORKSPACE_DIR = Path(r"D:\ComputerScience\WorkSpace\261214_school_model")
 PACKAGE_DIR = Path(__file__).resolve().parent
-WORKSPACE_DIR = PACKAGE_DIR.parent.parent
 OUTPUT_DIR = PACKAGE_DIR / "output"
 RENDERS_DIR = OUTPUT_DIR / "renders"
 LAYOUT_JSON_PATH = OUTPUT_DIR / "campus_layout.json"

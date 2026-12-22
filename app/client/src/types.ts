@@ -329,12 +329,8 @@ export interface OpenStandaloneZoneMeta {
   maxX: number;
   minZ: number;
   maxZ: number;
-  /** Primary 1F ground elevation (legacy/current campus_meta field). */
   groundY: number;
-  /** Optional floor elevation alias (takes precedence over groundY when provided). */
-  floorY?: number;
-  /** Whether this venue is indoors (true for canteen/museum/observatory/gym_1, false for playground/rooftop_terrace). */
-  isIndoors?: boolean;
+  isIndoors: boolean;
   label: string;
   maxFloor?: number;
   floorYs?: number[];

@@ -87,53 +87,6 @@ function filterClipByBones(
   return new THREE.AnimationClip(newName, clip.duration, tracks);
 }
 
-const SHADOW_ONLY_LAYER = 2;
-
-let sharedContactShadowGeo: THREE.PlaneGeometry | null = null;
-let sharedContactShadowMat: THREE.MeshBasicMaterial | null = null;
-
-function getContactShadowResources(): {
-  geo: THREE.PlaneGeometry;
-  mat: THREE.MeshBasicMaterial;
-} {
-  if (!sharedContactShadowGeo || !sharedContactShadowMat) {
-    const size = 128;
-    const canvas = document.createElement("canvas");
-    canvas.width = size;
-    canvas.height = size;
-    const ctx = canvas.getContext("2d");
-    if (ctx) {
-      const grad = ctx.createRadialGradient(
-        size * 0.5,
-        size * 0.5,
-        size * 0.06,
-        size * 0.5,
-        size * 0.5,
-        size * 0.5,
-      );
-      grad.addColorStop(0.0, "rgba(10, 14, 24, 0.52)");
-      grad.addColorStop(0.45, "rgba(10, 14, 24, 0.28)");
-      grad.addColorStop(0.78, "rgba(10, 14, 24, 0.08)");
-      grad.addColorStop(1.0, "rgba(10, 14, 24, 0.0)");
-      ctx.fillStyle = grad;
-      ctx.fillRect(0, 0, size, size);
-    }
-    const tex = new THREE.CanvasTexture(canvas);
-    tex.needsUpdate = true;
-    sharedContactShadowGeo = new THREE.PlaneGeometry(0.84, 0.84);
-    sharedContactShadowGeo.rotateX(-Math.PI / 2);
-    sharedContactShadowMat = new THREE.MeshBasicMaterial({
-      map: tex,
-      transparent: true,
-      depthWrite: false,
-      polygonOffset: true,
-      polygonOffsetFactor: -1,
-      polygonOffsetUnits: -1,
-    });
-  }
-  return { geo: sharedContactShadowGeo, mat: sharedContactShadowMat };
-}
-
 /**
  * Manages a single YSM-style 3D character avatar (local or remote):
  * - Crisp pixel-art texture filtering & depth-safe transparency
@@ -162,9 +115,6 @@ export class CharacterAvatar {
   private activeBodyAnim: THREE.AnimationAction | null = null;
   private activeExprAnim: THREE.AnimationAction | null = null;
   private placeholder: THREE.Group;
-  private modelRoot: THREE.Object3D | null = null;
-  private contactShadow: THREE.Mesh;
-  private firstPersonShadowOnly = false;
 
   // Natural auto-blink state
   private blinkTimer = 2.4 + Math.random() * 3.5;
@@ -177,8 +127,6 @@ export class CharacterAvatar {
   private stickerEl: HTMLDivElement;
   private bubbleExpiresAt = 0;
   private stickerExpiresAt = 0;
-  private readonly onMaterialReady?: (mat: THREE.Material) => THREE.Material | void;
-  private readonly tmpHeadPos = new THREE.Vector3();
 
   private disposed = false;
   private readonly onModelLoaded?: (root: THREE.Object3D) => void;
@@ -214,15 +162,6 @@ export class CharacterAvatar {
     // Lightweight YSM boxy placeholder in P3R blue/cyan while GLB loads
     this.placeholder = this.createPlaceholder();
     this.root.add(this.placeholder);
-
-    // Soft grounded contact shadow decal beneath every character (stays on Layer 0)
-    const contactRes = getContactShadowResources();
-    this.contactShadow = new THREE.Mesh(contactRes.geo, contactRes.mat);
-    this.contactShadow.position.y = 0.018;
-    this.contactShadow.renderOrder = 1;
-    this.contactShadow.castShadow = false;
-    this.contactShadow.receiveShadow = false;
-    this.root.add(this.contactShadow);
 
     // Crisp 2D projected P3R tag
     this.tagEl = document.createElement("div");
@@ -285,14 +224,9 @@ export class CharacterAvatar {
           mesh.receiveShadow = true;
           mesh.frustumCulled = false;
           const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          const replaced: THREE.Material[] = [];
-          let anyReplaced = false;
           for (const m of mats) {
             const std = m as THREE.MeshStandardMaterial;
-            if (!std) {
-              replaced.push(m);
-              continue;
-            }
+            if (!std) continue;
             std.side = THREE.DoubleSide;
             // Preserve crisp YSM pixel-art textures and prevent hair/skirt depth-sorting glitches
             std.alphaTest = 0.08;
@@ -302,25 +236,12 @@ export class CharacterAvatar {
               std.map.minFilter = THREE.NearestMipmapLinearFilter;
               std.map.needsUpdate = true;
             }
-            const nextMat = this.onMaterialReady?.(std);
-            if (nextMat && nextMat !== std) {
-              nextMat.needsUpdate = true;
-              replaced.push(nextMat);
-              anyReplaced = true;
-            } else {
-              std.needsUpdate = true;
-              replaced.push(std);
-            }
-          }
-          if (anyReplaced) {
-            mesh.material = Array.isArray(mesh.material) ? replaced : replaced[0];
+            std.needsUpdate = true;
           }
         }
       });
 
       this.root.remove(this.placeholder);
-      this.modelRoot = cloned;
-      this.applyRenderLayer();
       this.root.add(cloned);
       this.onModelLoaded?.(cloned);
 
@@ -371,31 +292,6 @@ export class CharacterAvatar {
     } catch (err) {
       console.warn(`[YSM Avatar] Failed to load ${glbUrl}:`, err);
     }
-  }
-
-  /**
-   * Keeps the avatar invisible to the main first-person camera (Layer 0) while STILL
-   * rendering its full animated 3D shadow in directional sun/moon & dynamic spotlight
-   * shadow maps (Layer 2) + keeping a subtle grounded contact shadow under the feet!
-   */
-  setFirstPersonShadowOnly(shadowOnly: boolean): void {
-    this.firstPersonShadowOnly = shadowOnly;
-    this.root.visible = true;
-    this.applyRenderLayer();
-  }
-
-  private applyRenderLayer(): void {
-    const targetLayer = this.firstPersonShadowOnly ? SHADOW_ONLY_LAYER : 0;
-    const setTreeLayer = (node: THREE.Object3D | null) => {
-      if (!node) return;
-      node.traverse((obj) => {
-        obj.layers.set(targetLayer);
-      });
-    };
-    setTreeLayer(this.placeholder);
-    setTreeLayer(this.modelRoot);
-    // Grounded foot contact shadow always stays visible on Layer 0
-    this.contactShadow.layers.set(0);
   }
 
   refreshNameLabel(): void {

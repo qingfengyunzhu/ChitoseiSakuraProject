@@ -1,5 +1,3 @@
-import "./campusMap.css";
-
 import type { CampusMeta } from "../types";
 import type { CampusWorld } from "./world";
 
@@ -14,25 +12,12 @@ const OPEN_PLAN_ZONE_NAMES = new Set([
   "研讨空间_3F",
 ]);
 
-function escapeHtml(raw: string): string {
-  return raw
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
-function cleanDisplayName(rawName: string): string {
+function formatMapRoomLines(rawName: string, roomW: number, roomH: number): string[] {
   let clean = rawName
     .replace(/_\dF.*$/, "")
     .replace(/_音乐$/, "准备")
     .trim();
   if (clean.startsWith("WC")) clean = "WC";
-  return clean || rawName;
-}
-
-function formatMapRoomLines(rawName: string, roomW: number, roomH: number): string[] {
-  const clean = cleanDisplayName(rawName);
 
   // Short labels always stay on a single line
   if (clean.length <= 3) return [clean];
@@ -66,6 +51,7 @@ function formatMapRoomLines(rawName: string, roomW: number, roomH: number): stri
   };
 
   if (semanticSplits[clean]) {
+    // Only split when room width is relatively narrow compared to height or label length
     if (roomW < clean.length * 6.2 || roomH >= roomW * 0.85) {
       return semanticSplits[clean];
     }
@@ -91,6 +77,7 @@ function drawFittedRoomLabel(
 ): void {
   const lines = formatMapRoomLines(name, roomW, roomH);
   const longest = Math.max(...lines.map((l) => l.length));
+  // Estimate CJK character width ~= 1.0 * fontSize
   const fitByWidth = (roomW * 0.86) / Math.max(1, longest);
   const fitByHeight = (roomH * 0.82) / (lines.length * 1.18);
   const fontSize = Math.max(minFont, Math.min(maxFont, fitByWidth, fitByHeight));
@@ -163,7 +150,6 @@ export class CampusFloorplanSurface {
   readonly canvases = new Map<number, HTMLCanvasElement>();
   readonly minimapLabeledCanvases = new Map<number, HTMLCanvasElement>();
   readonly scale = 4; // pixels per grid cell
-  readonly labelSupersample = 2; // 2x crisp offscreen bake for minimap room labels
   readonly worldMaxX: number;
   readonly worldMaxY: number;
   labelVersion = 0;
@@ -399,26 +385,22 @@ export class CampusMinimap {
   private disposed = false;
   private lastDrawKey = "";
 
-  constructor(
-    canvas: HTMLCanvasElement,
-    surface: CampusFloorplanSurface,
-    world: CampusWorld,
-  ) {
+  constructor(canvas: HTMLCanvasElement, surface: CampusFloorplanSurface, world: CampusWorld) {
     this.canvas = canvas;
     this.ctx = canvas.getContext("2d")!;
     this.surface = surface;
     this.world = world;
-    this.loop(0);
+    this.loop();
   }
 
-  private loop = (now: number) => {
+  private loop = () => {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
     if (document.hidden) return;
     this.draw();
   };
 
-  private draw(now: number): void {
+  private draw(): void {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const w = this.canvas.clientWidth || 152;
     const h = this.canvas.clientHeight || 152;
@@ -444,8 +426,6 @@ export class CampusMinimap {
 
     const { px, py } = this.surface.worldToPixel(pose.x, pose.z);
     const zoom = 1.65;
-    const labeled = this.surface.getLabeledCanvas(curFloor);
-    const invSuper = 1 / this.surface.labelSupersample;
 
     ctx.save();
     ctx.translate(w / 2 - px * zoom, h / 2 - py * zoom);
@@ -511,60 +491,23 @@ export interface FullMapOptions {
   onVisibilityChange: (open: boolean) => void;
 }
 
-interface MapPlaceItem {
-  key: string;
-  name: string;
-  shortName: string;
-  floor: number;
-  category: string;
-  kind: "landmark" | "room";
-  x: number;
-  y: number;
-  z: number;
-  teleportPos: [number, number, number];
-  canTeleport: boolean;
-}
-
-const LOCATE_ARROW_SVG = `<svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-  <path d="M21 3L3 10.53l7.32 2.44L12.76 20.3L21 3z"/>
-</svg>`;
-
-const SEARCH_ICON_SVG = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-  <circle cx="11" cy="11" r="7.5"/>
-  <line x1="20.5" y1="20.5" x2="16.4" y2="16.4"/>
-</svg>`;
-
-const MAP_PIN_MINI_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-  <path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7zm0 9.5a2.5 2.5 0 1 1 0-5 2.5 2.5 0 0 1 0 5z"/>
-</svg>`;
-
 /**
  * Full-Screen Campus Map (opened via M key, clicking Minimap, or Phone Map App)
- * Apple Maps-inspired frosted chrome over live 3-floor (1F/2F/3F) floorplans & real 3D bird's-eye mode.
+ * Supports seamless toggle between 平面 (1F/2F/3F interactive floorplan) and 3D (live 3D bird's-eye overview).
  */
 export class CampusFullMapOverlay {
   private readonly opts: FullMapOptions;
-  private readonly places: MapPlaceItem[];
-
   private isOpen = false;
   private viewMode: "2d" | "3d" = "2d";
   private viewFloor = 1;
 
-  // 2D pan & zoom state (+ smooth pan target glide)
+  // 2D pan & zoom state
   private panX = 0;
   private panY = 0;
-  private zoom = 1.55;
-  private targetPanX: number | null = null;
-  private targetPanY: number | null = null;
-  private targetZoom: number | null = null;
+  private zoom = 1.4;
   private dragging2D = false;
   private lastX = 0;
   private lastY = 0;
-
-  // Apple Maps bottom sheet state
-  private searchQuery = "";
-  private selectedPlace: MapPlaceItem | null = null;
-  private sheetCollapsed = false;
 
   private rafId = 0;
   private canvas2D: HTMLCanvasElement | null = null;
@@ -574,13 +517,8 @@ export class CampusFullMapOverlay {
     this.dragging2D = false;
   };
 
-  private readonly onWindowPointerUp = () => {
-    this.dragging2D = false;
-  };
-
   constructor(opts: FullMapOptions) {
     this.opts = opts;
-    this.places = this.buildPlaceIndex();
   }
 
   get opened(): boolean {
@@ -599,7 +537,7 @@ export class CampusFullMapOverlay {
     this.last2DKey = "";
     window.addEventListener("mouseup", this.onWindowMouseUp);
     this.opts.onVisibilityChange(true);
-    this.center2DOnPlayer(false);
+    this.center2DOnPlayer();
     this.render();
     this.applyWorldMode();
     this.startLoop();
@@ -610,7 +548,6 @@ export class CampusFullMapOverlay {
     this.isOpen = false;
     window.removeEventListener("mouseup", this.onWindowMouseUp);
     cancelAnimationFrame(this.rafId);
-    window.removeEventListener("pointerup", this.onWindowPointerUp);
     this.opts.world.setMap3DMode(false);
     this.opts.world.setModalOpen(false);
     this.opts.rootEl.innerHTML = "";
@@ -619,140 +556,12 @@ export class CampusFullMapOverlay {
     this.opts.onVisibilityChange(false);
   }
 
-  private buildPlaceIndex(): MapPlaceItem[] {
-    const meta = this.opts.surface.meta;
-    const items: MapPlaceItem[] = [];
-    const seen = new Set<string>();
-
-    for (const lm of meta.landmarks || []) {
-      const floor = lm.floor || 1;
-      const dedup = `${floor}:${lm.label}`;
-      seen.add(dedup);
-      items.push({
-        key: `lm:${lm.id}`,
-        name: lm.label,
-        shortName: lm.label,
-        floor,
-        category: "校园地标",
-        kind: "landmark",
-        x: lm.pos[0],
-        y: lm.pos[1],
-        z: lm.pos[2],
-        teleportPos: [lm.pos[0], lm.pos[1], lm.pos[2]],
-        canTeleport: true,
-      });
-    }
-
-    // Add standalone 1F gym & playground if not already listed
-    if (meta.open_standalone_bounds) {
-      const addStandalone = (
-        id: string,
-        label: string,
-        zone?: {
-          minX: number;
-          maxX: number;
-          minZ: number;
-          maxZ: number;
-          groundY: number;
-        },
-      ) => {
-        if (!zone) return;
-        const dedup = `1:${label}`;
-        if (seen.has(dedup)) return;
-        seen.add(dedup);
-        const cx = 0.5 * (zone.minX + zone.maxX);
-        const cz = 0.5 * (zone.minZ + zone.maxZ);
-        items.push({
-          key: `zone:${id}`,
-          name: label,
-          shortName: label,
-          floor: 1,
-          category: "开放区域",
-          kind: "landmark",
-          x: cx,
-          y: zone.groundY,
-          z: cz,
-          teleportPos: [cx, zone.groundY, cz],
-          canTeleport: true,
-        });
-      };
-      addStandalone("gym_1", "第一体育馆", meta.open_standalone_bounds.gym_1);
-      addStandalone("playground", "操场", meta.open_standalone_bounds.playground);
-    }
-
-    for (const rm of meta.rooms || []) {
-      const floor = rm.floor || 1;
-      const clean = cleanDisplayName(rm.name);
-      if (clean === "WC") continue;
-      const dedup = `${floor}:${clean}`;
-      if (seen.has(dedup)) continue;
-      seen.add(dedup);
-      items.push({
-        key: `rm:${rm.id}`,
-        name: clean,
-        shortName: clean,
-        floor,
-        category: rm.category || (rm.open ? "开放教室" : "校园房间"),
-        kind: "room",
-        x: rm.center[0],
-        y: rm.center[1],
-        z: rm.center[2],
-        teleportPos: rm.door_anchor || rm.center,
-        canTeleport: Boolean(rm.open),
-      });
-    }
-
-    return items;
-  }
-
-  private getFilteredPlaces(): MapPlaceItem[] {
-    const q = this.searchQuery.trim().toLowerCase();
-    if (!q) return this.places;
-    return this.places.filter((p) =>
-      `${p.name} ${p.category} ${p.floor}f`.toLowerCase().includes(q),
-    );
-  }
-
-  private center2DOnPlayer(smooth: boolean): void {
+  private center2DOnPlayer(): void {
     const pose = this.opts.world.getLocalPose();
     const { px, py } = this.opts.surface.worldToPixel(pose.x, pose.z);
-    if (smooth) {
-      this.targetPanX = -px;
-      this.targetPanY = -py;
-      this.targetZoom = 1.65;
-    } else {
-      this.panX = -px;
-      this.panY = -py;
-      this.zoom = 1.55;
-      this.targetPanX = null;
-      this.targetPanY = null;
-      this.targetZoom = null;
-    }
-  }
-
-  private focusPlace(place: MapPlaceItem): void {
-    this.selectedPlace = place;
-    this.sheetCollapsed = false;
-
-    if (this.viewMode === "3d") {
-      this.opts.world.focusMap3D(place.x, place.z);
-      this.updateSelected3DPinClass();
-      this.updateBottomSheetDom();
-      return;
-    }
-
-    const floorChanged = this.viewFloor !== place.floor;
-    this.viewFloor = place.floor;
-    const { px, py } = this.opts.surface.worldToPixel(place.x, place.z);
-    this.targetPanX = -px;
-    this.targetPanY = -py;
-    this.targetZoom = Math.max(this.zoom, 2.05);
-
-    if (floorChanged) {
-      this.render();
-    } else {
-      this.updateBottomSheetDom();
-    }
+    this.panX = -px;
+    this.panY = -py;
+    this.zoom = 1.55;
   }
 
   private applyWorldMode(): void {
@@ -761,7 +570,6 @@ export class CampusFullMapOverlay {
   }
 
   private render(): void {
-    window.removeEventListener("pointerup", this.onWindowPointerUp);
     const is3D = this.viewMode === "3d";
     this.opts.rootEl.innerHTML = `
       <div class="fullmap-overlay ${is3D ? "mode-3d" : "mode-2d"}">
@@ -790,9 +598,6 @@ export class CampusFullMapOverlay {
           </div>
         </div>
 
-    this.opts.rootEl.innerHTML = `
-      <div class="fullmap-overlay ${is3D ? "mode-3d" : "mode-2d"}" role="dialog" aria-label="千歳桜学園地图">
-        <!-- Map Viewport (Live 2D Canvas or Live 3D Pin Layer) -->
         ${
           !is3D
             ? `
@@ -802,159 +607,39 @@ export class CampusFullMapOverlay {
         `
             : `<div class="fullmap-pins-3d" id="fm-pins-3d"></div>`
         }
-
-        <!-- Top-Left Frosted Mode Pill -->
-        <div class="cmap-title-pill">
-          <span class="cmap-live-dot" aria-hidden="true"></span>
-          <span id="cmap-mode-label">${modeTitle}</span>
-        </div>
-
-        <!-- Floating Right-Side Frosted Apple Maps Control Capsule -->
-        <div class="cmap-right-rail">
-          <div class="cmap-capsule">
-            <button type="button" id="fm-toggle-dim" class="cmap-cap-btn accent" title="${is3D ? "切换至 2D 平面图" : "切换至 3D 立体俯瞰"}" aria-label="${is3D ? "切换至2D视图" : "切换至3D视图"}">
-              ${is3D ? "2D" : "3D"}
-            </button>
-            <button type="button" id="fm-center" class="cmap-cap-btn accent" title="定位当前位置" aria-label="定位当前位置">
-              ${LOCATE_ARROW_SVG}
-            </button>
-            <div class="cmap-cap-divider" aria-hidden="true"></div>
-            <button type="button" class="cmap-cap-btn ${!is3D && this.viewFloor === 4 ? "active" : ""}" data-map-floor="4" title="屋上天台 / 4F">RF</button>
-            <button type="button" class="cmap-cap-btn ${!is3D && this.viewFloor === 3 ? "active" : ""}" data-map-floor="3" title="三层 3F">3F</button>
-            <button type="button" class="cmap-cap-btn ${!is3D && this.viewFloor === 2 ? "active" : ""}" data-map-floor="2" title="二层 2F">2F</button>
-            <button type="button" class="cmap-cap-btn ${!is3D && this.viewFloor === 1 ? "active" : ""}" data-map-floor="1" title="一层 1F">1F</button>
-            <div class="cmap-cap-divider" aria-hidden="true"></div>
-            <button type="button" id="fm-close" class="cmap-cap-btn close-btn" title="关闭地图 (Esc / M)" aria-label="关闭地图">✕</button>
-          </div>
-        </div>
-
-        <!-- Floating Frosted Apple Maps Bottom Sheet -->
-        <div class="cmap-sheet-wrap">
-          <div class="cmap-sheet ${this.sheetCollapsed ? "is-collapsed" : ""}" id="cmap-sheet">
-            <button type="button" id="cmap-handle" class="cmap-sheet-handle-btn" title="${this.sheetCollapsed ? "展开地图面板" : "收起地图面板"}" aria-label="展开或收起底部面板">
-              <span class="cmap-sheet-handle"></span>
-            </button>
-
-            <div class="cmap-sheet-body">
-              <div id="cmap-selected-slot"></div>
-
-              <div class="cmap-search-row">
-                <div class="cmap-search-box">
-                  <span class="cmap-search-ico">${SEARCH_ICON_SVG}</span>
-                  <input
-                    id="cmap-search"
-                    class="cmap-search-input"
-                    type="text"
-                    value="${escapeHtml(this.searchQuery)}"
-                    placeholder="搜索教室、设施或校园地标…"
-                    autocomplete="off"
-                  />
-                  <button type="button" id="cmap-search-clear" class="cmap-search-clear ${this.searchQuery ? "" : "hidden"}" aria-label="清除搜索">✕</button>
-                </div>
-              </div>
-
-              <div class="cmap-sheet-collapsible">
-                <div class="cmap-chip-strip" id="cmap-chip-strip"></div>
-              </div>
-            </div>
-          </div>
-        </div>
       </div>
     `;
 
-    // Bind right vertical capsule
-    this.opts.rootEl
-      .querySelector<HTMLButtonElement>("#fm-toggle-dim")
-      ?.addEventListener("click", () => {
-        this.viewMode = this.viewMode === "3d" ? "2d" : "3d";
+    this.opts.rootEl.querySelectorAll<HTMLButtonElement>("[data-map-mode]").forEach((btn) => {
+      btn.onclick = () => {
+        const next = btn.dataset.mapMode as "2d" | "3d";
+        if (next === this.viewMode) return;
+        this.viewMode = next;
         this.render();
         this.applyWorldMode();
-        if (this.viewMode === "3d" && this.selectedPlace) {
-          this.opts.world.focusMap3D(this.selectedPlace.x, this.selectedPlace.z);
-        }
-      });
-
-    this.opts.rootEl
-      .querySelector<HTMLButtonElement>("#fm-center")
-      ?.addEventListener("click", () => {
-        const p = this.opts.world.getLocalPose();
-        if (this.viewMode === "3d") {
-          this.opts.world.focusMap3D(p.x, p.z);
-        } else {
-          const playerFloor = p.floor || 1;
-          const floorChanged = this.viewFloor !== playerFloor;
-          this.viewFloor = playerFloor;
-          this.center2DOnPlayer(true);
-          if (floorChanged) this.render();
-        }
-      });
-
-    this.opts.rootEl
-      .querySelectorAll<HTMLButtonElement>("[data-map-floor]")
-      .forEach((btn) => {
-        btn.onclick = () => {
-          const f = Number(btn.dataset.mapFloor);
-          if (this.viewMode === "3d") {
-            this.viewMode = "2d";
-            this.viewFloor = f;
-            this.render();
-            this.applyWorldMode();
-            return;
-          }
-          if (f === this.viewFloor) return;
-          this.viewFloor = f;
-          this.render();
-        };
-      });
-
-    this.opts.rootEl
-      .querySelector<HTMLButtonElement>("#fm-close")
-      ?.addEventListener("click", () => this.close());
-
-    // Bottom sheet collapse toggle
-    this.opts.rootEl
-      .querySelector<HTMLButtonElement>("#cmap-handle")
-      ?.addEventListener("click", () => {
-        this.sheetCollapsed = !this.sheetCollapsed;
-        this.opts.rootEl
-          .querySelector<HTMLElement>("#cmap-sheet")
-          ?.classList.toggle("is-collapsed", this.sheetCollapsed);
-      });
-
-    // Live search input (updates chip strip in place so focus & IME never break)
-    const searchInput = this.opts.rootEl.querySelector<HTMLInputElement>("#cmap-search");
-    const clearBtn = this.opts.rootEl.querySelector<HTMLButtonElement>("#cmap-search-clear");
-    if (searchInput) {
-      searchInput.addEventListener("keydown", (e) => {
-        if (e.key !== "Escape") {
-          e.stopPropagation();
-        }
-      });
-      searchInput.addEventListener("focus", () => {
-        if (this.sheetCollapsed) {
-          this.sheetCollapsed = false;
-          this.opts.rootEl
-            .querySelector<HTMLElement>("#cmap-sheet")
-            ?.classList.remove("is-collapsed");
-        }
-      });
-      searchInput.addEventListener("input", () => {
-        this.searchQuery = searchInput.value;
-        clearBtn?.classList.toggle("hidden", !this.searchQuery);
-        this.renderChipStripOnly();
-      });
-    }
-    if (clearBtn && searchInput) {
-      clearBtn.onclick = () => {
-        this.searchQuery = "";
-        searchInput.value = "";
-        clearBtn.classList.add("hidden");
-        this.renderChipStripOnly();
-        searchInput.focus();
       };
-    }
+    });
 
-    this.updateBottomSheetDom();
+    this.opts.rootEl.querySelectorAll<HTMLButtonElement>("[data-map-floor]").forEach((btn) => {
+      btn.onclick = () => {
+        const f = Number(btn.dataset.mapFloor);
+        if (f === this.viewFloor) return;
+        this.viewFloor = f;
+        this.render();
+      };
+    });
+
+    this.opts.rootEl.querySelector("#fm-close")!.addEventListener("click", () => this.close());
+    this.opts.rootEl.querySelector("#fm-center")!.addEventListener("click", () => {
+      const p = this.opts.world.getLocalPose();
+      if (this.viewMode === "3d") {
+        this.opts.world.focusMap3D(p.x, p.z);
+      } else {
+        this.viewFloor = p.floor || 1;
+        this.center2DOnPlayer();
+        this.render();
+      }
+    });
 
     if (!is3D) {
       this.canvas2D = this.opts.rootEl.querySelector<HTMLCanvasElement>("#fm-canvas-2d");
@@ -967,98 +652,11 @@ export class CampusFullMapOverlay {
     }
   }
 
-  private updateBottomSheetDom(): void {
-    const slot = this.opts.rootEl.querySelector<HTMLElement>("#cmap-selected-slot");
-    if (slot) {
-      const p = this.selectedPlace;
-      if (!p) {
-        slot.innerHTML = "";
-      } else {
-        slot.innerHTML = `
-          <div class="cmap-place-card">
-            <div class="cmap-place-top">
-              <div class="cmap-place-info">
-                <div class="cmap-place-title-row">
-                  <span class="cmap-floor-pill">${p.floor}F</span>
-                  <span class="cmap-place-name">${escapeHtml(p.name)}</span>
-                </div>
-                <div class="cmap-place-sub">${escapeHtml(p.category)} · 千歳桜学園</div>
-              </div>
-              <button type="button" id="cmap-place-dismiss" class="cmap-place-dismiss" aria-label="取消选中">✕</button>
-            </div>
-            <div class="cmap-place-actions">
-              <button type="button" id="cmap-place-focus" class="cmap-place-btn primary">居中定位</button>
-              ${
-                p.canTeleport
-                  ? `<button type="button" id="cmap-place-tp" class="cmap-place-btn secondary">前往此处</button>`
-                  : ""
-              }
-            </div>
-          </div>
-        `;
-        slot
-          .querySelector<HTMLButtonElement>("#cmap-place-dismiss")
-          ?.addEventListener("click", () => {
-            this.selectedPlace = null;
-            this.updateSelected3DPinClass();
-            this.updateBottomSheetDom();
-          });
-        slot
-          .querySelector<HTMLButtonElement>("#cmap-place-focus")
-          ?.addEventListener("click", () => {
-            if (this.selectedPlace) this.focusPlace(this.selectedPlace);
-          });
-        slot
-          .querySelector<HTMLButtonElement>("#cmap-place-tp")
-          ?.addEventListener("click", () => {
-            if (!this.selectedPlace) return;
-            const target = this.selectedPlace;
-            this.close();
-            this.opts.onTeleport(target.teleportPos, `已前往 ${target.floor}F · ${target.name}`);
-          });
-      }
-    }
-    this.renderChipStripOnly();
-  }
-
-  private renderChipStripOnly(): void {
-    const strip = this.opts.rootEl.querySelector<HTMLElement>("#cmap-chip-strip");
-    if (!strip) return;
-    const filtered = this.getFilteredPlaces().slice(0, 36);
-    if (filtered.length === 0) {
-      strip.innerHTML = `<span class="cmap-chip-empty">未找到匹配的教室或校园地标</span>`;
-      return;
-    }
-
-    strip.innerHTML = filtered
-      .map((item) => {
-        const active = this.selectedPlace?.key === item.key;
-        return `
-          <button type="button" class="cmap-chip ${active ? "active" : ""}" data-place-key="${escapeHtml(item.key)}">
-            <span>${escapeHtml(item.shortName)}</span>
-            <span class="cmap-chip-floor">${item.floor}F</span>
-          </button>
-        `;
-      })
-      .join("");
-
-    strip.querySelectorAll<HTMLButtonElement>("[data-place-key]").forEach((btn) => {
-      btn.onclick = () => {
-        const found = this.places.find((p) => p.key === btn.dataset.placeKey);
-        if (found) this.focusPlace(found);
-      };
-    });
-  }
-
   private bind2DEvents(canvas: HTMLCanvasElement): void {
-    canvas.onpointerdown = (e) => {
+    canvas.onmousedown = (e) => {
       this.dragging2D = true;
       this.lastX = e.clientX;
       this.lastY = e.clientY;
-      // Cancel smooth pan glide on manual drag
-      this.targetPanX = null;
-      this.targetPanY = null;
-      this.targetZoom = null;
     };
     canvas.onmousemove = (e) => {
       if (!this.dragging2D) return;
@@ -1071,7 +669,6 @@ export class CampusFullMapOverlay {
     };
     canvas.onwheel = (e) => {
       e.preventDefault();
-      this.targetZoom = null;
       const factor = e.deltaY < 0 ? 1.12 : 0.89;
       this.zoom = Math.max(0.55, Math.min(4.2, this.zoom * factor));
     };
@@ -1081,31 +678,15 @@ export class CampusFullMapOverlay {
     if (!this.pinsLayer3D) return;
     this.pinsLayer3D.innerHTML = "";
     for (const lm of this.opts.surface.meta.landmarks) {
-      const key = `lm:${lm.id}`;
-      const el = document.createElement("button");
-      el.type = "button";
-      el.className = `map3d-pin ${this.selectedPlace?.key === key ? "is-selected" : ""}`;
-      el.dataset.placeKey = key;
+      const el = document.createElement("div");
+      el.className = "map3d-pin";
+      el.style.pointerEvents = "none";
       el.dataset.x = String(lm.pos[0]);
       el.dataset.y = String(lm.pos[1] + 3.2);
       el.dataset.z = String(lm.pos[2]);
-      el.innerHTML = `<span class="pin-dot">${MAP_PIN_MINI_SVG}</span><span>${escapeHtml(lm.label)}</span>`;
-      el.onclick = () => {
-        const found = this.places.find((p) => p.key === key);
-        if (found) this.focusPlace(found);
-      };
+      el.textContent = lm.label;
       this.pinsLayer3D.appendChild(el);
     }
-  }
-
-  private updateSelected3DPinClass(): void {
-    if (!this.pinsLayer3D) return;
-    this.pinsLayer3D.querySelectorAll<HTMLElement>(".map3d-pin").forEach((el) => {
-      el.classList.toggle(
-        "is-selected",
-        Boolean(this.selectedPlace && el.dataset.placeKey === this.selectedPlace.key),
-      );
-    });
   }
 
   private startLoop(): void {
@@ -1114,36 +695,12 @@ export class CampusFullMapOverlay {
       if (!this.isOpen) return;
       this.rafId = requestAnimationFrame(tick);
       if (this.viewMode === "2d" && this.canvas2D) {
-        this.stepSmoothPan();
         this.draw2D(this.canvas2D);
       } else if (this.viewMode === "3d" && this.pinsLayer3D) {
         this.update3DPins();
       }
     };
     tick();
-  }
-
-  private stepSmoothPan(): void {
-    if (this.targetPanX !== null && this.targetPanY !== null) {
-      this.panX += (this.targetPanX - this.panX) * 0.16;
-      this.panY += (this.targetPanY - this.panY) * 0.16;
-      if (
-        Math.abs(this.targetPanX - this.panX) < 0.4 &&
-        Math.abs(this.targetPanY - this.panY) < 0.4
-      ) {
-        this.panX = this.targetPanX;
-        this.panY = this.targetPanY;
-        this.targetPanX = null;
-        this.targetPanY = null;
-      }
-    }
-    if (this.targetZoom !== null) {
-      this.zoom += (this.targetZoom - this.zoom) * 0.14;
-      if (Math.abs(this.targetZoom - this.zoom) < 0.01) {
-        this.zoom = this.targetZoom;
-        this.targetZoom = null;
-      }
-    }
   }
 
   private update3DPins(): void {
@@ -1218,12 +775,6 @@ export class CampusFullMapOverlay {
     ctx.translate(px, py);
     ctx.rotate(angle);
     ctx.globalAlpha = (pose.floor || 1) === this.viewFloor ? 1.0 : 0.35;
-
-    ctx.beginPath();
-    ctx.arc(0, 0, 14 / this.zoom, 0, Math.PI * 2);
-    ctx.fillStyle = "rgba(0, 122, 255, 0.2)";
-    ctx.fill();
-
     ctx.beginPath();
     ctx.moveTo(0, 0);
     ctx.arc(0, 0, 22 / this.zoom + 6, -0.45, 0.45);

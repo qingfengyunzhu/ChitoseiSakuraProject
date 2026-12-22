@@ -1,23 +1,19 @@
 /* ============================================================================
- * ChitoseOS Authentic iOS Smartphone UI + iOS Dark Camera HUD + Phase 3 Modals
- * Modern CSS: @container queries, dvh/dvw, clamp(), overscroll-behavior: contain,
- * standard scrollbar-color/scrollbar-width with @supports WebKit fallbacks.
+ * Realistic Flat OS Smartphone + Minimal Camera + Gallery + Phase 3 Modals
  * ============================================================================ */
 
-/* ==================== 1. Pull-Out Backdrop & iPhone Frame ==================== */
+/* Pull-out & Screen Focus Animation */
 .phone-backdrop {
   position: fixed;
   inset: 0;
   z-index: 45;
-  overflow: hidden;
-  overscroll-behavior: contain;
   background: rgba(12, 16, 22, 0);
   backdrop-filter: blur(0px);
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: clamp(10px, 2.2dvh, 22px);
-  perspective: 1200px;
+  padding: 18px;
+  perspective: 1100px;
   transition: background 0.28s ease, backdrop-filter 0.28s ease;
 }
 
@@ -42,16 +38,9 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  overscroll-behavior: contain;
-  container-type: inline-size;
-  container-name: phone;
-  /* Preserve 3D pull-out perspective animation */
   transform: translate3d(22%, 108%, 0) rotateX(20deg) rotateZ(7deg) scale(0.82);
   opacity: 0;
-  transition:
-    transform 0.34s cubic-bezier(0.2, 0.9, 0.25, 1),
-    opacity 0.24s ease,
-    background-color 0.2s ease;
+  transition: transform 0.34s cubic-bezier(0.2, 0.9, 0.25, 1), opacity 0.24s ease;
 }
 
 .phone-backdrop.shown .phone-device {
@@ -75,121 +64,24 @@
   display: none;
 }
 
-.phone-device.app-settings {
-  background: #f2f2f7;
-}
-
-.dark .phone-device.app-settings {
-  background: #0f1218;
-}
-
-.phone-device.app-bbs,
-.phone-device.app-contacts {
-  background: var(--bg-paper);
-}
-
-/* ==================== 2. Adaptive 44px Status Bar + Dynamic Island ==================== */
 .phone-status-bar {
-  position: relative;
-  z-index: 30;
   flex-shrink: 0;
-  height: 44px;
-  padding: 6px 22px 0;
+  height: 36px;
+  padding: 0 20px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 12px;
+  font-weight: 700;
   font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.02em;
-  transition: background-color 0.2s ease, color 0.2s ease;
-  user-select: none;
+  color: var(--card-foreground);
 }
 
-.phone-status-bar.ink-dark {
-  color: #162b45;
-}
-
-.phone-status-bar.ink-light {
-  color: #ffffff;
-}
-
-.phone-device.app-album .phone-status-bar {
-  background: #ffffff;
-}
-
-.dark .phone-device.app-album .phone-status-bar {
-  background: #16191f;
-}
-
-.phone-device.app-settings .phone-status-bar {
-  background: #f9f9fb;
-}
-
-.dark .phone-device.app-settings .phone-status-bar {
-  background: #171b24;
-}
-
-.phone-device.app-bbs .phone-status-bar,
-.phone-device.app-contacts .phone-status-bar {
-  background: var(--bg-paper);
-}
-
-.phone-sb-time {
-  min-width: 44px;
-  text-align: left;
-}
-
-.phone-dynamic-island {
-  position: absolute;
-  left: 50%;
-  top: 11px;
-  transform: translateX(-50%);
-  width: 96px;
-  height: 22px;
+.phone-sb-notch {
+  width: 78px;
+  height: 18px;
   border-radius: 999px;
-  background: #05070b;
-  color: #ffffff;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.24);
-  transition:
-    width 0.28s var(--ease-expo),
-    height 0.24s var(--ease-expo),
-    padding 0.24s ease;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.phone-dynamic-island.is-toast {
-  width: auto;
-  min-width: 132px;
-  max-width: 226px;
-  height: 26px;
-  top: 9px;
-  padding: 0 13px;
-}
-
-.phone-island-lens {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: #18212e;
-  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.08);
-  margin-left: auto;
-  margin-right: 10px;
-}
-
-.phone-island-text {
-  font-family: var(--font-sans);
-  font-size: 11.5px;
-  font-weight: 500;
-  letter-spacing: 0.01em;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  background: #161a20;
 }
 
 .phone-sb-icons {
@@ -234,134 +126,32 @@
   color: #ffffff;
 }
 
-/* ==================== 3. Main Screen & Bottom Home Indicator ==================== */
 .phone-screen {
-  position: relative;
   flex: 1;
-  min-height: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  transition: background-color 0.2s ease;
-}
-
-.phone-screen-embed {
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 10px 12px 14px;
-  --scrollbar-thumb: rgba(124, 135, 150, 0.45);
-  --scrollbar-track: transparent;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
 }
 
 .phone-bottom-bar {
-  position: relative;
-  z-index: 30;
   flex-shrink: 0;
   height: 24px;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background-color 0.2s ease;
-}
-
-.phone-device.app-album .phone-bottom-bar {
-  background: #f9f9fb;
-}
-
-.dark .phone-device.app-album .phone-bottom-bar {
-  background: #1c2029;
-}
-
-.phone-device.app-settings .phone-bottom-bar {
-  background: #f2f2f7;
-}
-
-.dark .phone-device.app-settings .phone-bottom-bar {
-  background: #0f1218;
-}
-
-.phone-device.app-bbs .phone-bottom-bar,
-.phone-device.app-contacts .phone-bottom-bar {
-  background: var(--bg-paper);
-}
-
-.phone-home-pill-hit {
-  width: 164px;
-  height: 100%;
-  border: none;
-  background: transparent;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 0;
 }
 
 .phone-home-pill {
-  width: 124px;
+  width: 112px;
   height: 4.5px;
   border-radius: 999px;
-  background: rgba(22, 43, 69, 0.34);
-  transition: width 0.18s ease, background-color 0.18s ease;
-}
-
-.phone-bottom-bar.ink-light .phone-home-pill {
-  background: rgba(255, 255, 255, 0.72);
-}
-
-.phone-home-pill-hit:hover .phone-home-pill {
-  width: 136px;
-  background: rgba(22, 43, 69, 0.62);
-}
-
-.phone-bottom-bar.ink-light .phone-home-pill-hit:hover .phone-home-pill {
-  background: #ffffff;
-}
-
-/* ==================== 4. Embedded Sub-App Navigation Bar ==================== */
-.ios-sub-nav {
-  flex-shrink: 0;
-  height: 42px;
-  padding: 0 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(12px);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-}
-
-.dark .ios-sub-nav {
-  background: rgba(26, 31, 41, 0.94);
-  border-bottom-color: rgba(255, 255, 255, 0.09);
-}
-
-.ios-sub-nav-settings {
-  background: rgba(249, 249, 251, 0.95);
-}
-
-.dark .ios-sub-nav-settings {
-  background: rgba(23, 27, 36, 0.95);
-}
-
-.ios-nav-back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
   border: none;
-  background: transparent;
-  color: #007aff;
-  font-size: 13.5px;
-  font-weight: 500;
-  padding: 4px 6px 4px 0;
+  background: rgba(80, 92, 108, 0.35);
   cursor: pointer;
-  transition: opacity 0.15s ease;
 }
 
-.dark .ios-nav-back-btn {
-  color: #0a84ff;
+.phone-home-pill:hover {
+  background: var(--primary);
 }
 
 /* Mondrian Home Screen: Pure White Cells for Weather/Online + Clock + Date + App Grid; Pure Color Blocks Around & Below */
@@ -506,7 +296,6 @@
 .phone-os-app {
   border: none;
   background: transparent;
-  padding: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -515,16 +304,13 @@
   color: #111111;
 }
 
-.ios-app-icon-shell {
+.phone-os-icon {
   position: relative;
   width: 68px;
   height: 68px;
   border-radius: 0;
   color: #ffffff;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
-  display: inline-flex;
+  display: flex;
   align-items: center;
   justify-content: center;
   box-shadow: none;
@@ -576,738 +362,103 @@
 .gallery-empty {
   flex: 1;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   font-size: 13px;
-  color: #8e8e93;
-  background: #ffffff;
+  color: var(--muted-foreground);
 }
 
-.dark .ios-photos-loading {
-  background: #16191f;
-  color: #98a2b3;
-}
-
-.ios-photos-root {
+.gallery-grid {
   flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: #ffffff;
-  color: #1c1c1e;
-  user-select: none;
-}
-
-.dark .ios-photos-root {
-  background: #16191f;
-  color: #f2f4f8;
-}
-
-.ios-photos-header {
-  flex-shrink: 0;
-  padding: 6px 14px 10px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-  background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(12px);
-}
-
-.dark .ios-photos-header {
-  background: rgba(22, 25, 31, 0.95);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
-}
-
-.ios-photos-header-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  min-height: 28px;
-}
-
-.ios-photos-subbrand {
-  font-size: 11.5px;
-  font-weight: 500;
-  color: #8e8e93;
-}
-
-.ios-photos-select-btn {
-  border: none;
-  border-radius: 999px;
-  background: #f2f2f7;
-  color: #007aff;
-  padding: 4px 12px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  transition: background-color 0.14s ease;
-}
-
-.dark .ios-photos-select-btn {
-  background: #252a35;
-  color: #0a84ff;
-}
-
-.ios-photos-select-btn:hover {
-  background: #e5e5ea;
-}
-
-.dark .ios-photos-select-btn:hover {
-  background: #2f3644;
-}
-
-.ios-photos-title-row {
-  margin-top: 2px;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ios-photos-title {
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.ios-photos-count {
-  font-size: 12px;
-  color: #8e8e93;
-}
-
-.ios-photos-body {
-  flex: 1;
-  min-height: 0;
   overflow-y: auto;
-  overscroll-behavior: contain;
-  --scrollbar-thumb: rgba(142, 142, 147, 0.45);
-  --scrollbar-track: transparent;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-}
-
-.ios-photos-grid {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 2px;
-  padding-bottom: 12px;
-}
-
-.ios-photo-tile {
-  position: relative;
-  border: none;
-  padding: 0;
-  background: #f2f2f7;
-  aspect-ratio: 1 / 1;
-  overflow: hidden;
-  cursor: pointer;
-}
-
-.dark .ios-photo-tile {
-  background: #232833;
-}
-
-.ios-photo-tile img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: opacity 0.14s ease, transform 0.2s ease;
-}
-
-.ios-photo-tile:hover img {
-  transform: scale(1.03);
-}
-
-.ios-photo-tile.is-selected img {
-  opacity: 0.68;
-}
-
-.ios-tile-fav {
-  position: absolute;
-  left: 6px;
-  bottom: 5px;
-  color: #ffffff;
-  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.55));
-  display: inline-flex;
-}
-
-.ios-tile-check {
-  position: absolute;
-  right: 6px;
-  bottom: 6px;
-  display: inline-flex;
-  border-radius: 50%;
-  background: #ffffff;
-}
-
-.ios-tile-uncheck {
-  display: block;
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  border: 2px solid #ffffff;
-  background: rgba(0, 0, 0, 0.26);
-}
-
-.ios-albums-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 14px;
-  padding: 14px;
-}
-
-.ios-album-card {
-  border: none;
-  background: transparent;
-  padding: 0;
-  text-align: left;
-  cursor: pointer;
-  color: inherit;
-}
-
-.ios-album-cover {
-  aspect-ratio: 1 / 1;
-  border-radius: 12px;
-  overflow: hidden;
-  background: #f2f2f7;
-  border: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.dark .ios-album-cover {
-  background: #232833;
-  border-color: rgba(255, 255, 255, 0.08);
-}
-
-.ios-album-cover img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: transform 0.2s ease;
-}
-
-.ios-album-card:hover .ios-album-cover img {
-  transform: scale(1.05);
-}
-
-.ios-album-empty-ico {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #aeaeb2;
-}
-
-.ios-album-name {
-  margin-top: 6px;
-  font-size: 13px;
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ios-album-meta {
-  font-size: 12px;
-  color: #8e8e93;
-}
-
-.ios-photos-empty {
-  height: 100%;
-  min-height: 280px;
-  padding: 24px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  color: #8e8e93;
-}
-
-.ios-photos-empty-ico {
-  width: 44px;
-  height: 44px;
-  border-radius: 12px;
-  background: #f2f2f7;
-  color: #8e8e93;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 10px;
-}
-
-.dark .ios-photos-empty-ico {
-  background: #232833;
-}
-
-.ios-photos-empty-title {
-  font-size: 14.5px;
-  font-weight: 600;
-  color: #3a3a3c;
-}
-
-.dark .ios-photos-empty-title {
-  color: #e2e8f0;
-}
-
-.ios-photos-empty-sub {
-  margin-top: 4px;
-  font-size: 12px;
-}
-
-.ios-photos-cta {
-  margin-top: 14px;
-  border: none;
-  border-radius: 999px;
-  background: #007aff;
-  color: #ffffff;
-  padding: 7px 18px;
-  font-size: 13px;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.ios-photos-tabbar {
-  flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-  background: rgba(249, 249, 251, 0.96);
-  backdrop-filter: blur(12px);
-  padding: 6px 0 4px;
-}
-
-.dark .ios-photos-tabbar {
-  background: rgba(28, 32, 41, 0.96);
-  border-top-color: rgba(255, 255, 255, 0.08);
-}
-
-.ios-photos-tab {
-  border: none;
-  background: transparent;
-  color: #8e8e93;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
   gap: 2px;
-  font-size: 10.5px;
-  font-weight: 500;
-  cursor: pointer;
+  align-content: start;
+  padding: 2px;
 }
 
-.ios-photos-tab.active {
-  color: #007aff;
-  font-weight: 600;
-}
-
-.dark .ios-photos-tab.active {
-  color: #0a84ff;
-}
-
-.ios-photos-select-bar {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 16px;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-  background: #f9f9fb;
-  font-size: 13px;
-}
-
-.dark .ios-photos-select-bar {
-  background: #1c2029;
-  border-top-color: rgba(255, 255, 255, 0.08);
-}
-
-.ios-select-count {
-  color: #8e8e93;
-}
-
-.ios-select-del-btn {
-  border: none;
-  background: transparent;
-  color: #ff3b30;
-  font-size: 13px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-}
-
-.ios-select-del-btn:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-/* Full-screen iOS Photo Detail Viewer */
-.ios-viewer-root {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: #ffffff;
-  color: #1c1c1e;
-  user-select: none;
-}
-
-.dark .ios-viewer-root {
-  background: #14171d;
-  color: #f2f4f8;
-}
-
-.ios-viewer-top {
-  flex-shrink: 0;
-  padding: 6px 12px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-  background: rgba(255, 255, 255, 0.94);
-  backdrop-filter: blur(10px);
-}
-
-.dark .ios-viewer-top {
-  background: rgba(22, 25, 31, 0.94);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
-}
-
-.ios-viewer-meta {
-  text-align: center;
-  line-height: 1.25;
-}
-
-.ios-viewer-ts {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-weight: 600;
-}
-
-.ios-viewer-idx {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  color: #8e8e93;
-}
-
-.ios-viewer-info-btn {
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: #007aff;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-}
-
-.dark .ios-viewer-info-btn {
-  color: #0a84ff;
-}
-
-.ios-viewer-info-btn.active {
-  background: rgba(0, 122, 255, 0.14);
-}
-
-.ios-viewer-stage {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px;
-  overflow: hidden;
-  background: #f5f5f7;
-  touch-action: pan-y;
-}
-
-.dark .ios-viewer-stage {
-  background: #0d1015;
-}
-
-.ios-viewer-stage img {
-  max-width: 100%;
-  max-height: 100%;
-  border-radius: 6px;
-  object-fit: contain;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.12);
-}
-
-.ios-viewer-arrow {
-  position: absolute;
-  top: 50%;
-  transform: translateY(-50%);
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: none;
-  background: rgba(0, 0, 0, 0.36);
-  color: #ffffff;
-  backdrop-filter: blur(4px);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: background-color 0.15s ease;
-}
-
-.ios-viewer-arrow:hover {
-  background: rgba(0, 0, 0, 0.58);
-}
-
-.ios-viewer-arrow.prev {
-  left: 8px;
-}
-
-.ios-viewer-arrow.next {
-  right: 8px;
-}
-
-.ios-viewer-exif {
-  flex-shrink: 0;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-  background: #f2f2f7;
-  padding: 10px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-  font-size: 12px;
-}
-
-.dark .ios-viewer-exif {
-  background: #1d222c;
-  border-top-color: rgba(255, 255, 255, 0.08);
-}
-
-.ios-exif-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ios-exif-row span {
-  color: #8e8e93;
-}
-
-.ios-exif-row strong {
-  font-weight: 500;
-}
-
-.ios-exif-row strong.mono {
-  font-family: var(--font-mono);
-}
-
-.ios-viewer-filmstrip {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 7px 12px;
-  overflow-x: auto;
-  border-top: 1px solid rgba(0, 0, 0, 0.06);
-  background: #ffffff;
-  scrollbar-width: none;
-}
-
-.dark .ios-viewer-filmstrip {
-  background: #16191f;
-  border-top-color: rgba(255, 255, 255, 0.06);
-}
-
-.ios-film-item {
-  flex-shrink: 0;
-  width: 26px;
-  height: 36px;
+.gallery-cell {
   border: none;
   padding: 0;
-  border-radius: 5px;
+  background: var(--muted);
+  aspect-ratio: 1 / 1;
   overflow: hidden;
-  opacity: 0.62;
   cursor: pointer;
-  transition: width 0.16s ease, opacity 0.16s ease, box-shadow 0.16s ease;
 }
 
-.ios-film-item:hover {
-  opacity: 0.92;
-}
-
-.ios-film-item.active {
-  width: 38px;
-  margin: 0 3px;
-  opacity: 1;
-  box-shadow: 0 0 0 2px #007aff;
-}
-
-.ios-film-item img {
+.gallery-cell img {
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
 }
 
-.ios-viewer-bar {
+.gallery-viewer {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+}
+
+.gallery-viewer-top {
   flex-shrink: 0;
+  height: 38px;
+  padding: 0 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+}
+
+.gallery-viewer-date {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--muted-foreground);
+}
+
+.gallery-viewer-stage {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px;
+  overflow: hidden;
+  background: #121417;
+}
+
+.gallery-viewer-stage img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.gallery-viewer-bar {
+  flex-shrink: 0;
+  height: 50px;
   display: flex;
   align-items: center;
   justify-content: space-around;
-  padding: 8px 8px 6px;
-  border-top: 1px solid rgba(0, 0, 0, 0.08);
-  background: #f9f9fb;
+  border-top: 1px solid var(--border);
+  background: var(--sidebar);
 }
 
-.dark .ios-viewer-bar {
-  background: #1c2029;
-  border-top-color: rgba(255, 255, 255, 0.08);
-}
-
-.ios-viewer-act {
+.gv-icon-btn {
+  width: 40px;
+  height: 40px;
   border: none;
-  background: transparent;
-  color: #007aff;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  padding: 4px 8px;
-  border-radius: 10px;
-  font-size: 10.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: opacity 0.14s ease, background-color 0.14s ease;
-}
-
-.dark .ios-viewer-act {
-  color: #0a84ff;
-}
-
-.ios-viewer-act:hover {
-  background: rgba(0, 122, 255, 0.08);
-}
-
-.ios-viewer-act:disabled {
-  opacity: 0.45;
-  cursor: wait;
-}
-
-.ios-viewer-act.is-fav {
-  color: #ff3b30;
-}
-
-.ios-viewer-act.is-primary {
-  font-weight: 600;
-}
-
-.ios-viewer-act.is-danger {
-  color: #ff3b30;
-}
-
-/* ==================== 7. iOS Grouped Settings App ==================== */
-.ios-settings-root {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: #f2f2f7;
-  color: #1c1c1e;
-  user-select: none;
-}
-
-.dark .ios-settings-root {
-  background: #0f1218;
-  color: #eef2f8;
-}
-
-.ios-settings-header {
-  flex-shrink: 0;
-  padding: 4px 14px 10px;
-  background: rgba(249, 249, 251, 0.96);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.08);
-  backdrop-filter: blur(12px);
-}
-
-.dark .ios-settings-header {
-  background: rgba(23, 27, 36, 0.96);
-  border-bottom-color: rgba(255, 255, 255, 0.08);
-}
-
-.ios-settings-title {
-  margin-top: 2px;
-  font-size: 22px;
-  font-weight: 700;
-  letter-spacing: -0.02em;
-}
-
-.ios-settings-scroll {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  --scrollbar-thumb: rgba(142, 142, 147, 0.42);
-  --scrollbar-track: transparent;
-  scrollbar-width: thin;
-  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
-}
-
-.ios-set-section {
-  display: flex;
-  flex-direction: column;
-}
-
-.ios-set-heading {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #6c6c70;
-  padding: 0 12px 6px;
-  letter-spacing: 0.02em;
-}
-
-.dark .ios-set-heading {
-  color: #98a2b3;
-}
-
-.ios-set-card {
-  background: #ffffff;
-  border-radius: 12px;
-  overflow: hidden;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03);
-}
-
-.dark .ios-set-card {
-  background: #1c212b;
-  box-shadow: none;
-}
-
-.ios-profile-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-}
-
-.ios-profile-avatar {
-  width: 46px;
-  height: 46px;
-  flex-shrink: 0;
   border-radius: 50%;
-  background: linear-gradient(135deg, #162b45 0%, #3b5e85 100%);
-  color: #ffffff;
-  font-size: 18px;
-  font-weight: 700;
+  background: transparent;
+  color: var(--card-foreground);
+  cursor: pointer;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
-.ios-profile-info {
-  min-width: 0;
+.gv-icon-btn:hover {
+  background: var(--accent);
 }
 
 .gv-icon-btn.danger {
@@ -1335,24 +486,9 @@
   border: 1.5px solid var(--border);
   border-radius: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
 }
 
-.ios-profile-sub {
-  margin-top: 2px;
-  font-size: 12px;
-  color: #8e8e93;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ios-set-row {
-  width: 100%;
-  border: none;
-  background: transparent;
-  color: inherit;
-  padding: 10px 14px;
+.ps-key-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1361,13 +497,7 @@
   border-bottom: 1px solid var(--border);
 }
 
-.dark .ios-set-row {
-  border-bottom-color: rgba(255, 255, 255, 0.07);
-}
-
-.ios-set-row:last-child,
-.ios-set-slider-row:last-child,
-.ios-set-block:last-child {
+.ps-key-row:last-child {
   border-bottom: none;
 }
 
@@ -1482,344 +612,46 @@
   border: 1px solid var(--border);
   background: var(--muted);
   cursor: pointer;
+  transition: background 0.16s ease;
 }
 
-.ios-set-row.is-clickable:hover {
-  background: rgba(0, 0, 0, 0.025);
-}
-
-.dark .ios-set-row.is-clickable:hover {
-  background: rgba(255, 255, 255, 0.04);
-}
-
-.ios-set-row-left {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-width: 0;
-}
-
-.ios-set-row-right {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  color: #8e8e93;
-  font-size: 12px;
-  flex-shrink: 0;
-}
-
-.ios-set-badge {
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-  border-radius: 7px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.ios-set-label {
-  font-size: 13.5px;
-  font-weight: 500;
-}
-
-.ios-set-block {
-  padding: 11px 14px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.dark .ios-set-block {
-  border-bottom-color: rgba(255, 255, 255, 0.07);
-}
-
-.ios-set-slider-row {
-  padding: 9px 14px 10px;
-  border-bottom: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-.dark .ios-set-slider-row {
-  border-bottom-color: rgba(255, 255, 255, 0.07);
-}
-
-.ios-set-slider-row.is-muted {
-  opacity: 0.45;
-}
-
-.ios-slider-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-  margin-bottom: 5px;
-}
-
-.ios-slider-val {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  color: #8e8e93;
-}
-
-.ios-range {
-  width: 100%;
-  accent-color: #007aff;
-  cursor: pointer;
-}
-
-.dark .ios-range {
-  accent-color: #0a84ff;
-}
-
-.ios-range:disabled {
-  cursor: not-allowed;
-}
-
-/* Authentic iOS Green Toggle Switch */
-.ios-switch {
-  position: relative;
-  width: 44px;
-  height: 26px;
-  flex-shrink: 0;
-  border: none;
-  border-radius: 999px;
-  background: #d1d1d6;
-  padding: 0;
-  cursor: pointer;
-  transition: background-color 0.2s ease;
-}
-
-.dark .ios-switch {
-  background: #3a3f4b;
-}
-
-.ios-switch.on {
-  background: #34c759;
-}
-
-.ios-switch-thumb {
+.ps-switch::after {
+  content: "";
   position: absolute;
   top: 2px;
   left: 2px;
-  width: 22px;
-  height: 22px;
+  width: 16px;
+  height: 16px;
   border-radius: 50%;
   background: #ffffff;
-  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.22);
-  transition: transform 0.2s var(--ease-expo);
+  transition: transform 0.16s ease;
 }
 
-.ios-switch.on .ios-switch-thumb {
+.ps-switch.on {
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.ps-switch.on::after {
   transform: translateX(18px);
 }
 
-/* iOS Segmented Control */
-.ios-seg-control {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 3px;
-  padding: 2.5px;
-  border-radius: 9px;
-  background: #efeff4;
-}
-
-.dark .ios-seg-control {
-  background: #12161e;
-}
-
-.ios-seg-btn {
-  border: none;
-  border-radius: 7px;
-  background: transparent;
-  color: #6c6c70;
-  padding: 5px 0;
-  font-size: 12px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: background-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.dark .ios-seg-btn {
-  color: #98a2b3;
-}
-
-.ios-seg-btn.active {
-  background: #ffffff;
-  color: #1c1c1e;
-  font-weight: 600;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.12);
-}
-
-.dark .ios-seg-btn.active {
-  background: #2b3342;
-  color: #ffffff;
-}
-
-/* Solid Wallpaper Swatches */
-.ios-wp-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-}
-
-.ios-wp-swatch {
-  border: 1.5px solid rgba(0, 0, 0, 0.08);
-  border-radius: 10px;
-  background: transparent;
-  padding: 6px 4px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 5px;
-  cursor: pointer;
-  color: inherit;
-  transition: border-color 0.16s ease, background-color 0.16s ease;
-}
-
-.dark .ios-wp-swatch {
-  border-color: rgba(255, 255, 255, 0.1);
-}
-
-.ios-wp-swatch.active {
-  border-color: #007aff;
-  background: rgba(0, 122, 255, 0.08);
-}
-
-.ios-wp-dot {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 1px solid rgba(0, 0, 0, 0.16);
-}
-
-.ios-wp-label {
-  font-size: 10.5px;
-  font-weight: 500;
-}
-
-.ios-key-cap {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 7px;
-  border-radius: 6px;
-  border: 1px solid rgba(0, 0, 0, 0.14);
-  background: #f5f5f7;
-  color: #162b45;
-  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.08);
-  white-space: nowrap;
-}
-
-.dark .ios-key-cap {
-  background: #272e3c;
-  border-color: rgba(255, 255, 255, 0.14);
-  color: #dce6f5;
-}
-
-.ios-set-footer {
-  padding-bottom: 10px;
-}
-
-.ios-set-reset-btn {
-  width: 100%;
-  border: none;
-  border-radius: 12px;
-  background: #ffffff;
-  color: #ff3b30;
-  padding: 11px 14px;
-  font-size: 13.5px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  cursor: pointer;
-  transition: opacity 0.14s ease;
-}
-
-.dark .ios-set-reset-btn {
-  background: #1c212b;
-}
-
-.ios-set-reset-btn:hover {
-  opacity: 0.82;
-}
-
-.ios-set-footnote {
-  margin-top: 8px;
-  text-align: center;
-  font-size: 10.5px;
-  color: #8e8e93;
-}
-
-/* Container-query refinement for compact phone widths */
-@container phone (max-width: 345px) {
-  .phone-os-grid {
-    gap: 18px 10px;
-  }
-
-  .ios-app-icon-shell {
-    width: 52px;
-    height: 52px;
-  }
-
-  .ios-wp-grid {
-    grid-template-columns: repeat(2, 1fr);
-  }
-}
-
-/* Standards-first scrollbar fallback for legacy WebKit */
-@supports not (scrollbar-color: auto) {
-  .phone-screen-embed,
-  .ios-photos-body,
-  .ios-settings-scroll {
-    scrollbar-width: auto;
-  }
-
-  .phone-screen-embed::-webkit-scrollbar,
-  .ios-photos-body::-webkit-scrollbar,
-  .ios-settings-scroll::-webkit-scrollbar {
-    width: 6px;
-    height: 6px;
-  }
-
-  .phone-screen-embed::-webkit-scrollbar-thumb,
-  .ios-photos-body::-webkit-scrollbar-thumb,
-  .ios-settings-scroll::-webkit-scrollbar-thumb {
-    background: var(--scrollbar-thumb);
-    border-radius: 999px;
-  }
-
-  .phone-screen-embed::-webkit-scrollbar-track,
-  .ios-photos-body::-webkit-scrollbar-track,
-  .ios-settings-scroll::-webkit-scrollbar-track {
-    background: var(--scrollbar-track);
-  }
-}
-
-/* ==================== 8. iOS Dark Camera HUD (#FFD60A Yellow Accent) ==================== */
+/* ==================== Realistic Minimal Camera App ==================== */
 .cam-overlay {
   position: fixed;
   inset: 0;
   z-index: 42;
   pointer-events: none;
-  user-select: none;
 }
 
 .cam-grid {
   position: absolute;
   inset: 0;
   pointer-events: none;
-  transition: box-shadow 0.2s ease;
 }
 
 .cam-grid.soft-vignette {
-  box-shadow: inset 0 0 160px rgba(0, 0, 0, 0.62);
-}
-
-.cam-grid.grid-hidden .cg-v1,
-.cam-grid.grid-hidden .cg-v2,
-.cam-grid.grid-hidden .cg-h1,
-.cam-grid.grid-hidden .cg-h2 {
-  display: none;
+  box-shadow: inset 0 0 150px rgba(0, 0, 0, 0.55);
 }
 
 .cg-v1,
@@ -1827,79 +659,29 @@
 .cg-h1,
 .cg-h2 {
   position: absolute;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.16);
 }
 
-.cg-v1 { left: 33.333%; top: 0; bottom: 0; width: 1px; }
-.cg-v2 { left: 66.666%; top: 0; bottom: 0; width: 1px; }
-.cg-h1 { top: 33.333%; left: 0; right: 0; height: 1px; }
-.cg-h2 { top: 66.666%; left: 0; right: 0; height: 1px; }
+.cg-v1 { left: 33.33%; top: 0; bottom: 0; width: 1px; }
+.cg-v2 { left: 66.66%; top: 0; bottom: 0; width: 1px; }
+.cg-h1 { top: 33.33%; left: 0; right: 0; height: 1px; }
+.cg-h2 { top: 66.66%; left: 0; right: 0; height: 1px; }
 
-/* Interactive iOS Tap-to-Focus 72x72 Yellow Reticle */
-@keyframes camFocusPulse {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(1.26);
-  }
-  20% {
-    opacity: 1;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  80% {
-    opacity: 0.92;
-    transform: translate(-50%, -50%) scale(1);
-  }
-  100% {
-    opacity: 0;
-    transform: translate(-50%, -50%) scale(0.96);
-  }
-}
-
-.cam-focus-reticle {
-  position: fixed;
-  width: 72px;
-  height: 72px;
-  border: 1.5px solid #ffd60a;
-  box-shadow: 0 0 10px rgba(255, 214, 10, 0.28);
-  pointer-events: none;
-  transform: translate(-50%, -50%);
-  animation: camFocusPulse 1.4s ease forwards;
-}
-
-.cam-focus-tick {
-  position: absolute;
-  background: #ffd60a;
-}
-
-.cam-focus-tick.t { top: 0; left: 50%; width: 1.5px; height: 7px; transform: translateX(-50%); }
-.cam-focus-tick.b { bottom: 0; left: 50%; width: 1.5px; height: 7px; transform: translateX(-50%); }
-.cam-focus-tick.l { left: 0; top: 50%; width: 7px; height: 1.5px; transform: translateY(-50%); }
-.cam-focus-tick.r { right: 0; top: 50%; width: 7px; height: 1.5px; transform: translateY(-50%); }
-
-/* Sleek Dark Top Control Bar */
 .cam-topbar {
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  padding: 16px 20px 26px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0.68) 0%, rgba(0, 0, 0, 0) 100%);
+  top: 18px;
+  left: 20px;
+  right: 20px;
   display: flex;
   justify-content: space-between;
   align-items: center;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .cam-top-group {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 8px;
-  padding: 4px 6px;
-  border-radius: 999px;
-  background: rgba(12, 14, 18, 0.56);
-  backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.12);
-  pointer-events: auto;
 }
 
 .cam-icon-btn {
@@ -1915,7 +697,7 @@
   justify-content: center;
   cursor: pointer;
   font-size: 15px;
-  transition: background-color 0.14s ease;
+  transition: background 0.12s ease, border-color 0.12s ease;
 }
 
 .cam-icon-btn:hover,
@@ -1936,15 +718,12 @@
   font-size: 9px;
   font-weight: 700;
   font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 700;
 }
 
-/* Collapsible Filter / Tune / Pose Drawer */
 .cam-drawer {
   position: absolute;
   left: 50%;
-  bottom: 186px;
+  bottom: 146px;
   transform: translateX(-50%);
   max-width: min(460px, 92vw);
   padding: 10px 14px;
@@ -1970,9 +749,9 @@
   font-size: 12px;
   font-weight: 500;
   cursor: pointer;
-  transition: background-color 0.14s ease, color 0.14s ease;
 }
 
+.cam-chip.active,
 .cam-chip:hover {
   background: #1d4ed8;
   color: #ffffff;
@@ -1980,95 +759,39 @@
 }
 
 .cam-tune-drawer {
-  width: min(332px, 90dvw);
+  width: min(320px, 88vw);
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 
 .cam-slider {
   display: grid;
-  grid-template-columns: 38px 1fr 44px;
+  grid-template-columns: 38px 1fr;
   align-items: center;
   gap: 10px;
-  font-size: 11.5px;
-  color: rgba(255, 255, 255, 0.78);
+  font-size: 12px;
+  color: rgba(255, 255, 255, 0.88);
 }
 
 .cam-slider input[type="range"] {
   width: 100%;
-  accent-color: #ffd60a;
+  accent-color: #ffffff;
 }
 
-.cam-slider-val {
-  text-align: right;
-  font-family: var(--font-mono);
-  color: #ffd60a;
-  font-weight: 600;
-}
-
-/* Floating 0.5x / 1x / 2x Zoom Pill Strip */
-.cam-zoom-strip {
-  position: absolute;
-  left: 50%;
-  bottom: 140px;
-  transform: translateX(-50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: rgba(0, 0, 0, 0.52);
-  backdrop-filter: blur(10px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  pointer-events: auto;
-}
-
-.cam-zoom-btn {
-  width: 30px;
-  height: 30px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: rgba(255, 255, 255, 0.86);
-  font-family: var(--font-mono);
-  font-size: 11px;
-  font-weight: 600;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  transition: transform 0.15s ease, background-color 0.15s ease, color 0.15s ease;
-}
-
-.cam-zoom-btn:hover {
-  color: #ffffff;
-}
-
-.cam-zoom-btn.active {
-  transform: scale(1.08);
-  background: rgba(0, 0, 0, 0.74);
-  color: #ffd60a;
-  box-shadow: 0 0 0 1.2px rgba(255, 214, 10, 0.72);
-}
-
-/* Bottom Dark iOS Shutter Deck */
 .cam-bottom {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
-  padding: 12px 24px 22px;
-  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, rgba(0, 0, 0, 0.74) 32%, rgba(0, 0, 0, 0.88) 100%);
+  bottom: 24px;
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 14px;
-  pointer-events: none;
+  pointer-events: auto;
 }
 
 .cam-modes {
-  pointer-events: auto;
   display: inline-flex;
   gap: 4px;
   padding: 4px;
@@ -2078,8 +801,7 @@
 }
 
 .cam-mode-pill {
-  position: relative;
-  padding: 4px 6px;
+  padding: 4px 14px;
   border: none;
   border-radius: 0;
   background: transparent;
@@ -2087,11 +809,6 @@
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
-  transition: color 0.15s ease;
-}
-
-.cam-mode-pill:hover {
-  color: rgba(255, 255, 255, 0.9);
 }
 
 .cam-mode-pill.active {
@@ -2100,11 +817,10 @@
 }
 
 .cam-shutter-row {
-  pointer-events: auto;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: clamp(36px, 12dvw, 64px);
+  gap: 46px;
 }
 
 .cam-album-btn,
@@ -2112,29 +828,18 @@
   width: 48px;
   height: 48px;
   border-radius: 50%;
-  border: 1.5px solid rgba(255, 255, 255, 0.26);
-  background: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(8px);
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: rgba(18, 22, 28, 0.56);
   color: #ffffff;
   overflow: hidden;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.15s ease, background-color 0.15s ease;
 }
 
 .cam-album-btn {
   border-radius: 10px;
-}
-
-.cam-album-btn:active,
-.cam-round-btn:active {
-  transform: scale(0.92);
-}
-
-.cam-round-btn:hover {
-  background: rgba(255, 255, 255, 0.22);
 }
 
 .cam-album-btn img {
@@ -2147,30 +852,24 @@
   width: 68px;
   height: 68px;
   border-radius: 50%;
-  border: 3.5px solid #ffffff;
-  background: transparent;
-  padding: 4px;
+  border: 3px solid #ffffff;
+  background: rgba(255, 255, 255, 0.16);
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: transform 0.12s ease;
-}
-
-.cam-shutter-btn:active {
-  transform: scale(0.94);
-}
-
-.cam-shutter-core {
-  width: 100%;
-  height: 100%;
-  border-radius: 50%;
-  background: #ffffff;
   transition: transform 0.1s ease;
 }
 
-.cam-shutter-btn:active .cam-shutter-core {
-  transform: scale(0.88);
+.cam-shutter-btn:active {
+  transform: scale(0.93);
+}
+
+.cam-shutter-core {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: #ffffff;
 }
 
 .photo-countdown {
@@ -2178,11 +877,10 @@
   top: 50%;
   left: 50%;
   transform: translate(-50%, -50%);
-  font-family: var(--font-mono);
-  font-size: 76px;
-  font-weight: 300;
+  font-size: 88px;
+  font-weight: 800;
   color: #ffffff;
-  text-shadow: 0 6px 28px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
 }
 
 .photo-countdown.hidden {
@@ -2195,14 +893,14 @@
   background: #ffffff;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.16s ease;
+  transition: opacity 0.18s ease;
 }
 
 .photo-flash.flash {
-  opacity: 0.9;
+  opacity: 0.85;
 }
 
-/* ==================== 9. Bottom-Center Interaction Prompts & Phase 3 Modals ==================== */
+/* ==================== Bottom-Center Interaction Prompts & Phase 3 Modals ==================== */
 .interact-prompt-stack {
   position: absolute;
   bottom: 22px;
@@ -2378,17 +1076,5 @@
 @media (max-width: 780px) {
   .bb-editor-grid {
     grid-template-columns: 1fr;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .phone-backdrop,
-  .phone-device,
-  .phone-dynamic-island,
-  .ios-app-icon-shell,
-  .ios-switch-thumb,
-  .cam-focus-reticle {
-    animation: none !important;
-    transition: none !important;
   }
 }

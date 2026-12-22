@@ -2,7 +2,6 @@ import type {
   CampusMeta,
   DoorMeta,
   FurnitureColliderMeta,
-  OpenStandaloneZoneMeta,
   RoomMeta,
   StairFlightMeta,
   WallSegmentMeta,
@@ -100,30 +99,11 @@ function pointInStair(stair: StairFlightMeta, x: number, z: number, pad = 0.05):
 }
 
 /**
- * Multi-Floor (1F / 2F / 3F / 4F) Wall-Segment, Swinging-Door, Furniture AABB & Smooth Staircase Collision Engine.
- * Supports MainBuilding 1F–3F, 4F Rooftop Terrace, and multi-floor open standalone venues.
+ * Multi-Floor (1F / 2F / 3F) Wall-Segment, Swinging-Door, Furniture AABB & Smooth Staircase Collision Engine.
  * Strictly keeps outdoor exploration inside the fenced school perimeter.
  */
-const COLLISION_CELL_SIZE = 8;
-const WALKABLE_FLOORS = [1, 2, 3, 4] as const;
-
-interface FloorSpatialBuckets {
-  walls: Map<number, number[]>;
-  doors: Map<number, number[]>;
-  furniture: Map<number, number[]>;
-  wallStamp: Uint32Array;
-  doorStamp: Uint32Array;
-  furnStamp: Uint32Array;
-}
-
-function cellKey(cx: number, cz: number): number {
-  return ((cx + 2048) << 12) | ((cz + 2048) & 0xfff);
-}
-
 export class CampusNavigation {
   readonly meta: CampusMeta;
-  private readonly floors = WALKABLE_FLOORS;
-  private readonly floorH: number;
   private readonly grids = new Map<number, Uint8Array>();
   private readonly roomIdGrids = new Map<number, Uint8Array>();
   private readonly floorY = new Map<number, number>();
@@ -143,13 +123,12 @@ export class CampusNavigation {
 
   constructor(meta: CampusMeta) {
     this.meta = meta;
-    this.floorH = meta.floor_height ?? 3.6;
     this.worldMaxX = meta.grid_w * meta.cell_m;
     this.worldMaxY = meta.grid_h * meta.cell_m;
     this.stairs = meta.stairs || [];
 
     if (meta.floors) {
-      for (const fnum of this.floors) {
+      for (const fnum of [1, 2, 3]) {
         const fg = meta.floors[String(fnum)];
         if (fg) {
           this.grids.set(fnum, decodeBase64Bytes(fg.grid_b64));
@@ -187,78 +166,6 @@ export class CampusNavigation {
     for (const furn of meta.furniture_colliders || []) {
       const f = furn.floor || 1;
       this.furnitureByFloor.get(f)?.push(furn);
-    }
-
-    // Build 2D spatial grids per floor so resolveMove tests ~5-15 nearby colliders instead of ~1,500+
-    const insertBox = (
-      map: Map<number, number[]>,
-      minX: number,
-      maxX: number,
-      minZ: number,
-      maxZ: number,
-      idx: number,
-    ) => {
-      const c0 = Math.floor(minX / COLLISION_CELL_SIZE);
-      const c1 = Math.floor(maxX / COLLISION_CELL_SIZE);
-      const r0 = Math.floor(minZ / COLLISION_CELL_SIZE);
-      const r1 = Math.floor(maxZ / COLLISION_CELL_SIZE);
-      for (let cx = c0; cx <= c1; cx++) {
-        for (let cz = r0; cz <= r1; cz++) {
-          const k = cellKey(cx, cz);
-          let arr = map.get(k);
-          if (!arr) {
-            arr = [];
-            map.set(k, arr);
-          }
-          arr.push(idx);
-        }
-      }
-    };
-
-    for (const fnum of this.floors) {
-      const ws = this.wallsByFloor.get(fnum) || [];
-      const ds = this.doorsByFloor.get(fnum) || [];
-      const fs = this.furnitureByFloor.get(fnum) || [];
-      const wMap = new Map<number, number[]>();
-      const dMap = new Map<number, number[]>();
-      const fMap = new Map<number, number[]>();
-      for (let i = 0; i < ws.length; i++) {
-        const w = ws[i];
-        const pad = w.thick * 0.5 + PLAYER_RADIUS + 0.1;
-        insertBox(
-          wMap,
-          Math.min(w.x0, w.x1) - pad,
-          Math.max(w.x0, w.x1) + pad,
-          Math.min(w.z0, w.z1) - pad,
-          Math.max(w.z0, w.z1) + pad,
-          i,
-        );
-      }
-      for (let i = 0; i < ds.length; i++) {
-        const d = ds[i];
-        const pad = PLAYER_RADIUS + 0.2;
-        insertBox(
-          dMap,
-          Math.min(d.p0[0], d.p1[0]) - pad,
-          Math.max(d.p0[0], d.p1[0]) + pad,
-          Math.min(d.p0[2], d.p1[2]) - pad,
-          Math.max(d.p0[2], d.p1[2]) + pad,
-          i,
-        );
-      }
-      for (let i = 0; i < fs.length; i++) {
-        const f = fs[i];
-        const pad = PLAYER_RADIUS + 0.1;
-        insertBox(fMap, f.minX - pad, f.maxX + pad, f.minZ - pad, f.maxZ + pad, i);
-      }
-      this.spatialByFloor.set(fnum, {
-        walls: wMap,
-        doors: dMap,
-        furniture: fMap,
-        wallStamp: new Uint32Array(ws.length),
-        doorStamp: new Uint32Array(ds.length),
-        furnStamp: new Uint32Array(fs.length),
-      });
     }
   }
 
@@ -305,38 +212,6 @@ export class CampusNavigation {
     return 1;
   }
 
-  private findOpenStandaloneZone(
-    wx: number,
-    wz: number,
-    floor: number,
-  ): { key: string; zone: OpenStandaloneZoneMeta; y: number; isIndoors: boolean } | null {
-    const bounds = this.meta.open_standalone_bounds;
-    if (!bounds) return null;
-    for (const [key, z] of Object.entries(bounds)) {
-      if (!z) continue;
-      if (wx < z.minX || wx > z.maxX || wz < z.minZ || wz > z.maxZ) continue;
-      const allowedFloors = z.floors && z.floors.length > 0 ? z.floors : [1];
-      if (!allowedFloors.includes(floor)) continue;
-
-      const mappedY = z.floorYMap?.[String(floor)];
-      let y: number;
-      if (mappedY !== undefined && Number.isFinite(mappedY)) {
-        y = mappedY;
-      } else {
-        const baseY = z.floorY ?? z.groundY ?? this.meta.floor1_y;
-        const minFloor = Math.min(...allowedFloors);
-        y = floor === minFloor ? baseY : baseY + (floor - minFloor) * this.floorH;
-      }
-
-      const isIndoors =
-        z.isIndoors !== undefined
-          ? z.isIndoors
-          : key !== "playground" && key !== "rooftop_terrace";
-      return { key, zone: z, y, isIndoors };
-    }
-    return null;
-  }
-
   worldToCell(x: number, z: number): { col: number; row: number } {
     const blenderY = -z;
     const col = Math.floor(x / this.meta.cell_m);
@@ -363,39 +238,18 @@ export class CampusNavigation {
     const matches = this.stairs.filter((s) => pointInStair(s, x, z, 0.04));
     if (matches.length === 0) return null;
 
-    // Evaluate height on each matching flight (1F->2F, 2F->3F, 3F->4F, or exterior 1F->1F ramps)
-    // and pick the one closest to currentY within vertical entry tolerance.
+    // Evaluate height on each matching flight (1F->2F and/or 2F->3F) and pick the one closest to currentY
     let best: { stair: StairFlightMeta; t: number; y: number; diff: number } | null = null;
     for (const s of matches) {
-      const yMin = Math.min(s.y0, s.y1);
-      const yMax = Math.max(s.y0, s.y1);
-      if (currentY < yMin - 0.55 || currentY > yMax + 0.55) continue;
       const t = evalStairProgress(s, x, z);
       const sy = s.y0 + t * (s.y1 - s.y0);
       const diff = Math.abs(sy - currentY);
-      const maxDiff = yMax - yMin <= 0.8 ? 0.65 : 1.25;
-      if (diff <= maxDiff && (!best || diff < best.diff)) {
+      // Only engage a flight if player's current elevation is reasonably close to the step height at (x, z)
+      if (diff <= 1.25 && (!best || diff < best.diff)) {
         best = { stair: s, t, y: sy, diff };
       }
     }
     return best ? { stair: best.stair, t: best.t, y: best.y } : null;
-  }
-
-  private isNearFloor4StairTop(x: number, z: number): boolean {
-    const pad = 3.5;
-    for (let i = 0; i < this.stairs.length; i++) {
-      const s = this.stairs[i];
-      if (s.toFloor !== 4 && s.fromFloor !== 4) continue;
-      if (
-        x >= s.minX - pad &&
-        x <= s.maxX + pad &&
-        z >= s.minZ - pad &&
-        z <= s.maxZ + pad
-      ) {
-        return true;
-      }
-    }
-    return false;
   }
 
   private checkPointCell(
@@ -430,64 +284,12 @@ export class CampusNavigation {
     }
 
     const floor = this.floorFromY(currentY);
-
-    // 2. Open Standalone Venues & 4F Rooftop Terrace (gym_1, playground, canteen, museum, observatory, rooftop_terrace)
-    const standalone = this.findOpenStandaloneZone(x, z, floor);
-    if (standalone) {
-      const { zone: sz, y: zoneY, isIndoors } = standalone;
-      if (floor === 1 && sz.stage) {
-        const stg = sz.stage;
-        if (x >= stg.minX && x <= stg.maxX && z >= stg.minZ && z <= stg.stairMaxZ) {
-          if (z <= stg.maxZ) {
-            // On stage deck — block climbing sheer front apron directly unless already elevated via center stairs
-            if (currentY < stg.topY - 0.42 && (x < stg.stairMinX - 0.1 || x > stg.stairMaxX + 0.1)) {
-              return {
-                ok: false,
-                groundY: zoneY,
-                floor: 1,
-                isIndoors,
-                zone: sz.label,
-              };
-            }
-            return {
-              ok: true,
-              groundY: stg.topY,
-              floor: 1,
-              isIndoors,
-              zone: "1F · 第一体育馆舞台",
-            };
-          }
-          // Center wooden stage stairs (smooth ramp from floor to stage deck)
-          if (x >= stg.stairMinX && x <= stg.stairMaxX) {
-            const t = Math.max(
-              0,
-              Math.min(1, (stg.stairMaxZ - z) / Math.max(0.2, stg.stairMaxZ - stg.maxZ)),
-            );
-            return {
-              ok: true,
-              groundY: zoneY + t * (stg.topY - zoneY),
-              floor: 1,
-              isIndoors,
-              zone: "1F · 第一体育馆舞台台阶",
-            };
-          }
-        }
-      }
-      return {
-        ok: true,
-        groundY: zoneY,
-        floor,
-        isIndoors,
-        zone: sz.label,
-      };
-    }
-
     const { col, row } = this.worldToCell(x, z);
     const { cid, roomId } = this.sampleCell(floor, col, row);
     const ct = this.meta.cell_types;
-    const zf = this.getFloorY(floor);
+    const zf = this.floorY.get(floor) ?? this.meta.floor1_y;
 
-    // 3. Room cell on current floor (all MainBuilding rooms on 1F/2F/3F/4F are open!)
+    // 2. Room cell on current floor (all rooms on 1F/2F/3F are open!)
     if (roomId > 0) {
       const rm = this.roomByFloorAndId.get(`${floor}_${roomId}`);
       return {
@@ -499,7 +301,7 @@ export class CampusNavigation {
       };
     }
 
-    // 4. Corridor / 3F Skybridge
+    // 3. Corridor / 3F Skybridge
     if (cid === ct.corridor) {
       return {
         ok: true,
@@ -519,7 +321,7 @@ export class CampusNavigation {
       };
     }
 
-    // 5. Stair cell (landing edge where player may have just arrived on 2F/3F/4F)
+    // 4. Stair cell (landing edge where player may have just arrived on 2F/3F)
     if (cid === ct.stair) {
       return {
         ok: true,
@@ -527,20 +329,6 @@ export class CampusNavigation {
         floor,
         isIndoors: true,
         zone: `${floor}F · 楼梯间`,
-      };
-    }
-    if (
-      floor === 4 &&
-      !this.grids.has(4) &&
-      this.sampleCell(3, col, row).cid === ct.stair &&
-      this.isNearFloor4StairTop(x, z)
-    ) {
-      return {
-        ok: true,
-        groundY: zf,
-        floor: 4,
-        isIndoors: true,
-        zone: "4F · 屋上楼梯间",
       };
     }
 
@@ -723,70 +511,10 @@ export class CampusNavigation {
     const walls = this.wallsByFloor.get(floor) || [];
     const doors = this.doorsByFloor.get(floor) || [];
     const furniture = this.furnitureByFloor.get(floor) || [];
-    const spatial = this.spatialByFloor.get(floor);
-
-    // Gather deduplicated local candidate indices covering [from..to] bounding box (zero allocations)
-    const wallIndices = this.nearbyWallIdx;
-    const doorIndices = this.nearbyDoorIdx;
-    const furnIndices = this.nearbyFurnIdx;
-    wallIndices.length = 0;
-    doorIndices.length = 0;
-    furnIndices.length = 0;
-
-    if (spatial) {
-      let stamp = ++this.queryStamp;
-      if (stamp >= 0xfffffff0) {
-        this.queryStamp = 1;
-        stamp = 1;
-        spatial.wallStamp.fill(0);
-        spatial.doorStamp.fill(0);
-        spatial.furnStamp.fill(0);
-      }
-      const c0 = Math.floor((Math.min(fromX, toX) - 1.2) / COLLISION_CELL_SIZE);
-      const c1 = Math.floor((Math.max(fromX, toX) + 1.2) / COLLISION_CELL_SIZE);
-      const r0 = Math.floor((Math.min(fromZ, toZ) - 1.2) / COLLISION_CELL_SIZE);
-      const r1 = Math.floor((Math.max(fromZ, toZ) + 1.2) / COLLISION_CELL_SIZE);
-      for (let cx = c0; cx <= c1; cx++) {
-        for (let cz = r0; cz <= r1; cz++) {
-          const k = cellKey(cx, cz);
-          const wb = spatial.walls.get(k);
-          if (wb) {
-            for (let i = 0; i < wb.length; i++) {
-              const idx = wb[i];
-              if (spatial.wallStamp[idx] !== stamp) {
-                spatial.wallStamp[idx] = stamp;
-                wallIndices.push(idx);
-              }
-            }
-          }
-          const db = spatial.doors.get(k);
-          if (db) {
-            for (let i = 0; i < db.length; i++) {
-              const idx = db[i];
-              if (spatial.doorStamp[idx] !== stamp) {
-                spatial.doorStamp[idx] = stamp;
-                doorIndices.push(idx);
-              }
-            }
-          }
-          const fb = spatial.furniture.get(k);
-          if (fb) {
-            for (let i = 0; i < fb.length; i++) {
-              const idx = fb[i];
-              if (spatial.furnStamp[idx] !== stamp) {
-                spatial.furnStamp[idx] = stamp;
-                furnIndices.push(idx);
-              }
-            }
-          }
-        }
-      }
-    }
 
     for (let iter = 0; iter < 4; iter++) {
-      // 1. Solid wall segments on current floor (spatially indexed)
-      for (let wi = 0; wi < wallIndices.length; wi++) {
-        const w = walls[wallIndices[wi]];
+      // 1. Solid wall segments on current floor
+      for (const w of walls) {
         const pad = PLAYER_RADIUS + w.thick * 0.5 + 0.05;
         if (
           x < Math.min(w.x0, w.x1) - pad ||
@@ -811,9 +539,8 @@ export class CampusNavigation {
         }
       }
 
-      // 2. Closed doors on current floor (spatially indexed)
-      for (let di = 0; di < doorIndices.length; di++) {
-        const d = doors[doorIndices[di]];
+      // 2. Closed doors on current floor
+      for (const d of doors) {
         if (d.openable && this.openDoorIds.has(d.id)) continue;
         const ax = d.p0[0];
         const az = d.p0[2];
@@ -891,17 +618,15 @@ export class CampusNavigation {
       }
     }
 
-    // 4. Anti-tunneling segment check against local walls & closed doors
-    for (let wi = 0; wi < wallIndices.length; wi++) {
-      const w = walls[wallIndices[wi]];
+    // 4. Anti-tunneling segment check against current floor walls & closed doors
+    for (const w of walls) {
       if (segmentsCross(fromX, fromZ, x, z, w.x0, w.z0, w.x1, w.z1)) {
         x = fromX;
         z = fromZ;
         break;
       }
     }
-    for (let di = 0; di < doorIndices.length; di++) {
-      const d = doors[doorIndices[di]];
+    for (const d of doors) {
       if (d.openable && this.openDoorIds.has(d.id)) continue;
       if (segmentsCross(fromX, fromZ, x, z, d.p0[0], d.p0[2], d.p1[0], d.p1[2])) {
         x = fromX;
