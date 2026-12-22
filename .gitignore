@@ -8,7 +8,6 @@ dist_share/
 # Runtime Data & Secrets (NEVER commit real whitelist/DB/uploads/server IPs)
 app/server/data/
 app/server/whitelist.json
-素材/游戏策划案.txt
 .env
 .env.local
 
