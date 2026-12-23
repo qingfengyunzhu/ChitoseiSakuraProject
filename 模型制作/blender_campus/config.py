@@ -3,16 +3,24 @@
 from pathlib import Path
 
 # Workspace & I/O paths
-WORKSPACE_DIR = Path(r"D:\ComputerScience\WorkSpace\261214_school_model")
 PACKAGE_DIR = Path(__file__).resolve().parent
+WORKSPACE_DIR = PACKAGE_DIR.parents[1]
 OUTPUT_DIR = PACKAGE_DIR / "output"
 RENDERS_DIR = OUTPUT_DIR / "renders"
 LAYOUT_JSON_PATH = OUTPUT_DIR / "campus_layout.json"
 BLEND_OUTPUT_PATH = OUTPUT_DIR / "school_campus.blend"
+CAMPUS_META_CACHE_PATH = WORKSPACE_DIR / "app" / "client" / "public" / "assets" / "campus_meta.json"
 
 def _resolve_floorplan(filename: str) -> Path:
-    in_assets = WORKSPACE_DIR / "素材" / filename
-    return in_assets if in_assets.exists() else WORKSPACE_DIR / filename
+    for candidate in (
+        WORKSPACE_DIR / "素材" / filename,
+        WORKSPACE_DIR / filename,
+        Path(r"D:\ComputerScience\WorkSpace\261214_school_model") / "素材" / filename,
+        Path(r"D:\ComputerScience\WorkSpace\261214_school_model") / filename,
+    ):
+        if candidate.exists():
+            return candidate
+    return WORKSPACE_DIR / "素材" / filename
 
 
 FLOORPLAN_FILES = {

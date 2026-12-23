@@ -64,7 +64,7 @@ interface QualityProfile {
 
 const QUALITY_PROFILES: Record<GraphicsQuality, QualityProfile> = {
   low: { dprCap: 1.0, shadows: false, shadowMapSize: 1024, anisotropy: 2 },
-  balanced: { dprCap: 1.5, shadows: true, shadowMapSize: 1024, anisotropy: 4 },
+  balanced: { dprCap: 1.5, shadows: true, shadowMapSize: 2048, anisotropy: 4 },
   high: { dprCap: 2.0, shadows: true, shadowMapSize: 2048, anisotropy: 8 },
 };
 
@@ -305,6 +305,16 @@ export class CampusWorld {
   private readonly texturedMaterials: THREE.MeshStandardMaterial[] = [];
   private shadowDirty = true;
   private lastShadowUpdateSec = -999;
+  private shadowAnchorInitialized = false;
+  private lastShadowMode: "" | "normal" | "decor" | "map3d" = "";
+  private lastShadowFrustumHalf = 0;
+  private readonly shadowAnchor = new THREE.Vector3(140, 0, -58);
+  private readonly lastShadowDir = new THREE.Vector3(0, 1, 0);
+  private readonly campusOverviewCenter = new THREE.Vector3(140, 0, -58);
+  private readonly tmpShadowRight = new THREE.Vector3();
+  private readonly tmpShadowUp = new THREE.Vector3();
+  private readonly tmpShadowWorldUp = new THREE.Vector3(0, 1, 0);
+  private readonly tmpShadowAltUp = new THREE.Vector3(0, 0, 1);
   private lastSunStateSec = -999;
   private cachedSunState: TohokuSunState = computeTohokuSunState(new Date());
   private lastRenderDrawCalls = 0;
@@ -414,10 +424,15 @@ export class CampusWorld {
         m.map.anisotropy = maxAniso;
         m.map.needsUpdate = true;
       }
+      if (m.roughnessMap && m.roughnessMap.anisotropy !== maxAniso) {
+        m.roughnessMap.anisotropy = maxAniso;
+        m.roughnessMap.needsUpdate = true;
+      }
     }
 
     this.renderer.shadowMap.enabled = profile.shadows;
     this.sunLight.castShadow = profile.shadows;
+    this.lastShadowMode = "";
     if (profile.shadows) {
       if (
         this.sunLight.shadow.mapSize.x !== profile.shadowMapSize ||
@@ -509,20 +524,175 @@ export class CampusWorld {
     this.scene.add(this.ambientLight);
 
     const profile = QUALITY_PROFILES[this.graphicsQuality];
-    this.sunLight = new THREE.DirectionalLight(0xfff4e2, 2.05);
+    this.sunLight = new THREE.DirectionalLight(0xfff4e2, 1.9);
     this.sunLight.position.set(190, 150, -45);
     this.sunLight.castShadow = profile.shadows;
     this.sunLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
-    this.sunLight.shadow.camera.near = 20;
-    this.sunLight.shadow.camera.far = 480;
-    const d = 165;
+    this.sunLight.shadow.camera.near = 10;
+    this.sunLight.shadow.camera.far = 230;
+    const d = this.graphicsQuality === "high" ? 44 : 50;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
     this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.0006;
+    this.sunLight.shadow.radius = 1.25;
+    const initTexel = (d * 2) / profile.shadowMapSize;
+    this.sunLight.shadow.normalBias = initTexel * (0.95 * 1.25 + 0.62);
+    this.sunLight.shadow.bias = -0.0001;
+    this.lastShadowFrustumHalf = d;
     this.scene.add(this.sunLight);
     this.scene.add(this.sunLight.target);
+  }
+
+  /**
+   * Generates a linear micro-roughness map aligned 1:1 with a material's albedo texture so
+   * plank seams / tile grout stay matte while wood fibers exhibit natural varied satin sheen.
+   */
+  private createDerivedRoughnessMap(
+    sourceTex: THREE.Texture | null,
+    minRough: number,
+    maxRough: number,
+    maxAniso: number,
+  ): THREE.CanvasTexture | null {
+    if (!sourceTex || !sourceTex.image) return null;
+    try {
+      const img = sourceTex.image as CanvasImageSource & {
+        width?: number;
+        height?: number;
+        naturalWidth?: number;
+        naturalHeight?: number;
+      };
+      const rawW = img.width || img.naturalWidth || 0;
+      const rawH = img.height || img.naturalHeight || 0;
+      if (rawW <= 0 || rawH <= 0) return null;
+      const w = Math.min(256, rawW);
+      const h = Math.min(256, rawH);
+
+      const canvas = document.createElement("canvas");
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext("2d", { willReadFrequently: true });
+      if (!ctx) return null;
+      ctx.drawImage(img, 0, 0, w, h);
+      const imgData = ctx.getImageData(0, 0, w, h);
+      const data = imgData.data;
+
+      let lumMin = 255;
+      let lumMax = 0;
+      for (let i = 0; i < data.length; i += 4) {
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        if (lum < lumMin) lumMin = lum;
+        if (lum > lumMax) lumMax = lum;
+      }
+      const span = Math.max(12, lumMax - lumMin);
+
+      for (let i = 0; i < data.length; i += 4) {
+        const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const norm = Math.max(0, Math.min(1, (lum - lumMin) / span));
+        // Darker plank grooves & grain pores map to matte maxRough; worn wood flats to soft satin minRough
+        const shaped = Math.pow(1 - norm, 0.85);
+        const rough = minRough + (maxRough - minRough) * shaped;
+        const v = Math.max(0, Math.min(255, Math.round(rough * 255)));
+        data[i] = v;
+        data[i + 1] = v;
+        data[i + 2] = v;
+        data[i + 3] = 255;
+      }
+      ctx.putImageData(imgData, 0, 0);
+
+      const roughTex = new THREE.CanvasTexture(canvas);
+      roughTex.colorSpace = THREE.NoColorSpace;
+      roughTex.wrapS = sourceTex.wrapS;
+      roughTex.wrapT = sourceTex.wrapT;
+      roughTex.repeat.copy(sourceTex.repeat);
+      roughTex.offset.copy(sourceTex.offset);
+      roughTex.center.copy(sourceTex.center);
+      roughTex.rotation = sourceTex.rotation;
+      roughTex.flipY = sourceTex.flipY;
+      roughTex.anisotropy = maxAniso;
+      roughTex.generateMipmaps = true;
+      roughTex.minFilter = THREE.LinearMipmapLinearFilter;
+      roughTex.magFilter = THREE.LinearFilter;
+      roughTex.needsUpdate = true;
+      return roughTex;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Calibrates exported glTF architectural materials to avoid plastic uniform specular blowouts
+   * on Taisho wooden floors, paneling, tiles, and roofs while preserving crisp glass/mirror/water.
+   */
+  private calibrateCampusMaterial(
+    std: THREE.MeshStandardMaterial,
+    maxAniso: number,
+  ): void {
+    const lower = (std.name || "").toLowerCase();
+    if (
+      lower.includes("glass_window") ||
+      lower.includes("door_glass") ||
+      lower.includes("mirror_silver") ||
+      lower.includes("ocean_pacific") ||
+      lower.includes("lamp_milk_glass")
+    ) {
+      return;
+    }
+
+    const applyMicroRoughness = (
+      minRough: number,
+      maxRough: number,
+      fallbackRough: number,
+    ): void => {
+      if (!std.roughnessMap && std.map) {
+        const rMap = this.createDerivedRoughnessMap(
+          std.map,
+          minRough,
+          maxRough,
+          maxAniso,
+        );
+        if (rMap) {
+          std.roughnessMap = rMap;
+          std.roughness = 1.0;
+          std.needsUpdate = true;
+          return;
+        }
+      }
+      std.roughness = Math.max(std.roughness, fallbackRough);
+    };
+
+    if (lower.includes("floor_wood_classroom")) {
+      std.metalness = 0;
+      applyMicroRoughness(0.62, 0.90, 0.70);
+    } else if (lower.includes("floor_terrazzo")) {
+      // Taisho corridor oiled chestnut floorboards
+      std.metalness = 0;
+      applyMicroRoughness(0.64, 0.92, 0.72);
+    } else if (lower.includes("floor_wood_gym")) {
+      std.metalness = 0;
+      applyMicroRoughness(0.50, 0.78, 0.58);
+    } else if (lower.includes("floor_tile_wc")) {
+      std.metalness = 0;
+      applyMicroRoughness(0.46, 0.86, 0.54);
+    } else if (
+      lower.includes("wood_wainscot") ||
+      lower.includes("door_wood") ||
+      lower.includes("stair_tread") ||
+      lower.includes("furn_desk_top") ||
+      lower.includes("furn_dark_wood")
+    ) {
+      std.metalness = 0;
+      applyMicroRoughness(0.60, 0.88, 0.66);
+    } else if (lower.includes("frame_dark_alu") || lower.includes("wood_beam")) {
+      std.metalness = 0;
+      std.roughness = Math.max(std.roughness, 0.62);
+    } else if (lower.includes("roof_tile_terracotta") || lower.includes("roof_metal_bluegray")) {
+      std.roughness = Math.max(std.roughness, 0.66);
+      std.metalness = Math.min(std.metalness, 0.14);
+    } else if (lower.includes("int_wall_white") || lower.includes("ceiling_white")) {
+      std.metalness = 0;
+      std.roughness = Math.max(std.roughness, 0.84);
+    }
   }
 
   private setupSnowSystem(): void {
@@ -626,6 +796,7 @@ export class CampusWorld {
     const profile = QUALITY_PROFILES[this.graphicsQuality];
     const maxAniso = Math.min(profile.anisotropy, this.renderer.capabilities.getMaxAnisotropy());
     const seenTexMats = new Set<THREE.Material>();
+    const calibratedMats = new Set<THREE.Material>();
 
     gltf.scene.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -639,9 +810,14 @@ export class CampusWorld {
         for (const m of mats) {
           const std = m as THREE.MeshStandardMaterial;
           if (!std) continue;
-          if (std.map && !seenTexMats.has(std)) {
+          if (!calibratedMats.has(std)) {
+            calibratedMats.add(std);
+            this.calibrateCampusMaterial(std, maxAniso);
+          }
+          if ((std.map || std.roughnessMap) && !seenTexMats.has(std)) {
             seenTexMats.add(std);
-            std.map.anisotropy = maxAniso;
+            if (std.map) std.map.anisotropy = maxAniso;
+            if (std.roughnessMap) std.roughnessMap.anisotropy = maxAniso;
             this.texturedMaterials.push(std);
           }
           if (std.transparent) {
@@ -711,6 +887,8 @@ export class CampusWorld {
       meta.default_spawn[1],
       meta.default_spawn[2],
     );
+    this.shadowAnchorInitialized = false;
+    this.markShadowDirty();
     this.localRotY = Math.PI; // Face North toward the Taisho main building across the Courtyard
     const localAvatar = this.avatars.get(this.localQq);
     if (localAvatar) {
@@ -964,6 +1142,7 @@ export class CampusWorld {
     this.camera.up.set(-Math.sin(this.decorYaw), 0, -Math.cos(this.decorYaw));
     this.camera.position.set(cx, grid.floorY + this.decorDist, cz);
     this.camera.lookAt(this.decorTarget);
+    this.markShadowDirty();
   }
 
   orbitDecorView(dYaw: number, dZoom = 0): void {
@@ -985,6 +1164,7 @@ export class CampusWorld {
     if (localAv && this.photoMode === "off" && !this.map3DMode && !this.instrumentMode) {
       localAv.root.visible = false;
     }
+    this.markShadowDirty();
   }
 
   // ==================== Phase 4: Musical Instrument Performance Stage ====================
@@ -1255,6 +1435,8 @@ export class CampusWorld {
       this.spawnAvatar(peer, false);
     }
     this.emitCurrentZone();
+    this.shadowAnchorInitialized = false;
+    this.markShadowDirty();
     this.callbacks.onLocalStateEmit(
       [this.localPos.x, this.localPos.y, this.localPos.z],
       this.localRotY,
@@ -1433,6 +1615,7 @@ export class CampusWorld {
       this.nameplateLayer.style.display = this.photoMode === "off" ? "block" : "none";
       if (localAv && this.photoMode === "off") localAv.root.visible = false;
     }
+    this.markShadowDirty();
   }
 
   focusMap3D(x: number, z: number): void {
@@ -1482,6 +1665,8 @@ export class CampusWorld {
     this.manualPose = null;
     const localAv = this.avatars.get(this.localQq);
     localAv?.root.position.copy(this.localPos);
+    this.shadowAnchorInitialized = false;
+    this.markShadowDirty();
     this.emitCurrentZone();
     this.forceEmitState();
   }
@@ -2277,9 +2462,11 @@ export class CampusWorld {
       ambientLight: this.ambientLight,
       scene: this.scene,
       lightmapsReady,
+      shadowsEnabled: this.renderer.shadowMap.enabled,
+      manageSunTransform: true,
     });
-    // Smooth eye-adaptation auto-exposure when stepping between sunlit outdoors and shaded interiors
-    const targetIndoorBoost = this.isIndoors ? 0.11 * sunState.dayFactor : 0;
+    // Subtle eye-adaptation auto-exposure when stepping between sunlit outdoors and shaded interiors
+    const targetIndoorBoost = this.isIndoors ? 0.05 * sunState.dayFactor : 0;
     this.indoorExposureBoost += (targetIndoorBoost - this.indoorExposureBoost) * Math.min(1, dt * 3.5);
     this.renderer.toneMappingExposure =
       (this.baseExposure + this.indoorExposureBoost) * this.photoExposureScale;
@@ -2325,21 +2512,10 @@ export class CampusWorld {
       if (av.root.visible) hasVisibleAvatars = true;
     }
 
-    // Smart shadow-map scheduling: avoid re-rendering 1M+ tris into the shadow map every single frame
-    if (this.renderer.shadowMap.enabled) {
-      const sinceShadow = this.elapsedSec - this.lastShadowUpdateSec;
-      const doorsMoving = this.interactables?.hasActiveDoorMotion() ?? false;
-      const needShadowRefresh =
-        this.shadowDirty ||
-        (doorsMoving && sinceShadow >= 0.05) ||
-        (hasVisibleAvatars && sinceShadow >= 0.066) ||
-        sinceShadow >= 10.0;
-      if (needShadowRefresh) {
-        this.renderer.shadowMap.needsUpdate = true;
-        this.shadowDirty = false;
-        this.lastShadowUpdateSec = this.elapsedSec;
-      }
-    }
+    // Player-centered, texel-snapped directional shadow scheduling:
+    // - Keeps shadow texels tight (~4.3-4.9cm) around the player to eliminate Vogel-disk PCF
+    //   shadow-acne banding & light leaks without re-rendering shadows every frame.
+    this.updateSunShadowFrustum(this.atmosphere.activeLightDir, hasVisibleAvatars);
 
     this.renderer.render(this.scene, this.camera);
     this.lastRenderDrawCalls = this.renderer.info.render.calls;
@@ -2347,6 +2523,151 @@ export class CampusWorld {
     const cpuFrameMs = performance.now() - frameStartMs;
     this.smoothedFrameMs = this.smoothedFrameMs * 0.9 + cpuFrameMs * 0.1;
   };
+
+  private updateSunShadowFrustum(
+    lightDir: THREE.Vector3,
+    hasVisibleAvatars: boolean,
+  ): void {
+    if (!this.renderer.shadowMap.enabled) {
+      this.sunLight.target.position.copy(this.campusOverviewCenter);
+      this.sunLight.position
+        .copy(this.campusOverviewCenter)
+        .addScaledVector(lightDir, 210);
+      this.sunLight.updateMatrixWorld();
+      this.sunLight.target.updateMatrixWorld();
+      return;
+    }
+
+    const mode: "normal" | "decor" | "map3d" = this.map3DMode
+      ? "map3d"
+      : this.decorMode
+        ? "decor"
+        : "normal";
+
+    let frustumHalf: number;
+    let lightDist: number;
+    let camNear: number;
+    let camFar: number;
+    let shadowRadius: number;
+    let reanchorDistSq: number;
+    let desiredAnchor: THREE.Vector3;
+
+    if (mode === "map3d") {
+      frustumHalf = 165;
+      lightDist = 210;
+      camNear = 20;
+      camFar = 480;
+      shadowRadius = 1.0;
+      reanchorDistSq = 1;
+      desiredAnchor = this.campusOverviewCenter;
+    } else if (mode === "decor") {
+      frustumHalf = 26;
+      lightDist = 80;
+      camNear = 10;
+      camFar = 160;
+      shadowRadius = 1.25;
+      reanchorDistSq = 4;
+      desiredAnchor = this.decorTarget;
+    } else {
+      frustumHalf = this.graphicsQuality === "high" ? 44 : 50;
+      lightDist = 115;
+      camNear = 10;
+      camFar = 230;
+      shadowRadius = 1.25;
+      reanchorDistSq = 100; // Re-center once player walks > 10m from current anchor
+      desiredAnchor = this.localPos;
+    }
+
+    const dx = desiredAnchor.x - this.shadowAnchor.x;
+    const dy = desiredAnchor.y - this.shadowAnchor.y;
+    const dz = desiredAnchor.z - this.shadowAnchor.z;
+    const modeChanged = mode !== this.lastShadowMode;
+    const anchorMoved =
+      !this.shadowAnchorInitialized ||
+      dx * dx + dz * dz >= reanchorDistSq ||
+      Math.abs(dy) >= 2.5;
+    const dirChanged = this.lastShadowDir.dot(lightDir) < 0.99998; // ~0.36 deg drift or sun<->moon switch
+    const sinceShadow = this.elapsedSec - this.lastShadowUpdateSec;
+    const doorsMoving = this.interactables?.hasActiveDoorMotion() ?? false;
+
+    const needShadowRefresh =
+      this.shadowDirty ||
+      modeChanged ||
+      anchorMoved ||
+      dirChanged ||
+      (doorsMoving && sinceShadow >= 0.05) ||
+      (hasVisibleAvatars && sinceShadow >= 0.066) ||
+      sinceShadow >= 10.0;
+
+    if (!needShadowRefresh) return;
+
+    if (modeChanged || anchorMoved || this.shadowDirty) {
+      this.shadowAnchor.copy(desiredAnchor);
+      this.shadowAnchorInitialized = true;
+    }
+    this.lastShadowMode = mode;
+    this.lastShadowDir.copy(lightDir);
+
+    const cam = this.sunLight.shadow.camera;
+    if (
+      this.lastShadowFrustumHalf !== frustumHalf ||
+      cam.near !== camNear ||
+      cam.far !== camFar
+    ) {
+      cam.left = -frustumHalf;
+      cam.right = frustumHalf;
+      cam.top = frustumHalf;
+      cam.bottom = -frustumHalf;
+      cam.near = camNear;
+      cam.far = camFar;
+      cam.updateProjectionMatrix();
+      this.lastShadowFrustumHalf = frustumHalf;
+    }
+
+    const mapSize = Math.max(512, this.sunLight.shadow.mapSize.x);
+    const texelSize = (frustumHalf * 2) / mapSize;
+    this.sunLight.shadow.radius = shadowRadius;
+    // Guarantee normalBias >= (0.95 * radius + 0.5) * texelSize so Three.js 0.187 Vogel-disk PCF
+    // never self-shadows flat floors at any solar elevation, while staying < 0.15m interior walls.
+    if (mode === "map3d") {
+      this.sunLight.shadow.normalBias = Math.min(
+        0.28,
+        texelSize * (0.95 * shadowRadius + 0.55),
+      );
+      this.sunLight.shadow.bias = -0.00012;
+    } else {
+      this.sunLight.shadow.normalBias =
+        texelSize * (0.95 * shadowRadius + 0.62);
+      this.sunLight.shadow.bias = -0.0001;
+    }
+
+    // Texel-snap shadow target in light-camera basis to prevent sub-texel swimming when re-anchoring
+    const worldUp =
+      Math.abs(lightDir.y) > 0.99 ? this.tmpShadowAltUp : this.tmpShadowWorldUp;
+    this.tmpShadowRight.crossVectors(worldUp, lightDir).normalize();
+    this.tmpShadowUp.crossVectors(lightDir, this.tmpShadowRight).normalize();
+
+    const projR = this.shadowAnchor.dot(this.tmpShadowRight);
+    const projU = this.shadowAnchor.dot(this.tmpShadowUp);
+    const projD = this.shadowAnchor.dot(lightDir);
+    const snapR = Math.round(projR / texelSize) * texelSize;
+    const snapU = Math.round(projU / texelSize) * texelSize;
+
+    this.sunLight.target.position
+      .set(0, 0, 0)
+      .addScaledVector(this.tmpShadowRight, snapR)
+      .addScaledVector(this.tmpShadowUp, snapU)
+      .addScaledVector(lightDir, projD);
+    this.sunLight.position
+      .copy(this.sunLight.target.position)
+      .addScaledVector(lightDir, lightDist);
+    this.sunLight.updateMatrixWorld();
+    this.sunLight.target.updateMatrixWorld();
+
+    this.renderer.shadowMap.needsUpdate = true;
+    this.shadowDirty = false;
+    this.lastShadowUpdateSec = this.elapsedSec;
+  }
 
   dispose(): void {
     this.disposed = true;

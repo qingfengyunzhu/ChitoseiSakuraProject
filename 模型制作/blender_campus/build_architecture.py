@@ -621,13 +621,25 @@ def _build_roofs_and_skylight(
             mesh_utils.add_gable_roof_along(bm_roof, x0, y0, x1, y1, z3, z3 + 1.55, "Y", M["roof_tile_terracotta"], M["ext_wall_cream"], M["observatory_dome"], overhang=0.45)
 
     # 2F East Library Wing pitched kawara hip roof (c=108..120, r=96..114)
+    # Clamp West edge (overhang_w=-0.10 -> rx0=162.10) into the 3F east exterior wall outer plaster
+    # (wall spans x=161.88..162.12) so it forms a watertight flashing junction with ZERO clipping into 3F rooms/corridors.
     x0, y0, x1, y1 = config.bbox_to_world(108, 96, 120, 114)
-    mesh_utils.add_pitched_hip_roof(bm_roof, x0, y0, x1, y1, z2, z2 + 3.2, M["roof_tile_terracotta"], M["observatory_dome"], M["wood_beam"], overhang=0.70)
+    mesh_utils.add_pitched_hip_roof(
+        bm_roof, x0, y0, x1, y1, z2, z2 + 3.2,
+        M["roof_tile_terracotta"], M["observatory_dome"], M["wood_beam"],
+        overhang=0.70, overhang_w=-0.10,
+    )
 
     # 1F Student Entrance grand Taisho gabled timber porch canopy (玄関車寄せ)
+    # Clamp North edge (overhang_n=-0.10 -> ry1=16.40) into the 2F south exterior wall outer plaster
+    # (wall spans y=16.38..16.62, windows at y=16.445..16.555) so it never clips into 2F classrooms.
     ex0, ey0, ex1, ey1 = config.bbox_to_world(92, 114, 100, 118)
     z1_top = config.floor_z(1) + config.FLOOR_HEIGHT
-    mesh_utils.add_gable_roof_along(bm_roof, ex0, ey0, ex1, ey1, z1_top, z1_top + 1.9, "Y", M["roof_tile_terracotta"], M["ext_wall_cream"], M["observatory_dome"], overhang=0.6)
+    mesh_utils.add_gable_roof_along(
+        bm_roof, ex0, ey0, ex1, ey1, z1_top, z1_top + 1.9, "Y",
+        M["roof_tile_terracotta"], M["ext_wall_cream"], M["observatory_dome"],
+        overhang=0.6, overhang_n=-0.10,
+    )
 
     # 3F Atrium classical timber-framed pitched skylight lantern (採光ランタン)
     atrium_3f = states[3]["atrium_mask"]

@@ -26,7 +26,7 @@
   "atrium_cells_2f": 36,
   "atrium_cells_3f": 36,
   "skybridge_cells_3f": 20,
-  "materials_created": 46,
+  "materials_created": 62,
   "status": "PASS",
   "standalone_buildings": [
     "第一体育馆",
@@ -36,5 +36,5 @@
     "校史馆",
     "天文台"
   ],
-  "elapsed_seconds": 8.82
+  "elapsed_seconds": 1.69
 }

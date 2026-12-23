@@ -198,7 +198,7 @@ export class ContactsView {
             <div class="contacts-placeholder-card">
               <img
                 class="contacts-placeholder-crest"
-                src="/assets/ui/school_crest_navy.png"
+                src="/assets/ui/school_crest_blue.png"
                 alt=""
                 aria-hidden="true"
                 draggable="false"

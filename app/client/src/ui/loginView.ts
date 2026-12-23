@@ -182,7 +182,7 @@ export function renderMinimalLogin(opts: MinimalLoginOptions): void {
       errEl.textContent = err.message || "登录失败";
       errEl.classList.add("show");
       submitBtn.disabled = false;
-      submitBtn.textContent = "确定";
+      submitBtn.textContent = "登录";
     }
   };
 }

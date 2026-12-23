@@ -80,12 +80,12 @@ export class CampusInteractables {
   private readonly doorWoodSolidMat = new THREE.MeshStandardMaterial({
     name: "Mat_door_wood_solid",
     color: 0x5c361d,
-    roughness: 0.45,
+    roughness: 0.62,
   });
   private readonly doorWoodGlassMat = new THREE.MeshStandardMaterial({
     name: "Mat_door_wood_glass",
     color: 0x3b2618,
-    roughness: 0.45,
+    roughness: 0.62,
   });
   private readonly doorGlassMat = new THREE.MeshStandardMaterial({
     name: "Mat_door_glass",

@@ -227,10 +227,18 @@ def add_gable_roof_along(
     mat_gable: int,
     mat_ridge: int,
     overhang: float = 0.55,
+    overhang_w: float | None = None,
+    overhang_e: float | None = None,
+    overhang_s: float | None = None,
+    overhang_n: float | None = None,
 ) -> None:
     """Add a pitched gable roof running along 'X' (EW) or 'Y' (NS)."""
-    rx0, rx1 = x0 - overhang, x1 + overhang
-    ry0, ry1 = y0 - overhang, y1 + overhang
+    ow = overhang if overhang_w is None else overhang_w
+    oe = overhang if overhang_e is None else overhang_e
+    os_ = overhang if overhang_s is None else overhang_s
+    on = overhang if overhang_n is None else overhang_n
+    rx0, rx1 = x0 - ow, x1 + oe
+    ry0, ry1 = y0 - os_, y1 + on
     t = 0.18
     if ridge_axis == "X":
         ym = 0.5 * (y0 + y1)
@@ -250,9 +258,10 @@ def add_gable_roof_along(
             f = bm.faces.new(q)
             f.material_index = mat_roof
         add_box(bm, rx0, ym - 0.14, z_ridge + t - 0.04, rx1, ym + 0.14, z_ridge + t + 0.16, mat_ridge)
-        f1 = bm.faces.new((bm.verts.new((x0, y0, z_eave)), bm.verts.new((x0, y1, z_eave)), bm.verts.new((x0, ym, z_ridge))))
+        gx0, gx1 = max(x0, rx0), min(x1, rx1)
+        f1 = bm.faces.new((bm.verts.new((gx0, y0, z_eave)), bm.verts.new((gx0, y1, z_eave)), bm.verts.new((gx0, ym, z_ridge))))
         f1.material_index = mat_gable
-        f2 = bm.faces.new((bm.verts.new((x1, y1, z_eave)), bm.verts.new((x1, y0, z_eave)), bm.verts.new((x1, ym, z_ridge))))
+        f2 = bm.faces.new((bm.verts.new((gx1, y1, z_eave)), bm.verts.new((gx1, y0, z_eave)), bm.verts.new((gx1, ym, z_ridge))))
         f2.material_index = mat_gable
     else:
         xm = 0.5 * (x0 + x1)
@@ -272,9 +281,10 @@ def add_gable_roof_along(
             f = bm.faces.new(q)
             f.material_index = mat_roof
         add_box(bm, xm - 0.14, ry0, z_ridge + t - 0.04, xm + 0.14, ry1, z_ridge + t + 0.16, mat_ridge)
-        f1 = bm.faces.new((bm.verts.new((x0, y0, z_eave)), bm.verts.new((x1, y0, z_eave)), bm.verts.new((xm, y0, z_ridge))))
+        gy0, gy1 = max(y0, ry0), min(y1, ry1)
+        f1 = bm.faces.new((bm.verts.new((x0, gy0, z_eave)), bm.verts.new((x1, gy0, z_eave)), bm.verts.new((xm, gy0, z_ridge))))
         f1.material_index = mat_gable
-        f2 = bm.faces.new((bm.verts.new((x1, y1, z_eave)), bm.verts.new((x0, y1, z_eave)), bm.verts.new((xm, y1, z_ridge))))
+        f2 = bm.faces.new((bm.verts.new((x1, gy1, z_eave)), bm.verts.new((x0, gy1, z_eave)), bm.verts.new((xm, gy1, z_ridge))))
         f2.material_index = mat_gable
 
 

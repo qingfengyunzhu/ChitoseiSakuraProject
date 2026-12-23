@@ -1,5 +1,6 @@
 """Stage 1: Lossless 1.5m grid vectorization & semantic extraction from floor plan PNGs."""
 
+import base64
 from collections import deque
 import json
 from pathlib import Path
@@ -283,8 +284,91 @@ def _classify_stairs(floor_num: int, grid: np.ndarray, rgb_f1: np.ndarray) -> li
     return stairs
 
 
+def _load_cached_floorplans(save_json: bool = True) -> dict:
+    """Fallback loader using lossless 1.5m grids in campus_meta.json + campus_layout.json when source PNGs are absent."""
+    meta_path = config.CAMPUS_META_CACHE_PATH
+    layout_path = config.LAYOUT_JSON_PATH
+    if not meta_path.exists() or not layout_path.exists():
+        raise FileNotFoundError(
+            f"Missing floorplan PNGs and cached fallback files ({meta_path}, {layout_path})."
+        )
+
+    meta_data = json.loads(meta_path.read_text(encoding="utf-8"))
+    layout_data = json.loads(layout_path.read_text(encoding="utf-8"))
+
+    floors_data: dict[int, dict] = {}
+    impure_report: dict[int, int] = {}
+    raw_impure = layout_data.get("meta", {}).get("impure_cells", {})
+
+    for fnum in (1, 2, 3):
+        f_meta = meta_data["floors"][str(fnum)]
+        f_layout = layout_data["floors"][str(fnum)]
+        grid = (
+            np.frombuffer(base64.b64decode(f_meta["grid_b64"]), dtype=np.uint8)
+            .reshape(config.GRID_H, config.GRID_W)
+            .astype(np.int32)
+        )
+        room_id_grid = (
+            np.frombuffer(base64.b64decode(f_meta["room_id_grid_b64"]), dtype=np.uint8)
+            .reshape(config.GRID_H, config.GRID_W)
+            .astype(np.int32)
+        )
+        atrium_cells = [(int(r), int(c)) for r, c in np.argwhere(grid == config.CID_ATRIUM)]
+        skybridge_cells = [(int(r), int(c)) for r, c in np.argwhere(grid == config.CID_SKYBRIDGE)]
+
+        rooms = []
+        for rm in f_layout["rooms"]:
+            rm_copy = dict(rm)
+            rm_copy["bbox"] = tuple(int(v) for v in rm["bbox"])
+            rm_copy["cells"] = [(int(r), int(c)) for r, c in np.argwhere(room_id_grid == int(rm["id"]))]
+            rooms.append(rm_copy)
+
+        stairs = []
+        for st in f_layout["stairs"]:
+            st_copy = dict(st)
+            st_copy["bbox"] = tuple(int(v) for v in st["bbox"])
+            stairs.append(st_copy)
+
+        imp = int(raw_impure.get(str(fnum), 0))
+        impure_report[fnum] = imp
+        floors_data[fnum] = {
+            "floor": fnum,
+            "grid": grid,
+            "room_id_grid": room_id_grid,
+            "rooms": rooms,
+            "stairs": stairs,
+            "atrium_cells": atrium_cells,
+            "skybridge_cells": skybridge_cells,
+            "impure_cells": imp,
+        }
+
+    g1 = floors_data[1]["grid"]
+    layout = {
+        "meta": {
+            "grid_w": config.GRID_W,
+            "grid_h": config.GRID_H,
+            "cell_m": config.CELL_M,
+            "floor_height": config.FLOOR_HEIGHT,
+            "impure_cells": impure_report,
+        },
+        "floors": floors_data,
+        "site": {
+            "road_mask": (g1 == config.CID_ROAD),
+            "parking_mask": (g1 == config.CID_PARKING),
+            "courtyard_mask": (g1 == config.CID_COURTYARD),
+            "standalone_specs": config.STANDALONE_SPECS,
+            "parking_specs": config.PARKING_SPECS,
+        },
+    }
+    print(f"[Parse] Source floorplan PNGs not found; loaded lossless cached grids from {meta_path.name} + {layout_path.name}.")
+    return layout
+
+
 def parse_all_floorplans(save_json: bool = True) -> dict:
     """Parse all three floor plan PNGs into a lossless structured campus layout dict."""
+    if not all(config.FLOORPLAN_FILES[fnum].exists() for fnum in (1, 2, 3)):
+        return _load_cached_floorplans(save_json=save_json)
+
     rgb_by_floor: dict[int, np.ndarray] = {}
     grid_by_floor: dict[int, np.ndarray] = {}
     impure_report: dict[int, int] = {}

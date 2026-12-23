@@ -392,6 +392,7 @@ export class TohokuAtmosphereController {
   readonly skyMesh: THREE.Mesh;
   readonly realStarfield: OnagawaRealStarfield;
   readonly interiorLightsGroup = new THREE.Group();
+  readonly activeLightDir = new THREE.Vector3(0.4, 0.5, 0.6).normalize();
 
   private readonly skyMat: THREE.ShaderMaterial;
   private readonly envScene: THREE.Scene;
@@ -578,6 +579,8 @@ export class TohokuAtmosphereController {
     ambientLight: THREE.AmbientLight;
     scene: THREE.Scene;
     lightmapsReady?: boolean;
+    shadowsEnabled?: boolean;
+    manageSunTransform?: boolean;
   }): number {
     const {
       elapsedSec,
@@ -593,6 +596,8 @@ export class TohokuAtmosphereController {
       ambientLight,
       scene,
       lightmapsReady = false,
+      shadowsEnabled = true,
+      manageSunTransform = false,
     } = params;
 
     // Keep sky dome centered around camera so player never approaches dome wall
@@ -659,35 +664,51 @@ export class TohokuAtmosphereController {
       scene.fog.density = fogDensity;
     }
 
-    // Directional Sun / Moon light
-    const campusCenterX = 140;
-    const campusCenterZ = -58;
-    const activeDir = nightFactor > 0.72 ? moonDir : sunDir;
-    const lightElevY = Math.max(0.18, activeDir.y);
-    sunLight.position.set(
-      campusCenterX + activeDir.x * 210,
-      lightElevY * 210,
-      campusCenterZ + activeDir.z * 210,
-    );
-    sunLight.target.position.set(campusCenterX, 0, campusCenterZ);
-    sunLight.target.updateMatrixWorld();
+    // Directional Sun / Moon light with smooth zero-crossing twilight handoff (no abrupt snap at dusk)
+    const isMoonPhase = nightFactor > 0.72;
+    const rawDir = isMoonPhase ? moonDir : sunDir;
+    this.activeLightDir
+      .set(rawDir.x, Math.max(0.18, rawDir.y), rawDir.z)
+      .normalize();
+
+    if (!manageSunTransform) {
+      const campusCenterX = 140;
+      const campusCenterZ = -58;
+      sunLight.position.set(
+        campusCenterX + this.activeLightDir.x * 210,
+        this.activeLightDir.y * 210,
+        campusCenterZ + this.activeLightDir.z * 210,
+      );
+      sunLight.target.position.set(campusCenterX, 0, campusCenterZ);
+      sunLight.target.updateMatrixWorld();
+    }
 
     const cloudSunDamp = 1 - weatherOvercast * 0.45;
-    if (nightFactor > 0.72) {
+    // When shadow maps are off (Low quality preset), gently attenuate direct sky light indoors
+    // so sunlight/moonlight does not glare straight through solid roofs and walls.
+    const unshadowedIndoorScale =
+      !shadowsEnabled && isIndoors ? (isMoonPhase ? 0.18 : 0.28) : 1.0;
+
+    if (isMoonPhase) {
+      const moonFade = smoothstep(0.72, 0.94, nightFactor);
       sunLight.color.setHex(0x88aef0);
-      sunLight.intensity = 0.48 * (1 - weatherOvercast * 0.35);
+      sunLight.intensity =
+        0.46 * (1 - weatherOvercast * 0.35) * moonFade * unshadowedIndoorScale;
     } else {
+      const sunFade = 1 - smoothstep(0.42, 0.72, nightFactor);
       sunLight.color.copy(this.tmpSun);
-      sunLight.intensity = (0.35 + 1.85 * dayFactor) * cloudSunDamp;
+      sunLight.intensity =
+        (0.30 + 1.65 * dayFactor) * cloudSunDamp * sunFade * unshadowedIndoorScale;
     }
 
     // Hemisphere & Ambient bounce (slightly deeper night base when baked light volumes illuminate rooms)
-    hemiLight.color.copy(this.tmpMid).lerp(this.cWhite, 0.3 * dayFactor);
+    hemiLight.color.copy(this.tmpMid).lerp(this.cWhite, 0.28 * dayFactor);
     hemiLight.groundColor.setHex(0x8e7c6a).lerp(this.cNightGround, nightFactor);
     const nightHemiBase = lightmapsReady ? 0.24 : 0.42;
     const nightAmbBase = lightmapsReady ? 0.13 : 0.24;
-    hemiLight.intensity = nightHemiBase + (1.10 - nightHemiBase) * dayFactor * (1 - weatherOvercast * 0.18);
-    ambientLight.intensity = nightAmbBase + (0.40 - nightAmbBase) * dayFactor;
+    hemiLight.intensity =
+      nightHemiBase + (1.02 - nightHemiBase) * dayFactor * (1 - weatherOvercast * 0.18);
+    ambientLight.intensity = nightAmbBase + (0.34 - nightAmbBase) * dayFactor;
 
     // ==================== Interior Lighting (OFF in Daytime; Baked Volume at Night -> 0 PointLights!) ====================
     const lampOn = nightFactor > 0.04;
@@ -752,7 +773,7 @@ export class TohokuAtmosphereController {
       }
     }
 
-    return 0.96 + 0.16 * dayFactor;
+    return 0.95 + 0.12 * dayFactor;
   }
 
   dispose(): void {
