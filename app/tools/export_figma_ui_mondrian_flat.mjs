@@ -4,7 +4,7 @@
  *
  * 1. Primary neutral palette: Black / White / Greys; high-recognition accents:
  *    Royal Blue (#1D4ED8), Bright Yellow (#FACC15), Vermilion Red (#D93829).
- * 2. Authentic Chinese font family: 方正俊黑简体 (Light / Regular / Medium / DemiBold)
+ * 2. Authentic Chinese font family: 方正品尚黑简体 (Regular / Medium / DemiBold / Bold)
  *    copied from 素材/字体/ into app/figma-export-mondrian-flat/assets/fonts/.
  * 3. Zero emojis — replaced with crisp iOS 7 hairline & Windows 8 Metro flat geometric icons.
  * 4. Minimal, stripped-down copy — zero verbose explanatory text.
@@ -12,7 +12,7 @@
  * 6. Uses authentic school crest & wordmark PNGs from 素材/校徽校名/ (never hand-drawn).
  * 7. Authentic Piet Mondrian grid composition for Login Screen & Virtual Phone Wallpaper.
  *
- * Output directory: app/figma-export-mondrian-flat/ (never overwrites existing exports)
+ * Output directory: app/figma-export-mondrian-flat/ (current project UI sync)
  * Run:
  *   node app/tools/export_figma_ui_mondrian_flat.mjs
  */
@@ -36,13 +36,17 @@ for (const f of fs.readdirSync(OUT_DIR)) {
 }
 
 // ============================================================================
-// Copy authentic 方正俊黑 fonts & school crest/wordmark PNGs into export package
+// Copy authentic 方正品尚黑 fonts & school crest/wordmark PNGs into export package
+// (mirrors app/client/public/assets/fonts & /assets/ui)
 // ============================================================================
+for (const f of fs.readdirSync(FONTS_OUT)) {
+  fs.unlinkSync(path.join(FONTS_OUT, f));
+}
 const fontCopies = [
-  ["方正俊黑简体 Light.OTF", "FZJunHei-Light.otf"],
-  ["方正俊黑简体.OTF", "FZJunHei-Regular.otf"],
-  ["方正俊黑简体 Medium.OTF", "FZJunHei-Medium.otf"],
-  ["方正俊黑简体 DemiBold.OTF", "FZJunHei-DemiBold.otf"],
+  ["方正品尚黑简体.OTF", "FZPinShangHei-Regular.otf"],
+  ["方正品尚黑简体 Medium.OTF", "FZPinShangHei-Medium.otf"],
+  ["方正品尚黑简体 DemiBold.OTF", "FZPinShangHei-DemiBold.otf"],
+  ["方正品尚黑简体 Bold.OTF", "FZPinShangHei-Bold.otf"],
   ["FZFengYKSJ.TTF", "FZFengYKSJ.ttf"],
 ];
 for (const [srcName, dstName] of fontCopies) {
@@ -82,7 +86,7 @@ for (const [srcName, dstName] of schoolCopies) {
 const tokens = {
   $metadata: {
     tokenSetOrder: ["light", "dark", "global"],
-    designLanguage: "Mondrian Flat (Black/White/Grey + Royal Blue / Bright Yellow / Vermilion Red · 方正俊黑 · Metro/iOS7 Flat Icons)",
+    designLanguage: "Mondrian Flat (Black/White/Grey + Royal Blue / Bright Yellow / Vermilion Red · 方正品尚黑 · Metro/iOS7 Flat Icons)",
     updatedAt: "2026-12-23",
   },
   global: {
@@ -93,9 +97,9 @@ const tokens = {
       pill: { value: "999px", type: "borderRadius" },
     },
     fontFamilies: {
-      sans: { value: "FZJunHei, 方正俊黑简体, PingFang SC, Microsoft YaHei, sans-serif", type: "fontFamilies" },
+      sans: { value: "FZPinShangHei, 方正品尚黑简体, PingFang SC, Microsoft YaHei, sans-serif", type: "fontFamilies" },
       handwriting: { value: "FZFengYKSJ, KaiTi, STKaiti, serif", type: "fontFamilies" },
-      mono: { value: "Consolas, FZJunHei, monospace", type: "fontFamilies" },
+      mono: { value: "Consolas, FZPinShangHei, monospace", type: "fontFamilies" },
     },
     accents: {
       royalBlue: { value: "#1D4ED8", type: "color" },
@@ -136,9 +140,18 @@ fs.writeFileSync(
 // ============================================================================
 // Palette, Font Stack & Pure Flat Helpers
 // ============================================================================
-const FONT = "'FZJunHei', '方正俊黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif";
+const FONT = "'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif";
 const HAND_FONT = "'FZFengYKSJ', 'KaiTi', 'STKaiti', serif";
-const MONO = "Consolas, 'FZJunHei', ui-monospace, monospace";
+const MONO = "Consolas, 'FZPinShangHei', ui-monospace, monospace";
+const FONT_DIR = path.join(WORKSPACE, "app", "client", "public", "assets", "portraits");
+const PORTRAIT_DATA = {};
+const PORTRAIT_FILES = ["01_kobayashi_misono.webp", "04_uejou_ise.webp", "05_sakuraba_hoshiki.webp"];
+for (const pf of PORTRAIT_FILES) {
+  const src = path.join(FONT_DIR, pf);
+  if (fs.existsSync(src)) {
+    PORTRAIT_DATA[pf] = `data:image/webp;base64,${fs.readFileSync(src).toString("base64")}`;
+  }
+}
 
 const P = {
   black: "#111111",
@@ -163,27 +176,27 @@ const P = {
 
 const FONT_FACE_CSS = `
     @font-face {
-      font-family: 'FZJunHei';
-      src: url('./assets/fonts/FZJunHei-Light.otf') format('opentype');
-      font-weight: 300;
-      font-style: normal;
-    }
-    @font-face {
-      font-family: 'FZJunHei';
-      src: url('./assets/fonts/FZJunHei-Regular.otf') format('opentype');
+      font-family: 'FZPinShangHei';
+      src: url('./assets/fonts/FZPinShangHei-Regular.otf') format('opentype');
       font-weight: 400;
       font-style: normal;
     }
     @font-face {
-      font-family: 'FZJunHei';
-      src: url('./assets/fonts/FZJunHei-Medium.otf') format('opentype');
+      font-family: 'FZPinShangHei';
+      src: url('./assets/fonts/FZPinShangHei-Medium.otf') format('opentype');
       font-weight: 500;
       font-style: normal;
     }
     @font-face {
-      font-family: 'FZJunHei';
-      src: url('./assets/fonts/FZJunHei-DemiBold.otf') format('opentype');
-      font-weight: 600 700;
+      font-family: 'FZPinShangHei';
+      src: url('./assets/fonts/FZPinShangHei-DemiBold.otf') format('opentype');
+      font-weight: 600;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'FZPinShangHei';
+      src: url('./assets/fonts/FZPinShangHei-Bold.otf') format('opentype');
+      font-weight: 700 800;
       font-style: normal;
     }
     @font-face {
@@ -614,110 +627,120 @@ const FLAT_ICONS = {
 // 01 / Asymmetric Split-Cell Piet Mondrian Flat Login Screen
 //      (Brand & Login separated into staggered white cells, surrounded by varied color blocks)
 // ============================================================================
+function computeGridRects(w, h, frCols, frRows, gap) {
+  const sumC = frCols.reduce((a, b) => a + b, 0);
+  const sumR = frRows.reduce((a, b) => a + b, 0);
+  const availW = w - gap * (frCols.length - 1);
+  const availH = h - gap * (frRows.length - 1);
+  const cw = frCols.map((f) => (f / sumC) * availW);
+  const rh = frRows.map((f) => (f / sumR) * availH);
+  const cx = [0];
+  for (let i = 0; i < cw.length; i++) cx.push(cx[i] + cw[i] + (i < cw.length - 1 ? gap : 0));
+  const cy = [0];
+  for (let i = 0; i < rh.length; i++) cy.push(cy[i] + rh[i] + (i < rh.length - 1 ? gap : 0));
+  const cend = cw.map((w, i) => cx[i] + w);
+  const rend = rh.map((h, i) => cy[i] + h);
+  return { cx, cy, cw, rh, cend, rend };
+}
+const loginGrid = computeGridRects(
+  1440,
+  900,
+  [7.8, 15.8, 15.8, 10.8, 7.1, 18.3, 16.4, 8],
+  [12.2, 6, 11.6, 16.9, 16.2, 14, 23.1],
+  6,
+);
+function loginCell(cs, ce, rs, re, color, attrs = "") {
+  const x = loginGrid.cx[cs - 1];
+  const y = loginGrid.cy[rs - 1];
+  const w = loginGrid.cend[ce - 1] - x;
+  const h = loginGrid.rend[re - 1] - y;
+  return `<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${h.toFixed(2)}" fill="${color}" ${attrs} />`;
+}
+const loginBrandCell = { x: loginGrid.cx[1], y: loginGrid.cy[2], w: loginGrid.cend[3] - loginGrid.cx[1], h: loginGrid.rend[3] - loginGrid.cy[2] };
+const loginFormCell = { x: loginGrid.cx[5], y: loginGrid.cy[3], w: loginGrid.cend[6] - loginGrid.cx[5], h: loginGrid.rend[5] - loginGrid.cy[3] };
+const loginPadX = 48;
+const loginFormX = loginFormCell.x + loginPadX;
+const loginFormW = loginFormCell.w - loginPadX * 2;
+const loginFieldH = 46;
+const loginLabelH = 17;
+const loginFieldGap = 6;
+const loginFlexGap = 16;
+const loginSubmitH = 46;
+const loginTotalH = (loginLabelH + loginFieldGap + loginFieldH) * 2 + loginFlexGap + 8 + loginFlexGap + loginSubmitH;
+const loginFormTop = loginFormCell.y + (loginFormCell.h - loginTotalH) / 2;
+const loginInput1Y = loginFormTop + loginLabelH + loginFieldGap;
+const loginField2Top = loginInput1Y + loginFieldH + loginFlexGap;
+const loginInput2Y = loginField2Top + loginLabelH + loginFieldGap;
+const loginSubmitY = loginInput2Y + loginFieldH + loginFlexGap + 8;
+const brandImgW = Math.min(490, loginBrandCell.w - 88);
+const brandImgH = brandImgW * (834 / 4467);
+const brandImgX = loginBrandCell.x + (loginBrandCell.w - brandImgW) / 2;
+const brandImgY = loginBrandCell.y + (loginBrandCell.h - brandImgH) / 2;
+
 const svg01Login = wrapSvg(
   "01_Mondrian_Flat_Login",
   `
-    <!-- Base Pure White Canvas -->
-    <rect width="1440" height="900" fill="${P.white}" />
+    <!-- Asymmetric Split-Cell Piet Mondrian Login (mirrors app/client/src/ui/loginView.ts + portal.css) -->
+    <rect width="1440" height="900" fill="${P.black}" />
 
-    <!-- Far-Left Slender Vertical Edge (x: 0..112) -->
-    <rect x="0" y="0" width="112" height="164" fill="${P.white}" />
-    <rect x="0" y="164" width="112" height="256" fill="${P.yellow}" />
-    <rect x="0" y="420" width="112" height="272" fill="${P.canvas}" />
-    <rect x="0" y="692" width="112" height="208" fill="${P.blue}" />
+    <g id="Login_Mondrian_Cells">
+      ${loginCell(1, 1, 1, 2, P.white)}
+      ${loginCell(1, 1, 3, 4, P.yellow)}
+      ${loginCell(1, 1, 5, 6, "#F0F0F0")}
+      ${loginCell(1, 1, 7, 7, P.blue)}
 
-    <!-- Upper-Left Band above Brand Cell (x: 112..724, y: 0..164) -->
-    <rect x="112" y="0" width="228" height="164" fill="${P.red}" />
-    <rect x="340" y="0" width="228" height="164" fill="${P.white}" />
-    <rect x="568" y="0" width="156" height="76" fill="${P.black}" />
-    <rect x="568" y="76" width="156" height="88" fill="${P.canvas}" />
+      ${loginCell(2, 2, 1, 2, P.red)}
+      ${loginCell(3, 3, 1, 2, P.white)}
+      ${loginCell(4, 4, 1, 1, P.black)}
+      ${loginCell(4, 4, 2, 2, "#F0F0F0")}
 
-    <!-- LEFT PURE-WHITE BRAND CELL (Asymmetric higher position: x: 112..724, y: 164..420) -->
-    <rect x="112" y="164" width="612" height="256" fill="${P.white}" />
+      ${loginCell(2, 4, 3, 4, P.white)}
+      ${loginCell(2, 2, 5, 6, P.white)}
+      ${loginCell(3, 4, 5, 5, P.blue)}
+      ${loginCell(3, 3, 6, 6, "#F0F0F0")}
+      ${loginCell(4, 4, 6, 6, P.yellow)}
+      ${loginCell(2, 2, 7, 7, "#F0F0F0")}
+      ${loginCell(3, 3, 7, 7, P.red)}
+      ${loginCell(4, 4, 7, 7, P.white)}
 
-    <!-- Lower-Left Composition below Brand Cell (x: 112..724, y: 420..900) -->
-    <rect x="112" y="420" width="348" height="272" fill="${P.white}" />
-    <rect x="460" y="420" width="264" height="146" fill="${P.blue}" />
-    <rect x="460" y="566" width="156" height="126" fill="${P.canvas}" />
-    <rect x="616" y="566" width="108" height="126" fill="${P.yellow}" />
-    <rect x="112" y="692" width="182" height="208" fill="${P.canvas}" />
-    <rect x="294" y="692" width="322" height="132" fill="${P.white}" />
-    <rect x="294" y="824" width="322" height="76" fill="${P.red}" />
-    <rect x="616" y="692" width="108" height="208" fill="${P.white}" />
+      ${loginCell(5, 5, 1, 2, P.white)}
+      ${loginCell(5, 5, 3, 3, P.yellow)}
+      ${loginCell(5, 5, 4, 5, P.white)}
+      ${loginCell(5, 5, 6, 6, P.black)}
+      ${loginCell(5, 5, 7, 7, "#F0F0F0")}
 
-    <!-- Interlocking Central Vertical Spine between Brand & Login (x: 724..826) -->
-    <rect x="724" y="0" width="102" height="164" fill="${P.white}" />
-    <rect x="724" y="164" width="102" height="104" fill="${P.yellow}" />
-    <rect x="724" y="268" width="102" height="298" fill="${P.white}" />
-    <rect x="724" y="566" width="102" height="126" fill="${P.black}" />
-    <rect x="724" y="692" width="102" height="208" fill="${P.canvas}" />
+      ${loginCell(6, 6, 1, 1, "#F0F0F0")}
+      ${loginCell(6, 6, 2, 3, P.white)}
+      ${loginCell(7, 7, 1, 3, P.blue)}
 
-    <!-- Upper-Right Band above Login Cell (x: 826..1440, y: 0..268) -->
-    <rect x="826" y="0" width="264" height="110" fill="${P.canvas}" />
-    <rect x="826" y="110" width="264" height="158" fill="${P.white}" />
-    <rect x="1090" y="0" width="236" height="268" fill="${P.blue}" />
-    <rect x="1326" y="0" width="114" height="110" fill="${P.red}" />
-    <rect x="1326" y="110" width="114" height="158" fill="${P.white}" />
+      ${loginCell(6, 7, 4, 6, P.white)}
+      ${loginCell(6, 6, 7, 7, P.red)}
+      ${loginCell(7, 7, 7, 7, P.white)}
 
-    <!-- RIGHT PURE-WHITE LOGIN CELL (Asymmetric lower position: x: 826..1326, y: 268..756) -->
-    <rect x="826" y="268" width="500" height="488" fill="${P.white}" />
-
-    <!-- Far-Right Slender Edge beside Login Cell (x: 1326..1440, y: 268..900) -->
-    <rect x="1326" y="268" width="114" height="222" fill="${P.canvas}" />
-    <rect x="1326" y="490" width="114" height="266" fill="${P.yellow}" />
-    <rect x="1326" y="756" width="114" height="144" fill="${P.black}" />
-
-    <!-- Bottom Band below Login Cell (x: 826..1326, y: 756..900) -->
-    <rect x="826" y="756" width="200" height="144" fill="${P.red}" />
-    <rect x="1026" y="756" width="300" height="144" fill="${P.white}" />
-
-    <!-- Bold 7px Piet Mondrian Black Structural Lines (Strict T-Junctions) -->
-    <g stroke="${P.black}" stroke-width="7">
-      <!-- Vertical lines -->
-      <line x1="112" y1="0" x2="112" y2="900" />
-      <line x1="340" y1="0" x2="340" y2="164" />
-      <line x1="568" y1="0" x2="568" y2="164" />
-      <line x1="460" y1="420" x2="460" y2="692" />
-      <line x1="294" y1="692" x2="294" y2="900" />
-      <line x1="616" y1="566" x2="616" y2="900" />
-      <line x1="724" y1="0" x2="724" y2="900" />
-      <line x1="826" y1="0" x2="826" y2="900" />
-      <line x1="1090" y1="0" x2="1090" y2="268" />
-      <line x1="1026" y1="756" x2="1026" y2="900" />
-      <line x1="1326" y1="0" x2="1326" y2="900" />
-
-      <!-- Horizontal lines -->
-      <line x1="568" y1="76" x2="724" y2="76" />
-      <line x1="0" y1="164" x2="826" y2="164" />
-      <line x1="0" y1="420" x2="724" y2="420" />
-      <line x1="460" y1="566" x2="826" y2="566" />
-      <line x1="0" y1="692" x2="826" y2="692" />
-      <line x1="294" y1="824" x2="616" y2="824" />
-
-      <line x1="826" y1="110" x2="1090" y2="110" />
-      <line x1="1326" y1="110" x2="1440" y2="110" />
-      <line x1="724" y1="268" x2="1440" y2="268" />
-      <line x1="1326" y1="490" x2="1440" y2="490" />
-      <line x1="826" y1="756" x2="1440" y2="756" />
+      ${loginCell(8, 8, 1, 1, P.red)}
+      ${loginCell(8, 8, 2, 3, P.white)}
+      ${loginCell(8, 8, 4, 4, "#F0F0F0")}
+      ${loginCell(8, 8, 5, 6, P.yellow)}
+      ${loginCell(8, 8, 7, 7, P.black)}
     </g>
 
-    <!-- Authentic School Lockup inside Left Pure-White Brand Cell (学校校名_朱红色.png) -->
+    <!-- Authentic School Lockup centered inside LEFT PURE-WHITE BRAND CELL (max-width 490 / max-height 112) -->
     <g id="Brand_Cell_Content">
-      <image href="${schoolDataUri["school_lockup_vermilion.png"] || ""}" x="160" y="244" width="516" height="96" preserveAspectRatio="xMidYMid meet" />
+      <image href="${schoolDataUri["school_lockup_vermilion.png"] || ""}" x="${brandImgX.toFixed(1)}" y="${brandImgY.toFixed(1)}" width="${brandImgW.toFixed(1)}" height="${brandImgH.toFixed(1)}" preserveAspectRatio="xMidYMid meet" />
     </g>
 
-    <!-- Pure Flat Login Form inside Right Pure-White Login Cell -->
+    <!-- Pure Flat Login Form inside RIGHT PURE-WHITE LOGIN CELL (padding 44 / 48, vertical center) -->
     <g id="Login_Form">
-      <text x="872" y="348" fill="${P.black}" font-family="${FONT}" font-size="13" font-weight="600">账号</text>
-      ${flatInput(872, 360, 408, 48, "10001", { mono: true, r: 0 })}
+      <text x="${loginFormX.toFixed(1)}" y="${(loginFormTop + 13).toFixed(1)}" fill="${P.black}" font-family="${FONT}" font-size="14" font-weight="600" letter-spacing="0.5">账号</text>
+      ${flatInput(loginFormX, loginInput1Y, loginFormW, loginFieldH, "10001", { mono: true, r: 0, fontSize: 15 })}
 
-      <text x="872" y="446" fill="${P.black}" font-family="${FONT}" font-size="13" font-weight="600">密码</text>
-      ${flatInput(872, 458, 408, 48, "••••••••••••", { muted: true, r: 0 })}
+      <text x="${loginFormX.toFixed(1)}" y="${(loginField2Top + 13).toFixed(1)}" fill="${P.black}" font-family="${FONT}" font-size="14" font-weight="600" letter-spacing="0.5">密码</text>
+      ${flatInput(loginFormX, loginInput2Y, loginFormW, loginFieldH, "••••••••••••", { muted: true, r: 0, fontSize: 15 })}
 
-      ${flatBtn(872, 544, 408, 52, "登录", "blue", { r: 0, fontSize: 15.5 })}
+      ${flatBtn(loginFormX, loginSubmitY, loginFormW, loginSubmitH, "登录", "blue", { r: 0, fontSize: 16, weight: 700 })}
 
-      <text x="1280" y="698" text-anchor="end" fill="${P.greyDark}" font-family="${FONT}" font-size="12.5" font-weight="500">服务器</text>
-      <line x1="1242" y1="704" x2="1280" y2="704" stroke="${P.blue}" stroke-width="2" />
+      <text x="${(loginFormCell.x + loginFormCell.w - 28).toFixed(1)}" y="${(loginFormCell.y + loginFormCell.h - 24).toFixed(1)}" text-anchor="end" fill="#404040" font-family="${FONT}" font-size="13.5" font-weight="600">服务器</text>
+      <line x1="${(loginFormCell.x + loginFormCell.w - 28 - 42).toFixed(1)}" y1="${(loginFormCell.y + loginFormCell.h - 19).toFixed(1)}" x2="${(loginFormCell.x + loginFormCell.w - 28).toFixed(1)}" y2="${(loginFormCell.y + loginFormCell.h - 19).toFixed(1)}" stroke="${P.blue}" stroke-width="2" />
     </g>
 `,
 );
@@ -739,106 +762,124 @@ const svg02HudMap = wrapSvg(
     <line x1="720" y1="486" x2="120" y2="900" stroke="#FFFFFF" stroke-opacity="0.06" />
     <line x1="720" y1="486" x2="1320" y2="900" stroke="#FFFFFF" stroke-opacity="0.06" />
 
-    <!-- Minimal Reticle -->
-    <rect x="718" y="448" width="4" height="4" fill="${P.yellow}" />
+    <!-- Flat 5px Yellow Crosshair -->
+    <rect x="718" y="448" width="5" height="5" fill="${P.yellow}" stroke="${P.black}" stroke-width="1" />
 
-    <!-- Top-Left: Pure Flat Exit & Phone Controls -->
+    <!-- Top-Left: Exit (ESC) + Flat-Skeuomorphic Phone (TAB) -->
     <g id="HUD_TopLeft">
-      <rect x="20" y="20" width="84" height="42" fill="${P.white}" stroke="${P.black}" stroke-width="1.5" />
-      ${FLAT_ICONS.exit(30, 32, 18, P.black)}
-      ${flatKey(58, 31, 36, 20, "ESC")}
+      <rect x="16" y="16" width="84" height="44" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      ${FLAT_ICONS.exit(27, 27, 18, P.black)}
+      ${flatKey(53, 27, 36, 22, "ESC")}
 
-      <rect x="112" y="20" width="86" height="42" fill="${P.white}" stroke="${P.black}" stroke-width="1.5" />
-      ${FLAT_ICONS.phone(122, 31, 20, P.black)}
-      ${flatKey(152, 31, 36, 20, "TAB")}
+      <rect x="108" y="16" width="92" height="44" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <g transform="translate(119,23)">
+        <rect width="20" height="30" rx="0" fill="#232A34" stroke="#48566A" stroke-width="1.5" />
+        <line x1="7" y1="4" x2="13" y2="4" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.5" />
+        <rect x="4" y="8" width="12" height="15" fill="#CFDDEB" />
+        <rect x="7" y="12" width="2.5" height="2.5" fill="#466384" />
+        <rect x="10.5" y="12" width="2.5" height="2.5" fill="#466384" />
+        <rect x="7" y="15.5" width="2.5" height="2.5" fill="#466384" />
+        <rect x="10.5" y="15.5" width="2.5" height="2.5" fill="#466384" />
+        <line x1="6.5" y1="26" x2="13.5" y2="26" stroke="#FFFFFF" stroke-opacity="0.5" stroke-width="1.5" />
+      </g>
+      ${flatKey(147, 27, 40, 22, "TAB")}
     </g>
 
-    <!-- Top-Center: High-Contrast Black JST Clock Strip -->
+    <!-- Top-Center: High-Contrast Black JST Clock Strip (yellow left bar) -->
     <g id="HUD_Clock">
-      <rect x="634" y="20" width="172" height="40" fill="${P.black}" stroke="${P.white}" stroke-opacity="0.18" />
-      <rect x="634" y="20" width="5" height="40" fill="${P.yellow}" />
-      <text x="723" y="45" text-anchor="middle" fill="${P.white}" font-family="${MONO}" font-size="14" font-weight="700">12/21  23:50</text>
+      <rect x="628" y="16" width="184" height="36" fill="${P.black}" stroke="#333333" stroke-width="1.5" />
+      <rect x="628" y="16" width="5" height="36" fill="${P.yellow}" />
+      <text x="723" y="40" text-anchor="middle" fill="${P.white}" font-family="${MONO}" font-size="15" font-weight="700" letter-spacing="1">12/21  23:50</text>
     </g>
 
-    <!-- Top-Center Full Map Bar -->
-    <g id="HUD_MapBar">
-      <rect x="502" y="76" width="436" height="44" fill="${P.white}" stroke="${P.black}" stroke-width="1.5" />
-      ${flatBtn(510, 83, 52, 30, "平面", "blue", { r: 0, fontSize: 12 })}
-      ${flatBtn(566, 83, 46, 30, "3D", "grey", { r: 0, fontSize: 12 })}
-      <line x1="622" y1="83" x2="622" y2="113" stroke="${P.greyLine}" stroke-width="1.2" />
+    <!-- Full Map Topbar (2D/3D + 1F–4F + Locate/Close) -->
+    <g id="HUD_MapTopbar">
+      <rect x="498" y="72" width="444" height="48" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="504" y="78" width="64" height="36" fill="${P.blue}" />
+      <text x="536" y="102" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="14.5" font-weight="700">平面</text>
+      <text x="586" y="102" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="14.5" font-weight="700">3D</text>
+      <line x1="614" y1="78" x2="614" y2="114" stroke="${P.greyLine}" stroke-width="1.5" />
       ${["1F", "2F", "3F", "4F"]
-        .map((fl, i) => flatBtn(632 + i * 48, 83, 42, 30, fl, i === 3 ? "blue" : "white", { r: 0, fontSize: 11.5 }))
+        .map((fl, i) => flatBtn(624 + i * 50, 80, 44, 32, fl, i === 0 ? "blue" : "white", { r: 0, fontSize: 12 }))
         .join("")}
-      <line x1="830" y1="83" x2="830" y2="113" stroke="${P.greyLine}" stroke-width="1.2" />
-      ${flatBtn(840, 83, 42, 30, "定位", "white", { r: 0, fontSize: 11 })}
-      ${flatBtn(888, 83, 40, 30, "✕", "black", { r: 0, fontSize: 12 })}
+      <line x1="836" y1="78" x2="836" y2="114" stroke="${P.greyLine}" stroke-width="1.5" />
+      ${flatBtn(848, 78, 40, 36, "◎", "white", { r: 0, fontSize: 17 })}
+      ${flatBtn(892, 78, 40, 36, "✕", "white", { r: 0, fontSize: 15 })}
     </g>
 
-    <!-- Top-Right: Crisp Flat Architectural Minimap -->
+    <!-- Top-Right: Live 152x152 Minimap (yellow M key cap) -->
     <g id="HUD_Minimap">
-      <rect x="1250" y="20" width="170" height="170" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
-      <rect x="1250" y="20" width="170" height="4" fill="${P.blue}" />
-      <rect x="1266" y="64" width="84" height="50" fill="${P.greySoft}" stroke="${P.black}" stroke-width="1.2" />
-      <rect x="1360" y="70" width="40" height="40" fill="${P.greySoft}" stroke="${P.black}" stroke-width="1.2" />
-      <rect x="1350" y="86" width="10" height="8" fill="${P.white}" stroke="${P.black}" stroke-width="1" />
-      <rect x="1280" y="124" width="58" height="30" fill="${P.canvas}" stroke="${P.greyMid}" stroke-width="1" />
-      <text x="1308" y="93" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="9.5" font-weight="600">一年A班</text>
-      <text x="1380" y="93" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="8.5" font-weight="600">体育馆</text>
-      <!-- Player heading beacon in Vermilion Red -->
-      <polygon points="1332,102 1339,116 1332,112 1325,116" fill="${P.red}" />
-      ${flatBtn(1258, 32, 34, 20, "1F", "blue", { r: 0, fontSize: 10 })}
-      ${flatKey(1388, 160, 22, 20, "M")}
+      <rect x="1272" y="16" width="152" height="152" fill="#E6E6E6" stroke="${P.black}" stroke-width="2" />
+      <rect x="1272" y="16" width="152" height="4" fill="${P.blue}" />
+      <rect x="1290" y="58" width="76" height="46" fill="${P.greySoft}" stroke="${P.black}" stroke-width="1.2" />
+      <rect x="1372" y="64" width="36" height="36" fill="${P.greySoft}" stroke="${P.black}" stroke-width="1.2" />
+      <rect x="1302" y="116" width="52" height="28" fill="${P.canvas}" stroke="${P.greyMid}" stroke-width="1" />
+      <text x="1328" y="85" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="9" font-weight="600">一年A班</text>
+      <text x="1390" y="85" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="8" font-weight="600">体育馆</text>
+      <path d="M1348 92 L1358 114 L1348 109 L1338 114 Z" fill="${P.red}" stroke="${P.white}" stroke-width="1.5" />
+      <text x="1284" y="34" fill="${P.blue}" font-family="${MONO}" font-size="11" font-weight="700">1F</text>
+      <rect x="1390" y="140" width="26" height="20" fill="${P.yellow}" stroke="${P.black}" stroke-width="1" />
+      <text x="1403" y="154" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="11.5" font-weight="700">M</text>
     </g>
 
-    <!-- Right-Center: Flat Emote Panel (Zero Emojis) -->
-    <g id="HUD_Emote">
-      <rect x="1216" y="340" width="136" height="32" fill="${P.white}" stroke="${P.black}" stroke-width="1.5" />
-      ${flatBtn(1216, 340, 50, 32, "表情", "blue", { r: 0, fontSize: 11.5 })}
-      <text x="1290" y="360" text-anchor="middle" fill="${P.greyDark}" font-family="${FONT}" font-size="11.5" font-weight="600">动作</text>
-      ${flatKey(1316, 346, 30, 19, "SHF")}
-
+    <!-- Right-Center: Floating Emote/Action Orb (expanded fan, selected item blue) -->
+    <g id="HUD_EmoteWheel">
+      <rect x="1250" y="250" width="172" height="30" fill="${P.white}" stroke="${P.black}" stroke-width="1.5" />
+      <rect x="1253" y="253" width="46" height="24" fill="${P.blue}" />
+      <text x="1276" y="270" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="12.5" font-weight="600">表情</text>
+      <text x="1324" y="270" text-anchor="middle" fill="${P.greyDark}" font-family="${FONT}" font-size="12.5" font-weight="600">动作</text>
+      <rect x="1352" y="255" width="62" height="20" fill="${P.canvas}" stroke="${P.black}" stroke-width="1" />
+      <text x="1383" y="269" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="10" font-weight="700">SHIFT</text>
       ${[
-        [1238, 386, "1", "smile", "微笑", true],
-        [1224, 428, "2", "surprise", "惊讶", false],
-        [1224, 470, "3", "think", "思索", false],
-        [1238, 512, "4", "upset", "生气", false],
+        [1398 - 47, 450 - 101, "1", "smile", "微笑", true],
+        [1398 - 94, 450 - 60, "2", "surprise", "惊讶", false],
+        [1398 - 112, 450, "3", "think", "思索", false],
+        [1398 - 94, 450 + 60, "4", "upset", "生气", false],
+        [1398 - 47, 450 + 101, "5", "smile", "委屈", false],
       ]
         .map(
-          ([x, y, num, kind, lbl, active]) => `<g>
-            <rect x="${x}" y="${y}" width="114" height="34" fill="${active ? P.blue : P.white}" stroke="${P.black}" stroke-width="1.4" />
-            ${FLAT_ICONS.emote(kind, x + 9, y + 8, 18, active)}
-            <text x="${x + 36}" y="${y + 22}" fill="${active ? P.white : P.black}" font-family="${FONT}" font-size="12" font-weight="600">${lbl}</text>
-            <text x="${x + 98}" y="${y + 21}" text-anchor="middle" fill="${active ? P.yellow : P.greyMid}" font-family="${MONO}" font-size="10.5" font-weight="700">${num}</text>
+          ([cx, cy, num, kind, lbl, sel]) => `<g>
+            <rect x="${cx - 26}" y="${cy - 26}" width="52" height="52" fill="${sel ? P.blue : P.white}" stroke="${sel ? P.blue : P.black}" stroke-width="1.5" />
+            ${FLAT_ICONS.emote(kind, cx - 9, cy - 20, 16, sel)}
+            <text x="${cx}" y="${cy + 14}" text-anchor="middle" fill="${sel ? P.white : P.black}" font-family="${FONT}" font-size="11" font-weight="600">${lbl}</text>
+            <rect x="${cx - 25}" y="${cy - 25}" width="18" height="18" fill="${sel ? P.blue : P.blue}" />
+            <text x="${cx - 16}" y="${cy - 11}" text-anchor="middle" fill="${sel ? P.yellow : P.white}" font-family="${MONO}" font-size="10.5" font-weight="700">${num}</text>
           </g>`,
         )
         .join("")}
-
-      <!-- Flat Square Trigger Tile -->
-      <rect x="1368" y="432" width="48" height="48" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
-      ${FLAT_ICONS.emote("smile", 1383, 447, 18, false)}
-      <rect x="1400" y="466" width="20" height="20" fill="${P.yellow}" stroke="${P.black}" stroke-width="1.2" />
-      <text x="1410" y="480" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="10.5" font-weight="700">C</text>
+      <rect x="1374" y="426" width="48" height="48" fill="${P.white}" stroke="${P.blue}" stroke-width="2" />
+      ${FLAT_ICONS.emote("smile", 1388, 440, 20, false)}
+      <rect x="1403" y="455" width="19" height="19" fill="${P.yellow}" stroke="${P.black}" stroke-width="1" />
+      <text x="1412.5" y="469" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="11" font-weight="700">C</text>
     </g>
 
-    <!-- Bottom-Center: Flat Interaction Strips -->
+    <!-- Bottom-Center: Interaction Prompt Pills (E / F) -->
     <g id="HUD_Interact">
-      <rect x="632" y="758" width="176" height="38" fill="${P.white}" stroke="${P.black}" stroke-width="1.6" />
-      <rect x="632" y="758" width="38" height="38" fill="${P.yellow}" />
-      <text x="651" y="782" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="14" font-weight="700">E</text>
-      <text x="684" y="782" fill="${P.black}" font-family="${FONT}" font-size="13" font-weight="600">气象观测终端</text>
+      <rect x="574" y="796" width="292" height="40" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="582" y="804" width="24" height="24" fill="${P.yellow}" stroke="${P.black}" stroke-width="1" />
+      <text x="594" y="821" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="13" font-weight="700">E</text>
+      <text x="618" y="822" fill="${P.black}" font-family="${FONT}" font-size="14.5" font-weight="600">书写 / 涂鸦「一年A班 黑板」</text>
 
-      <rect x="638" y="804" width="164" height="34" fill="${P.black}" />
-      <rect x="638" y="804" width="34" height="34" fill="${P.blue}" />
-      <text x="655" y="826" text-anchor="middle" fill="${P.white}" font-family="${MONO}" font-size="13" font-weight="700">F</text>
-      <text x="684" y="826" fill="${P.white}" font-family="${FONT}" font-size="12.5" font-weight="500">一年A班 · 装修</text>
+      <rect x="606" y="846" width="228" height="38" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="614" y="853" width="24" height="24" fill="${P.yellow}" stroke="${P.black}" stroke-width="1" />
+      <text x="626" y="870" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="13" font-weight="700">F</text>
+      <text x="650" y="871" fill="${P.black}" font-family="${FONT}" font-size="14" font-weight="600">装修「一年A班」</text>
     </g>
 
-    <!-- Bottom-Left: Minimal Flat Chat Bar -->
+    <!-- Bottom-Left: Chat Channel + Input Bar (318px wide) -->
     <g id="HUD_Chat">
-      <rect x="20" y="838" width="322" height="42" fill="${P.black}" stroke="#444444" stroke-width="1.2" />
-      ${flatKey(30, 849, 22, 20, "T", true)}
-      <text x="64" y="864" fill="#AAAAAA" font-family="${FONT}" font-size="13">输入消息...</text>
-      ${flatBtn(306, 844, 30, 30, "⌃", "dark", { r: 0, fontSize: 13 })}
+      <rect x="16" y="790" width="318" height="46" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <text x="28" y="808" fill="${P.primary || P.blue}" font-family="${FONT}" font-size="12.5" font-weight="700">好友A</text>
+      <text x="66" y="808" fill="${P.black}" font-family="${FONT}" font-size="12.5">晚上去天文台吗？</text>
+      <text x="28" y="825" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-style="italic">已进入校园</text>
+
+      <rect x="16" y="842" width="318" height="42" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="24" y="850" width="240" height="26" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1.2" />
+      <text x="34" y="868" fill="${P.greyMid}" font-family="${FONT}" font-size="13" font-weight="500">按 T 输入消息...</text>
+      <rect x="270" y="849" width="28" height="28" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1.2" />
+      <text x="284" y="868" text-anchor="middle" fill="${P.greyDark}" font-family="${MONO}" font-size="14" font-weight="700">⌃</text>
+      <rect x="302" y="849" width="28" height="28" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.2" />
+      <text x="316" y="868" text-anchor="middle" fill="${P.greyDark}" font-family="${MONO}" font-size="14" font-weight="700">⌃</text>
     </g>
 `,
 );
@@ -853,228 +894,246 @@ const svg03PhoneCamera = wrapSvg(
     <rect x="48" y="34" width="18" height="4" fill="${P.blue}" />
     <text x="74" y="41" fill="${P.greyDark}" font-family="${MONO}" font-size="11.5" font-weight="700" letter-spacing="2">03  TERMINAL  &amp;  CAMERA</text>
 
-    <!-- Left: Virtual Phone with Authentic Mondrian Wallpaper + Metro Flat Tiles -->
+    <!-- Left: Virtual Phone Home (368x748 device, Mondrian wallpaper + colored Metro tiles) -->
     <g id="Phone_Home">
-      <rect x="46" y="72" width="340" height="752" rx="18" fill="${P.black}" />
-      <defs>
-        <clipPath id="mondrianPhoneClip">
-          <rect x="58" y="84" width="316" height="728" rx="10" />
-        </clipPath>
-      </defs>
-      <g clip-path="url(#mondrianPhoneClip)">
-        <!-- Mondrian Phone Layout: Pure White Cells for ALL Information (Weather/Online + Time + Date + App Grid); Pure Abstract Color Blocks Around & Below -->
-        <rect x="58" y="84" width="316" height="728" fill="${P.white}" />
+      <rect x="40" y="70" width="368" height="748" rx="18" fill="${P.black}" />
+      <rect x="50" y="80" width="348" height="728" fill="${P.black}" />
+      <defs><clipPath id="phoneHomeClip"><rect x="50" y="80" width="348" height="728" /></clipPath></defs>
+      <g clip-path="url(#phoneHomeClip)">
+        <!-- Top Strip: red 42 + WHITE weather cell 232 + yellow 66 (gaps 4) -->
+        <rect x="50" y="80" width="42" height="68" fill="${P.red}" />
+        <rect x="96" y="80" width="232" height="68" fill="${P.white}" />
+        <rect x="332" y="80" width="66" height="68" fill="${P.yellow}" />
+        ${FLAT_ICONS.weather("partly", 108, 91, 20)}
+        <text x="134" y="106" fill="${P.black}" font-family="${FONT}" font-size="14.5" font-weight="700">女川町 4.8°C</text>
+        <text x="316" y="105" text-anchor="end" fill="${P.greyMid}" font-family="${MONO}" font-size="12" font-weight="700">5G</text>
+        <rect x="110" y="121" width="7" height="7" fill="${P.blue}" />
+        <text x="123" y="129" fill="#404040" font-family="${FONT}" font-size="12.5" font-weight="600">多云 · 2 人在线</text>
+        <text x="316" y="129" text-anchor="end" fill="${P.black}" font-family="${MONO}" font-size="12" font-weight="700">1F</text>
 
-        <!-- Top Strip (y: 84..152): Red Block + WHITE Weather/Online Cell + Yellow Block -->
-        <rect x="58" y="84" width="42" height="68" fill="${P.red}" />
-        <rect x="100" y="84" width="200" height="68" fill="${P.white}" />
-        <rect x="300" y="84" width="74" height="68" fill="${P.yellow}" />
+        <!-- Clock & Date Band 146px high (left 1.85fr / right 1fr) -->
+        <rect x="50" y="152" width="223" height="98" fill="${P.white}" />
+        <text x="64" y="222" fill="${P.black}" font-family="${FONT}" font-size="54" font-weight="400" letter-spacing="1">23:50</text>
+        <rect x="50" y="254" width="42" height="44" fill="${P.yellow}" />
+        <rect x="96" y="254" width="177" height="44" fill="${P.white}" />
+        <text x="108" y="281" fill="${P.black}" font-family="${FONT}" font-size="14.5" font-weight="600">12月21日</text>
+        <text x="261" y="281" text-anchor="end" fill="${P.greyDark}" font-family="${FONT}" font-size="12">星期一</text>
+        <rect x="277" y="152" width="121" height="68" fill="${P.blue}" />
+        <rect x="277" y="224" width="70" height="74" fill="#EFEFEF" />
+        <rect x="351" y="224" width="47" height="74" fill="${P.black}" />
 
-        <!-- Time & Date Band (y: 152..304): WHITE Clock & Date Cells + Blue / Grey / Black / Yellow Accents -->
-        <rect x="58" y="152" width="206" height="104" fill="${P.white}" />
-        <rect x="264" y="152" width="110" height="72" fill="${P.blue}" />
-        <rect x="264" y="224" width="68" height="80" fill="${P.canvas}" />
-        <rect x="332" y="224" width="42" height="80" fill="${P.black}" />
-        <rect x="58" y="256" width="42" height="48" fill="${P.yellow}" />
-        <rect x="100" y="256" width="164" height="48" fill="${P.white}" />
-
-        <!-- App Grid Band (y: 304..668): Slender Left Accent Column + Spacious PURE WHITE App Container -->
-        <rect x="58" y="304" width="24" height="162" fill="${P.canvas}" />
-        <rect x="58" y="466" width="24" height="114" fill="${P.blue}" />
-        <rect x="58" y="580" width="24" height="88" fill="${P.white}" />
-        <rect x="82" y="304" width="292" height="364" fill="${P.white}" />
-
-        <!-- Bottom Pure Abstract Mondrian Composition (y: 668..812, ZERO Information/Text) -->
-        <rect x="58" y="668" width="84" height="144" fill="${P.red}" />
-        <rect x="142" y="668" width="84" height="78" fill="${P.white}" />
-        <rect x="142" y="746" width="84" height="66" fill="${P.yellow}" />
-        <rect x="226" y="668" width="52" height="78" fill="${P.black}" />
-        <rect x="226" y="746" width="52" height="66" fill="${P.canvas}" />
-        <rect x="278" y="668" width="96" height="98" fill="${P.blue}" />
-        <rect x="278" y="766" width="96" height="46" fill="${P.white}" />
-
-        <!-- Sharp 4.5px Black Mondrian Grid Lines -->
-        <g stroke="${P.black}" stroke-width="4.5">
-          <!-- Top & Clock/Date grid lines -->
-          <line x1="100" y1="84" x2="100" y2="152" />
-          <line x1="300" y1="84" x2="300" y2="152" />
-          <line x1="58" y1="152" x2="374" y2="152" />
-          <line x1="264" y1="152" x2="264" y2="304" />
-          <line x1="332" y1="224" x2="332" y2="304" />
-          <line x1="264" y1="224" x2="374" y2="224" />
-          <line x1="100" y1="256" x2="100" y2="304" />
-          <line x1="58" y1="256" x2="264" y2="256" />
-          <line x1="58" y1="304" x2="374" y2="304" />
-
-          <!-- Left slender decorative column beside Pure White App Cell -->
-          <line x1="82" y1="304" x2="82" y2="668" />
-          <line x1="58" y1="466" x2="82" y2="466" />
-          <line x1="58" y1="580" x2="82" y2="580" />
-
-          <!-- Bottom abstract Mondrian grid -->
-          <line x1="58" y1="668" x2="374" y2="668" />
-          <line x1="142" y1="668" x2="142" y2="812" />
-          <line x1="226" y1="668" x2="226" y2="812" />
-          <line x1="278" y1="668" x2="278" y2="812" />
-          <line x1="142" y1="746" x2="278" y2="746" />
-          <line x1="278" y1="766" x2="374" y2="766" />
-        </g>
-
-        <!-- Top Pure-White Cell Content: Weather + Online Status + Floor + 5G -->
-        ${FLAT_ICONS.weather("partly", 110, 96, 26)}
-        <text x="142" y="114" fill="${P.black}" font-family="${FONT}" font-size="13" font-weight="700">女川町 4.8°C</text>
-        <text x="288" y="114" text-anchor="end" fill="${P.greyMid}" font-family="${MONO}" font-size="10" font-weight="700">5G</text>
-        <rect x="112" y="128" width="7" height="7" fill="${P.blue}" />
-        <text x="125" y="136" fill="${P.greyDark}" font-family="${FONT}" font-size="11.5" font-weight="600">多云 · 2 人在线</text>
-        <text x="288" y="136" text-anchor="end" fill="${P.black}" font-family="${MONO}" font-size="11" font-weight="700">1F</text>
-
-        <!-- Pure-White Clock Cell Content -->
-        <text x="72" y="224" fill="${P.black}" font-family="${FONT}" font-size="56" font-weight="300" letter-spacing="1">23:50</text>
-
-        <!-- Pure-White Date Cell Content -->
-        <text x="114" y="286" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="600">12月21日</text>
-        <text x="252" y="286" text-anchor="end" fill="${P.greyDark}" font-family="${FONT}" font-size="12">星期一</text>
-
-        <!-- 6 Windows 8 Metro / iOS 7 Flat App Tiles on Spacious Pure-White Panel -->
+        <!-- Apps Band 370px high: 22px accent column + PURE-WHITE 6-app panel -->
+        <rect x="50" y="302" width="22" height="142" fill="#EFEFEF" />
+        <rect x="50" y="448" width="22" height="118" fill="${P.blue}" />
+        <rect x="50" y="570" width="22" height="102" fill="${P.white}" />
+        <rect x="76" y="302" width="322" height="370" fill="${P.white}" />
         ${[
-          ["1", "相机", FLAT_ICONS.appCamera],
-          ["2", "相册", FLAT_ICONS.appGallery],
-          ["3", "地图", FLAT_ICONS.appMap],
-          ["4", "BBS", FLAT_ICONS.appBbs],
-          ["5", "通讯录", FLAT_ICONS.appContacts],
-          ["6", "设置", FLAT_ICONS.appSettings],
+          ["1", "相机", (x, y) => FLAT_ICONS.appCamera(x, y, 68)],
+          ["2", "相册", (x, y) => FLAT_ICONS.appGallery(x, y, 68)],
+          ["3", "地图", (x, y) => FLAT_ICONS.appMap(x, y, 68)],
+          ["4", "BBS", (x, y) => FLAT_ICONS.appBbs(x, y, 68)],
+          ["5", "通讯录", (x, y) => FLAT_ICONS.appContacts(x, y, 68)],
+          ["6", "设置", (x, y) => FLAT_ICONS.appSettings(x, y, 68)],
         ]
           .map(([k, name, fn], i) => {
-            const col = i % 3;
-            const row = Math.floor(i / 3);
-            const ax = 104 + col * 88;
-            const ay = 368 + row * 124;
+            const ax = 103 + (i % 3) * 100;
+            const ay = 389 + Math.floor(i / 3) * 108;
             return `<g>
-              ${fn(ax, ay, 72)}
-              <rect x="${ax + 54}" y="${ay}" width="18" height="18" fill="${P.black}" />
-              <text x="${ax + 63}" y="${ay + 13}" text-anchor="middle" fill="${P.white}" font-family="${MONO}" font-size="9.5" font-weight="700">${k}</text>
-              <text x="${ax + 36}" y="${ay + 92}" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="12" font-weight="600">${name}</text>
+              ${fn(ax, ay)}
+              <rect x="${ax + 48}" y="${ay}" width="20" height="20" fill="${P.black}" />
+              <text x="${ax + 58}" y="${ay + 14}" text-anchor="middle" fill="${P.white}" font-family="${MONO}" font-size="11" font-weight="700">${k}</text>
+              <text x="${ax + 34}" y="${ay + 87}" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="600">${name}</text>
             </g>`;
           })
           .join("")}
+
+        <!-- Bottom Pure Abstract Mondrian Composition 132px -->
+        <rect x="50" y="672" width="128" height="132" fill="${P.red}" />
+        <rect x="182" y="672" width="128" height="72" fill="${P.white}" />
+        <rect x="182" y="748" width="128" height="56" fill="${P.yellow}" />
+        <rect x="314" y="672" width="84" height="72" fill="${P.black}" />
+        <rect x="314" y="748" width="84" height="56" fill="#EFEFEF" />
+        <rect x="50" y="808" width="348" height="0" fill="${P.black}" />
+        <rect x="58" y="672" width="0" height="0" fill="${P.black}" />
+        <!-- 4px black grid seams -->
+        <g fill="${P.black}">
+          <rect x="92" y="80" width="4" height="68" /><rect x="328" y="80" width="4" height="68" />
+          <rect x="50" y="148" width="348" height="4" />
+          <rect x="273" y="152" width="4" height="146" />
+          <rect x="96" y="254" width="4" height="44" /><rect x="273" y="250" width="4" height="4" />
+          <rect x="50" y="250" width="348" height="4" />
+          <rect x="347" y="224" width="4" height="74" /><rect x="277" y="220" width="121" height="4" />
+          <rect x="50" y="298" width="348" height="4" />
+          <rect x="72" y="302" width="4" height="370" />
+          <rect x="50" y="444" width="22" height="4" /><rect x="50" y="566" width="22" height="4" />
+          <rect x="50" y="668" width="348" height="4" />
+          <rect x="178" y="672" width="4" height="132" /><rect x="310" y="672" width="4" height="132" /><rect x="50" y="744" width="348" height="4" />
+        </g>
       </g>
     </g>
 
-    <!-- Middle: Pure Flat Settings Screen -->
+    <!-- Middle: Current Phone Settings (appearance + graphics/FPS/FOV + instrument keybinds) -->
     <g id="Phone_Settings">
-      <rect x="424" y="72" width="340" height="752" rx="18" fill="${P.black}" />
-      <rect x="436" y="84" width="316" height="728" rx="10" fill="${P.white}" />
+      <rect x="424" y="70" width="368" height="748" rx="18" fill="${P.black}" />
+      <rect x="434" y="80" width="348" height="728" fill="${P.white}" />
+      <rect x="434" y="80" width="348" height="44" fill="${P.black}" />
+      <text x="450" y="108" fill="${P.white}" font-family="${FONT}" font-size="16">◂</text>
+      <text x="608" y="109" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="15.5" font-weight="700">设置</text>
 
-      <!-- Flat Header -->
-      <rect x="436" y="84" width="316" height="58" fill="${P.black}" />
-      <text x="456" y="120" fill="${P.white}" font-family="${FONT}" font-size="16">◂</text>
-      <text x="594" y="120" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="15.5" font-weight="600">设置</text>
+      <text x="452" y="149" fill="${P.greyDark}" font-family="${FONT}" font-size="12.5" font-weight="700" letter-spacing="0.6">外观</text>
+      <rect x="448" y="158" width="320" height="44" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.5" />
+      <text x="460" y="185" fill="${P.black}" font-family="${FONT}" font-size="14" font-weight="500">深色模式</text>
+      <rect x="716" y="169" width="40" height="22" rx="11" fill="${P.blue}" />
+      <circle cx="745" cy="180" r="8" fill="${P.white}" />
 
-      <!-- Appearance -->
-      <text x="456" y="176" fill="${P.greyMid}" font-family="${FONT}" font-size="11.5" font-weight="600">外观</text>
-      <rect x="456" y="186" width="276" height="44" fill="${P.canvas}" stroke="${P.greyLine}" />
-      <text x="472" y="213" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="500">深色模式</text>
-      <!-- iOS 7 Flat Toggle -->
-      <rect x="676" y="196" width="42" height="24" rx="12" fill="${P.blue}" />
-      <circle cx="706" cy="208" r="9.5" fill="${P.white}" />
+      <text x="452" y="230" fill="${P.greyDark}" font-family="${FONT}" font-size="12.5" font-weight="700" letter-spacing="0.6">画质与帧率</text>
+      ${[
+        ["流畅", false],
+        ["均衡", false],
+        ["高画质", true],
+      ]
+        .map(([lbl, on], i) => flatBtn(448 + i * 108, 238, 104, 28, lbl, on ? "blue" : "white", { r: 0, fontSize: 12 }))
+        .join("")}
 
-      <!-- Instrument Keybinds -->
-      <text x="456" y="264" fill="${P.greyMid}" font-family="${FONT}" font-size="11.5" font-weight="600">乐器键位</text>
-      <text x="732" y="264" text-anchor="end" fill="${P.red}" font-family="${FONT}" font-size="11.5" font-weight="600">重置</text>
+      <rect x="448" y="272" width="320" height="60" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.5" />
+      <text x="460" y="292" fill="${P.black}" font-family="${FONT}" font-size="13" font-weight="500">默认帧率上限 (FPS)</text>
+      ${["30", "60", "120", "不限"]
+        .map((lbl, i) => flatBtn(460 + i * 76, 300, 70, 24, lbl, lbl === "60" ? "blue" : "white", { r: 0, fontSize: 11.5 }))
+        .join("")}
 
-      ${flatBtn(456, 276, 88, 34, "钢琴", "blue", { r: 0, fontSize: 12, textX: 512, iconSvg: FLAT_ICONS.piano(466, 283, 20, P.white) })}
-      ${flatBtn(550, 276, 88, 34, "吉他", "grey", { r: 0, fontSize: 12, textX: 606, iconSvg: FLAT_ICONS.guitar(560, 283, 20, P.black) })}
-      ${flatBtn(644, 276, 88, 34, "鼓组", "grey", { r: 0, fontSize: 12, textX: 700, iconSvg: FLAT_ICONS.drum(654, 283, 20, P.black) })}
+      <rect x="448" y="336" width="320" height="60" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.5" />
+      <text x="460" y="356" fill="${P.black}" font-family="${FONT}" font-size="13" font-weight="500">第一人称视场角 (FOV)</text>
+      ${["55°", "64°", "75°"]
+        .map((lbl, i) => flatBtn(460 + i * 102, 364, 96, 24, lbl, lbl === "64°" ? "blue" : "white", { r: 0, fontSize: 11.5 }))
+        .join("")}
 
       ${[
-        ["C4  Do", "Z"],
-        ["D4  Re", "X"],
-        ["E4  Mi", "C"],
-        ["F4  Fa", "V"],
-        ["C5  Do", "Q"],
+        ["步行视角起伏", true],
+        ["环境与脚步音效", true],
+        ["音效音量 (80%)", false],
       ]
-        .map(([lbl, key], i) => {
-          const ry = 324 + i * 40;
+        .map(([lbl, sw], i) => {
+          const ry = 400 + i * 42;
           return `<g>
-            <rect x="456" y="${ry}" width="276" height="34" fill="${P.white}" stroke="${P.greyLine}" />
-            <text x="472" y="${ry + 21.5}" fill="${P.black}" font-family="${FONT}" font-size="12.5">${lbl}</text>
-            ${flatKey(682, ry + 6, 38, 22, key)}
+            <rect x="448" y="${ry}" width="320" height="42" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.5" />
+            <text x="460" y="${ry + 26}" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="500">${lbl}</text>
+            ${
+              sw
+                ? `<rect x="716" y="${ry + 10}" width="40" height="22" rx="11" fill="${P.blue}" /><circle cx="745" cy="${ry + 21}" r="8" fill="${P.white}" />`
+                : `<rect x="648" y="${ry + 17}" width="115" height="6" fill="${P.greyLine}" /><rect x="648" y="${ry + 17}" width="92" height="6" fill="${P.blue}" /><circle cx="742" cy="${ry + 20}" r="7" fill="${P.blue}" />`
+            }
           </g>`;
         })
         .join("")}
 
-      <text x="456" y="556" fill="${P.greyMid}" font-family="${FONT}" font-size="11.5" font-weight="600">操作键位</text>
+      <text x="452" y="557" fill="${P.greyDark}" font-family="${FONT}" font-size="12.5" font-weight="700" letter-spacing="0.6">乐器键位</text>
+      <text x="760" y="557" text-anchor="end" fill="${P.blue}" font-family="${FONT}" font-size="11.5" font-weight="600">重置</text>
       ${[
-        ["交互", "E"],
-        ["就座", "R"],
-        ["装修", "F"],
-        ["地图", "M"],
+        ["钢琴", (x, y) => FLAT_ICONS.piano(x, y, 15, P.white), true],
+        ["吉他", (x, y) => FLAT_ICONS.guitar(x, y, 15, P.greyDark), false],
+        ["鼓组", (x, y) => FLAT_ICONS.drum(x, y, 15, P.greyDark), false],
       ]
-        .map(([desc, k], i) => {
-          const ry = 568 + i * 38;
+        .map(([lbl, icon, on], i) => {
+          const x = 448 + i * 108;
           return `<g>
-            <rect x="456" y="${ry}" width="276" height="32" fill="${P.white}" stroke="${P.greyLine}" />
-            <text x="472" y="${ry + 20.5}" fill="${P.black}" font-family="${FONT}" font-size="12.5">${desc}</text>
-            ${flatKey(692, ry + 5, 28, 22, k)}
+            <rect x="${x}" y="566" width="104" height="30" fill="${on ? P.blue : P.white}" stroke="${on ? P.blue : P.greyLine}" stroke-width="1.2" />
+            ${icon(x + 22, 573)}
+            <text x="${x + 62}" y="586" text-anchor="middle" fill="${on ? P.white : P.greyDark}" font-family="${FONT}" font-size="12" font-weight="600">${lbl}</text>
+          </g>`;
+        })
+        .join("")}
+
+      ${[
+        ["低八度 C (Do)", "Z"],
+        ["低八度 C#", "S"],
+        ["低八度 D (Re)", "X"],
+        ["低八度 D#", "D"],
+        ["低八度 E (Mi)", "C"],
+        ["低八度 F (Fa)", "V"],
+      ]
+        .map(([lbl, key], i) => {
+          const ry = 602 + i * 33;
+          return `<g>
+            <rect x="448" y="${ry}" width="320" height="33" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1" />
+            <text x="460" y="${ry + 21}" fill="${P.black}" font-family="${FONT}" font-size="12.5">${lbl}</text>
+            <rect x="714" y="${ry + 6}" width="48" height="21" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1" />
+            <text x="738" y="${ry + 20}" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="11" font-weight="700">${key}</text>
           </g>`;
         })
         .join("")}
     </g>
 
-    <!-- Right: Pure Flat Camera Viewfinder (Black/White/Yellow Focus) -->
+    <!-- Right: Current iOS-dark Full-Screen Camera Overlay -->
     <g id="Camera_Viewfinder">
-      <rect x="802" y="106" width="592" height="684" fill="${P.black}" stroke="${P.black}" stroke-width="2" />
-      <!-- Neutral monochrome viewfinder scene -->
-      <rect x="810" y="170" width="576" height="466" fill="#2A2A2A" />
-      <rect x="932" y="256" width="320" height="195" fill="#1F1F1F" />
-      <rect x="968" y="286" width="60" height="84" fill="#444444" />
-      <rect x="1058" y="286" width="60" height="84" fill="#444444" />
-      <rect x="1148" y="286" width="60" height="84" fill="#383838" />
+      <rect x="816" y="70" width="584" height="748" fill="#222222" stroke="${P.black}" stroke-width="2" />
+      <rect x="816" y="160" width="584" height="430" fill="#2A2A2A" />
+      <rect x="948" y="240" width="320" height="196" fill="#1F1F1F" />
+      <rect x="986" y="272" width="60" height="84" fill="#444444" />
+      <rect x="1078" y="272" width="60" height="84" fill="#444444" />
+      <rect x="1168" y="272" width="60" height="84" fill="#383838" />
 
-      <!-- Rule-of-thirds flat hairlines -->
-      <line x1="1002" y1="170" x2="1002" y2="636" stroke="#FFFFFF" stroke-opacity="0.14" />
-      <line x1="1194" y1="170" x2="1194" y2="636" stroke="#FFFFFF" stroke-opacity="0.14" />
-      <line x1="810" y1="325" x2="1386" y2="325" stroke="#FFFFFF" stroke-opacity="0.14" />
-      <line x1="810" y1="480" x2="1386" y2="480" stroke="#FFFFFF" stroke-opacity="0.14" />
-      <!-- Bright Yellow iOS 7 Focus Box -->
-      <rect x="1064" y="378" width="68" height="68" stroke="${P.yellow}" stroke-width="1.8" />
+      <!-- Rule-of-thirds hairlines -->
+      <line x1="1010.6" y1="70" x2="1010.6" y2="818" stroke="#FFFFFF" stroke-opacity="0.16" />
+      <line x1="1205.3" y1="70" x2="1205.3" y2="818" stroke="#FFFFFF" stroke-opacity="0.16" />
+      <line x1="816" y1="319.3" x2="1400" y2="319.3" stroke="#FFFFFF" stroke-opacity="0.16" />
+      <line x1="816" y1="568.6" x2="1400" y2="568.6" stroke="#FFFFFF" stroke-opacity="0.16" />
+      <!-- Yellow tap-to-focus reticle -->
+      <rect x="1074" y="388" width="72" height="72" stroke="${P.yellow}" stroke-width="2" />
+      <line x1="1110" y1="388" x2="1110" y2="396" stroke="${P.yellow}" stroke-width="2" />
+      <line x1="1110" y1="452" x2="1110" y2="460" stroke="${P.yellow}" stroke-width="2" />
+      <line x1="1074" y1="424" x2="1082" y2="424" stroke="${P.yellow}" stroke-width="2" />
+      <line x1="1138" y1="424" x2="1146" y2="424" stroke="${P.yellow}" stroke-width="2" />
 
-      <!-- Top Flat Control Strip -->
-      <rect x="810" y="114" width="576" height="56" fill="${P.black}" />
-      ${flatBtn(826, 127, 32, 30, "✕", "dark", { r: 0, fontSize: 13 })}
+      <!-- Top control bar: grid, timer, filter, tune, close -->
       ${[
-        ["timer", "3s", 1020, false],
-        ["filter", "滤镜", 1106, true],
-        ["lens", "镜头", 1196, false],
-        ["pose", "表情", 1286, false],
+        ["grid", false],
+        ["timer", false],
+        ["filter", true],
+        ["tune", false],
       ]
-        .map(
-          ([ic, lbl, bx, on]) => `<g>
-            <rect x="${bx}" y="127" width="80" height="30" fill="${on ? P.yellow : "#222222"}" stroke="${on ? P.yellow : "#444444"}" />
-            ${FLAT_ICONS.camMicro(ic, bx + 12, 134, on ? P.black : P.white)}
-            <text x="${bx + 52}" y="147" text-anchor="middle" fill="${on ? P.black : P.white}" font-family="${FONT}" font-size="11.5" font-weight="600">${lbl}</text>
-          </g>`,
-        )
+        .map(([ic, active], i) => {
+          const bx = 836 + i * 48;
+          return `<g>
+            <rect x="${bx}" y="88" width="40" height="40" fill="${active ? P.yellow : P.black}" stroke="${active ? P.yellow : "#444444"}" stroke-width="1" />
+            ${FLAT_ICONS.camMicro(ic, bx + 11, 99, active ? P.black : P.white)}
+          </g>`;
+        })
+        .join("")}
+      ${flatBtn(1352, 88, 40, 40, "✕", "dark", { r: 0, fontSize: 15 })}
+
+      <!-- Filter drawer chips -->
+      <rect x="1048" y="574" width="248" height="92" fill="${P.black}" stroke="#3A3A3A" stroke-width="1.5" />
+      ${["原图", "清新", "胶片", "暖阳", "冷蓝", "黑白", "柔焦暗角"]
+        .map((f, idx) => flatBtn(1058 + (idx % 4) * 59, 582 + Math.floor(idx / 4) * 38, 53, 30, f, idx === 1 ? "blue" : "dark", { r: 0, fontSize: 10.5 }))
         .join("")}
 
-      <!-- Flat Filter Strip -->
-      <rect x="836" y="576" width="524" height="44" fill="${P.black}" />
-      ${["原图", "清新", "胶片", "暖阳", "冷蓝", "黑白"]
-        .map((f, idx) => flatBtn(848 + idx * 84, 584, 76, 28, f, idx === 1 ? "blue" : "dark", { r: 0, fontSize: 11.5 }))
+      <!-- Zoom pill strip -->
+      <rect x="1046" y="516" width="124" height="34" fill="${P.black}" stroke="#333333" stroke-width="1" />
+      ${["0.5", "1×", "2"]
+        .map((z, i) => `<g>
+          <rect x="${1052 + i * 38}" y="522" width="34" height="22" fill="${i === 1 ? P.yellow : "#1A1A1A"}" />
+          <text x="${1069 + i * 38}" y="538" text-anchor="middle" fill="${i === 1 ? P.black : "#CCCCCC"}" font-family="${MONO}" font-size="11" font-weight="700">${z}</text>
+        </g>`)
         .join("")}
 
-      <!-- Bottom Flat Shutter Deck -->
-      <rect x="810" y="636" width="576" height="146" fill="${P.black}" />
-      <text x="1028" y="666" text-anchor="middle" fill="#8A8A8A" font-family="${FONT}" font-size="12">拍照</text>
-      <text x="1098" y="666" text-anchor="middle" fill="${P.yellow}" font-family="${FONT}" font-size="13" font-weight="700">自拍</text>
-      <rect x="1084" y="672" width="28" height="2.5" fill="${P.yellow}" />
-      <text x="1168" y="666" text-anchor="middle" fill="#8A8A8A" font-family="${FONT}" font-size="12">合影</text>
+      <!-- Bottom iOS deck: 后置 / 自拍 / 三脚架 + album / shutter / flip -->
+      <rect x="1032" y="690" width="152" height="34" fill="${P.black}" stroke="#333333" stroke-width="1" />
+      ${[
+        ["后置", true],
+        ["自拍", false],
+        ["三脚架", false],
+      ]
+        .map(([lbl, on], i) => `<g>
+          <rect x="${1036 + i * 48}" y="694" width="44" height="26" fill="${on ? P.yellow : "transparent"}" />
+          <text x="${1058 + i * 48}" y="712" text-anchor="middle" fill="${on ? P.black : "#9A9A9A"}" font-family="${FONT}" font-size="11.5" font-weight="600">${lbl}</text>
+        </g>`)
+        .join("")}
 
-      <!-- Flat Gallery Square + Pure iOS 7 Flat Ring Shutter + Flip -->
-      <rect x="862" y="696" width="52" height="52" fill="#3A3A3A" stroke="${P.white}" stroke-width="1.5" />
-      <circle cx="1098" cy="722" r="32" stroke="${P.white}" stroke-width="3" />
-      <circle cx="1098" cy="722" r="25" fill="${P.white}" />
-      ${flatBtn(1286, 700, 44, 44, "⇄", "dark", { r: 0, fontSize: 18 })}
+      <rect x="982" y="744" width="48" height="48" fill="#2C323A" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.5" />
+      <circle cx="1108" cy="768" r="34" stroke="${P.white}" stroke-width="3" />
+      <circle cx="1108" cy="768" r="26" fill="${P.white}" />
+      <rect x="1186" y="744" width="48" height="48" fill="#2C323A" stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="1.5" />
+      <text x="1210" y="775" text-anchor="middle" fill="${P.white}" font-family="${MONO}" font-size="20" font-weight="700">⇄</text>
     </g>
 `,
 );
@@ -1107,45 +1166,40 @@ const svg04DecorEditor = wrapSvg(
       <text x="802" y="407" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="13" font-weight="600">四人桌</text>
     </g>
 
-    <!-- Top Flat Toolbar -->
+    <!-- Top Flat Toolbar (room title + 14 件家具 + 未保存 + place/delete/rotate/clear/save/exit) -->
     <g id="Decor_TopBar">
       <rect x="24" y="18" width="1392" height="58" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
       <rect x="24" y="18" width="6" height="58" fill="${P.blue}" />
       <text x="48" y="53" fill="${P.black}" font-family="${FONT}" font-size="16" font-weight="700">1F 一年A班</text>
-      <rect x="156" y="34" width="62" height="24" fill="${P.yellow}" />
-      <text x="187" y="50" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="11.5" font-weight="700">未保存</text>
-      <rect x="228" y="34" width="62" height="24" fill="${P.greySoft}" />
-      <text x="259" y="50" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="11.5" font-weight="700">14 件</text>
+      <rect x="166" y="34" width="94" height="24" fill="${P.greySoft}" />
+      <text x="213" y="50" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="11.5" font-weight="600">14 件家具</text>
+      <rect x="270" y="34" width="66" height="24" fill="${P.yellow}" />
+      <text x="303" y="50" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="11.5" font-weight="700">未保存</text>
 
-      ${flatBtn(896, 29, 96, 36, "旋转", "white", { r: 0, fontSize: 12.5, textX: 930 })}
-      ${flatKey(962, 37, 22, 20, "R")}
-
-      ${flatBtn(1002, 29, 96, 36, "删除", "white", { r: 0, fontSize: 12.5, textX: 1036, textColor: P.red })}
-      ${flatKey(1068, 37, 22, 20, "X")}
-
-      ${flatBtn(1108, 29, 78, 36, "清空", "grey", { r: 0, fontSize: 12.5 })}
-
-      ${flatBtn(1196, 29, 104, 36, "保存", "blue", { r: 0, fontSize: 12.5, textX: 1236 })}
-      ${flatKey(1268, 37, 22, 20, "S")}
-
-      ${flatBtn(1310, 29, 88, 36, "退出", "black", { r: 0, fontSize: 12.5 })}
+      ${flatBtn(884, 29, 64, 36, "放置", "blue", { r: 0, fontSize: 12.5 })}
+      ${flatBtn(954, 29, 94, 36, "删除 [X]", "white", { r: 0, fontSize: 12.5 })}
+      ${flatBtn(1054, 29, 94, 36, "旋转 [R]", "white", { r: 0, fontSize: 12.5 })}
+      ${flatBtn(1154, 29, 64, 36, "清空", "grey", { r: 0, fontSize: 12.5 })}
+      ${flatBtn(1224, 29, 94, 36, "保存 [S]", "blue", { r: 0, fontSize: 12.5 })}
+      ${flatBtn(1324, 29, 74, 36, "退出 [ESC]", "white", { r: 0, fontSize: 11.5 })}
     </g>
 
     <!-- Bottom Flat Furniture Dock -->
     <g id="Decor_Bottom_Dock">
       <rect x="24" y="718" width="1392" height="162" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
       ${["全部", "桌椅", "柜架", "教学", "桌面", "乐器"]
-        .map((cat, i) => flatBtn(44 + i * 74, 732, 66, 28, cat, i === 0 ? "blue" : "grey", { r: 0, fontSize: 11.5 }))
+        .map((cat, i) => flatBtn(44 + i * 74, 732, 66, 28, cat, i === 0 ? "blue" : "white", { r: 0, fontSize: 11.5 }))
         .join("")}
+      <text x="1400" y="751" text-anchor="end" fill="${P.greyMid}" font-family="${FONT}" font-size="11.5">请在下方点击选择要摆放的家具资产（右键可随时取消选择）</text>
 
       ${[
-        ["desk", "课桌椅", "2×2", false],
+        ["desk", "课桌椅（套装）", "2×2 靠墙", false],
         ["table4", "四人桌", "3×3", true],
-        ["shelf", "书架", "4×1", false],
-        ["board", "黑板讲台", "8×4", false],
-        ["pc", "计算机", "桌面", false],
-        ["books", "书本", "桌面", false],
-        ["gomoku", "五子棋", "桌面", false],
+        ["shelf", "书架", "4×1 靠墙", false],
+        ["board", "黑板与讲台", "8×4 靠墙", false],
+        ["pc", "一套计算机", "桌面", false],
+        ["books", "一套书本", "桌面", false],
+        ["gomoku", "五子棋棋盘", "桌面", false],
         ["piano", "钢琴", "3×3", false],
         ["guitar", "吉他", "1×1", false],
         ["drum", "架子鼓", "4×3", false],
@@ -1175,127 +1229,141 @@ const svg05InteractiveModals = wrapSvg(
     <rect x="42" y="30" width="18" height="4" fill="${P.red}" />
     <text x="68" y="37" fill="${P.greyDark}" font-family="${MONO}" font-size="11.5" font-weight="700" letter-spacing="2">05  CLASSROOM  &amp;  OBSERVATORY</text>
 
-    <!-- Panel A: Guestbook -->
+    <!-- Panel A: Guestbook Compose Modal (spread notebook + color dots + doodle canvas) -->
     <g id="Modal_Guestbook">
-      <rect x="42" y="58" width="666" height="400" fill="${P.white}" stroke="${P.black}" stroke-width="1.8" />
-      <rect x="42" y="58" width="666" height="54" fill="${P.black}" />
-      ${FLAT_ICONS.book(60, 74, 22, P.white)}
-      <text x="92" y="90" fill="${P.white}" font-family="${FONT}" font-size="15" font-weight="600">一年A班 · 留言本</text>
-      ${flatBtn(438, 70, 72, 30, "新留言", "blue", { r: 0, fontSize: 11.5 })}
-      ${flatBtn(518, 70, 64, 30, "历史", "dark", { r: 0, fontSize: 11.5 })}
-      ${flatBtn(590, 70, 98, 30, "保存", "yellow", { r: 0, fontSize: 11.5, textX: 626 })}
-      ${flatKey(658, 75, 20, 20, "S")}
+      <rect x="40" y="56" width="670" height="410" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="40" y="56" width="670" height="56" fill="${P.black}" />
+      ${FLAT_ICONS.book(58, 72, 22, P.white)}
+      <text x="90" y="78" fill="${P.yellow}" font-family="${FONT}" font-size="11" font-weight="600">一年A班</text>
+      <text x="90" y="98" fill="${P.white}" font-family="${FONT}" font-size="15" font-weight="700">教室留言本 (2)</text>
+      <rect x="376" y="69" width="78" height="30" fill="#2A2A2A" stroke="#444444" stroke-width="1" />
+      <text x="415" y="89" text-anchor="middle" fill="#C4C4C4" font-family="${FONT}" font-size="12" font-weight="600">历史 (2)</text>
+      <rect x="458" y="69" width="86" height="30" fill="${P.blue}" />
+      <text x="501" y="89" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="12" font-weight="700">写新留言</text>
+      ${flatBtn(552, 68, 84, 32, "退出 [ESC]", "dark", { r: 0, fontSize: 11.5 })}
 
-      <!-- Clean Open Spread (Handwritten Font: FZFengYKSJ) -->
-      <rect x="64" y="130" width="622" height="308" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.2" />
-      <line x1="375" y1="130" x2="375" y2="438" stroke="${P.black}" stroke-width="1.5" />
-      ${[0, 1, 2, 3, 4, 5, 6].map((i) => `<line x1="88" y1="${176 + i * 34}" x2="348" y2="${176 + i * 34}" stroke="${P.greySoft}" stroke-width="1.2" />`).join("")}
-      <text x="90" y="168" fill="${P.black}" font-family="${HAND_FONT}" font-size="16.5">放学后在教室下了两盘五子棋，</text>
-      <text x="90" y="202" fill="${P.black}" font-family="${HAND_FONT}" font-size="16.5">晚上去天文台穹顶看到了猎户座。</text>
-      <text x="90" y="236" fill="${P.greyDark}" font-family="${HAND_FONT}" font-size="16">明天轻音部继续排练！</text>
-      <text x="90" y="416" fill="${P.greyMid}" font-family="${HAND_FONT}" font-size="14">12/21 · 小林 美园</text>
+      <!-- Book spread -->
+      <rect x="58" y="126" width="634" height="258" fill="#6C4C34" />
+      <rect x="68" y="136" width="300" height="238" fill="#FAF6EE" stroke="#D9CBB6" stroke-width="1" />
+      <rect x="382" y="136" width="300" height="238" fill="#FAF6EE" stroke="#D9CBB6" stroke-width="1" />
+      <rect x="374" y="136" width="6" height="238" fill="#4B3322" />
+      <text x="82" y="156" fill="#4A3A2A" font-family="${FONT}" font-size="12" font-weight="700">✎ 文字</text>
+      <text x="304" y="156" text-anchor="end" fill="#847463" font-family="${FONT}" font-size="11">62 / 1000</text>
+      <line x1="82" y1="166" x2="354" y2="166" stroke="#D9CBB6" stroke-dasharray="4 3" />
+      ${[0, 1, 2, 3, 4, 5].map((i) => `<line x1="82" y1="${190 + i * 28}" x2="354" y2="${190 + i * 28}" stroke="#D9E2EA" stroke-width="1" />`).join("")}
+      <text x="86" y="196" fill="#26221D" font-family="${HAND_FONT}" font-size="17" font-weight="400">放学后在教室下了两盘五子棋，</text>
+      <text x="86" y="224" fill="#26221D" font-family="${HAND_FONT}" font-size="17" font-weight="400">晚上去天文台看到了猎户座。</text>
+      <text x="82" y="354" fill="#847463" font-family="${FONT}" font-size="11">新页面</text>
 
-      <!-- Right Flat Drawing Canvas -->
-      <path d="M424 268 Q494 190 544 258 T644 236" stroke="${P.blue}" stroke-width="3.2" fill="none" />
-      <circle cx="534" cy="304" r="34" stroke="${P.red}" stroke-width="2.4" fill="none" />
-      <path d="M466 342 Q520 318 578 350" stroke="${P.black}" stroke-width="2.2" fill="none" />
-      ${[P.black, P.red, P.blue, P.yellow]
-        .map((col, idx) => `<rect x="${404 + idx * 24}" y="406" width="16" height="16" fill="${col}" stroke="${P.black}" stroke-width="1" />`)
+      <!-- Right doodle page tools -->
+      ${["#24292F", "#1D4ED8", "#E11D48", "#EC4899", "#15803D", "#D97706", "#FFFFFF"]
+        .map((col, idx) => `<circle cx="${404 + idx * 17}" cy="150" r="6" fill="${col}" stroke="${idx === 0 ? P.blue : "#BDBDBD"}" stroke-width="${idx === 0 ? 2 : 1}" />`)
         .join("")}
-      ${flatBtn(576, 400, 44, 24, "撤销", "grey", { r: 0, fontSize: 10.5 })}
-      ${flatBtn(626, 400, 44, 24, "清空", "grey", { r: 0, fontSize: 10.5 })}
+      ${[
+        ["细", false],
+        ["中", true],
+        ["粗", false],
+      ]
+        .map(([lbl, on], i) => flatBtn(522 + i * 26, 138, 24, 22, lbl, on ? "blue" : "white", { r: 4, fontSize: 10.5 }))
+        .join("")}
+      ${flatBtn(608, 138, 34, 22, "撤销", "white", { r: 4, fontSize: 10 })}
+      ${flatBtn(646, 138, 34, 22, "清空", "white", { r: 4, fontSize: 10 })}
+      <rect x="394" y="170" width="278" height="186" fill="${P.white}" stroke="#D9CBB6" stroke-width="1" />
+      <path d="M446 280 Q516 200 566 270 T676 246" stroke="${P.blue}" stroke-width="3" fill="none" />
+      <circle cx="566" cy="316" r="28" stroke="${P.red}" stroke-width="2.4" fill="none" />
+      <path d="M482 338 Q540 312 602 340" stroke="${P.black}" stroke-width="2.2" fill="none" />
+      <text x="396" y="372" fill="#847463" font-family="${FONT}" font-size="11">新页面 · 右侧白纸涂鸦</text>
+
+      <!-- Footer -->
+      <text x="58" y="432" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="500">提示：按 Ctrl+S（或非输入状态按 S）保存 · 按 ESC 退出</text>
+      ${flatBtn(566, 412, 122, 32, "保存留言 [S]", "blue", { r: 0, fontSize: 12.5 })}
     </g>
 
-    <!-- Panel B: 15x15 Gomoku -->
+    <!-- Panel B: Current 15x15 Gomoku (ai tab active, status card, seat/action blocks) -->
     <g id="Modal_Gomoku">
-      <rect x="732" y="58" width="666" height="400" fill="${P.white}" stroke="${P.black}" stroke-width="1.8" />
-      <rect x="732" y="58" width="666" height="54" fill="${P.black}" />
-      ${FLAT_ICONS.gomoku(750, 74, 22, P.white)}
-      <text x="782" y="90" fill="${P.white}" font-family="${FONT}" font-size="15" font-weight="600">五子棋</text>
-      ${flatBtn(1166, 70, 70, 30, "人机", "blue", { r: 0, fontSize: 11.5 })}
-      ${flatBtn(1244, 70, 70, 30, "联机", "dark", { r: 0, fontSize: 11.5 })}
-      ${flatBtn(1344, 70, 34, 30, "✕", "red", { r: 0, fontSize: 12 })}
+      <rect x="726" y="56" width="674" height="410" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="726" y="56" width="674" height="56" fill="${P.black}" />
+      ${FLAT_ICONS.gomoku(744, 72, 22, P.white)}
+      <text x="776" y="78" fill="${P.yellow}" font-family="${FONT}" font-size="11" font-weight="600">一年A班</text>
+      <text x="776" y="98" fill="${P.white}" font-family="${FONT}" font-size="15" font-weight="700">五子棋</text>
+      <rect x="1068" y="69" width="62" height="30" fill="${P.blue}" />
+      <text x="1099" y="89" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="12" font-weight="700">人机</text>
+      <rect x="1138" y="69" width="62" height="30" fill="#2A2A2A" stroke="#444444" />
+      <text x="1169" y="89" text-anchor="middle" fill="#C4C4C4" font-family="${FONT}" font-size="12" font-weight="600">联机</text>
+      ${flatBtn(1272, 68, 84, 32, "退出 [ESC]", "dark", { r: 0, fontSize: 11.5 })}
 
-      <!-- Flat 15x15 Board -->
-      <rect x="758" y="132" width="306" height="306" fill="${P.woodFlat}" stroke="${P.black}" stroke-width="1.5" />
-      ${Array.from({ length: 11 }, (_, i) => `<line x1="${778 + i * 26.6}" y1="152" x2="${778 + i * 26.6}" y2="418" stroke="${P.black}" stroke-opacity="0.55" />`).join("")}
-      ${Array.from({ length: 11 }, (_, i) => `<line x1="778" y1="${152 + i * 26.6}" x2="1044" y2="${152 + i * 26.6}" stroke="${P.black}" stroke-opacity="0.55" />`).join("")}
-      <circle cx="911" cy="285" r="10" fill="${P.black}" />
-      <circle cx="937.6" cy="285" r="10" fill="${P.white}" stroke="${P.black}" stroke-width="1.3" />
-      <circle cx="911" cy="258.4" r="10" fill="${P.black}" />
-      <circle cx="884.4" cy="258.4" r="10" fill="${P.white}" stroke="${P.black}" stroke-width="1.3" />
-      <circle cx="911" cy="311.6" r="10" fill="${P.black}" stroke="${P.red}" stroke-width="2.5" />
+      <!-- 15x15 Flat Board -->
+      <rect x="752" y="128" width="314" height="314" fill="${P.woodFlat}" stroke="${P.black}" stroke-width="2" />
+      ${Array.from({ length: 15 }, (_, i) => `<line x1="${774 + i * 19.2}" y1="150" x2="${774 + i * 19.2}" y2="418" stroke="${P.black}" stroke-opacity="0.55" />`).join("")}
+      ${Array.from({ length: 15 }, (_, i) => `<line x1="774" y1="${150 + i * 19.2}" x2="1042" y2="${150 + i * 19.2}" stroke="${P.black}" stroke-opacity="0.55" />`).join("")}
+      <circle cx="908" cy="284" r="8.5" fill="${P.black}" />
+      <circle cx="927" cy="284" r="8.5" fill="${P.white}" stroke="${P.black}" stroke-width="1.3" />
+      <circle cx="908" cy="265" r="8.5" fill="${P.black}" />
+      <circle cx="889" cy="265" r="8.5" fill="${P.white}" stroke="${P.black}" stroke-width="1.3" />
+      <circle cx="908" cy="303" r="8.5" fill="${P.black}" stroke="${P.red}" stroke-width="2.5" />
 
-      <rect x="1090" y="132" width="284" height="306" fill="${P.canvas}" stroke="${P.greyLine}" />
-      <circle cx="1122" cy="168" r="9" fill="${P.black}" />
-      <text x="1142" y="173" fill="${P.black}" font-family="${FONT}" font-size="14.5" font-weight="700">黑方回合</text>
-      <line x1="1110" y1="194" x2="1354" y2="194" stroke="${P.greyLine}" />
-      ${flatBtn(1110, 212, 118, 38, "执黑先手", "blue", { r: 0, fontSize: 12.5 })}
-      ${flatBtn(1236, 212, 118, 38, "执白后手", "white", { r: 0, fontSize: 12.5 })}
-      ${flatBtn(1110, 266, 244, 38, "悔棋", "white", { r: 0, fontSize: 12.5 })}
-      ${flatBtn(1110, 316, 244, 38, "重新开局", "white", { r: 0, fontSize: 12.5 })}
+      <!-- Side blocks -->
+      <rect x="1090" y="128" width="286" height="48" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1.2" />
+      <circle cx="1112" cy="152" r="8" fill="${P.black}" />
+      <text x="1130" y="158" fill="${P.black}" font-family="${FONT}" font-size="14" font-weight="700">黑方回合</text>
+
+      <rect x="1090" y="186" width="286" height="92" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.2" />
+      <text x="1106" y="210" fill="${P.greyDark}" font-family="${FONT}" font-size="11" font-weight="700">执子</text>
+      ${flatBtn(1106, 222, 124, 36, "执黑先手", "blue", { r: 0, fontSize: 12.5 })}
+      ${flatBtn(1238, 222, 124, 36, "执白后手", "white", { r: 0, fontSize: 12.5 })}
+
+      <rect x="1090" y="288" width="286" height="92" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.2" />
+      <text x="1106" y="312" fill="${P.greyDark}" font-family="${FONT}" font-size="11" font-weight="700">操作</text>
+      ${flatBtn(1106, 324, 124, 36, "悔棋", "white", { r: 0, fontSize: 12.5 })}
+      ${flatBtn(1238, 324, 124, 36, "重新开局", "blue", { r: 0, fontSize: 12.5 })}
     </g>
 
     <!-- Panel C: Observatory Weather & Astronomy Terminal -->
     <g id="Modal_Observatory">
-      <rect x="42" y="480" width="1356" height="394" fill="${P.white}" stroke="${P.black}" stroke-width="1.8" />
-      <rect x="42" y="480" width="1356" height="54" fill="${P.black}" />
-      ${FLAT_ICONS.telescope(64, 496, 22, P.white)}
-      <text x="98" y="512" fill="${P.white}" font-family="${FONT}" font-size="15.5" font-weight="600">女川町观测终端</text>
-      <text x="228" y="512" fill="${P.yellow}" font-family="${MONO}" font-size="11.5" font-weight="700">38.5°N · 141.5°E · JST</text>
-      ${flatBtn(1204, 492, 76, 30, "刷新", "dark", { r: 0, fontSize: 12 })}
-      ${flatBtn(1290, 492, 84, 30, "退出", "red", { r: 0, fontSize: 12 })}
+      <rect x="40" y="482" width="1360" height="388" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="40" y="482" width="1360" height="56" fill="${P.black}" />
+      ${FLAT_ICONS.telescope(60, 499, 22, P.white)}
+      <text x="92" y="503" fill="${P.yellow}" font-family="${FONT}" font-size="11" font-weight="600">38.5°N · 141.5°E · JST</text>
+      <text x="92" y="524" fill="${P.white}" font-family="${FONT}" font-size="15.5" font-weight="700">女川町观测终端</text>
+      ${flatBtn(1220, 494, 74, 32, "刷新", "dark", { r: 0, fontSize: 12 })}
+      ${flatBtn(1302, 494, 84, 32, "退出 [ESC]", "dark", { r: 0, fontSize: 11.5 })}
 
-      <!-- Live Telemetry Row -->
-      <rect x="66" y="554" width="646" height="106" fill="${P.canvas}" stroke="${P.greyLine}" />
-      <rect x="66" y="554" width="5" height="106" fill="${P.yellow}" />
-      ${FLAT_ICONS.weather("partly", 90, 582, 50)}
-      <text x="158" y="604" fill="${P.black}" font-family="${FONT}" font-size="28" font-weight="700">4.8°C</text>
-      <text x="246" y="604" fill="${P.blue}" font-family="${FONT}" font-size="15" font-weight="700">多云</text>
+      <!-- Summary Grid: Now card + Astro card -->
+      <rect x="62" y="552" width="720" height="106" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.5" />
+      <rect x="62" y="552" width="5" height="106" fill="${P.yellow}" />
+      ${FLAT_ICONS.weather("partly", 86, 578, 44)}
+      <text x="146" y="600" fill="${P.black}" font-family="${FONT}" font-size="24" font-weight="800">4.8°C · 多云</text>
+      <text x="146" y="622" fill="${P.greyDark}" font-family="${FONT}" font-size="12">云量 52% · 湿度 64% · 风速 14.2 km/h · 降水 0 mm</text>
+      <text x="146" y="646" fill="${P.blue}" font-family="${FONT}" font-size="11.5" font-weight="600">实时 · 12-21 23:50</text>
+
+      <rect x="794" y="552" width="584" height="106" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.5" />
+      <rect x="794" y="552" width="5" height="106" fill="${P.blue}" />
+      <text x="816" y="578" fill="${P.black}" font-family="${FONT}" font-size="13" font-weight="700">实时天象</text>
+      <text x="816" y="604" fill="${P.greyDark}" font-family="${FONT}" font-size="12">LST <tspan fill="${P.black}" font-weight="700">06:14</tspan>    太阳高度 <tspan fill="${P.black}" font-weight="700">-72.4°</tspan>    北极星 <tspan fill="${P.black}" font-weight="700">38.5°</tspan></text>
+      <text x="816" y="636" fill="${P.black}" font-family="${FONT}" font-size="12" font-weight="700">猎户座 · 金牛座 · 御夫座 · 双子座 · 仙后座</text>
+
+      <!-- 7-Day Flat Forecast Strip (badge + icon + cond + hi/lo + precip + sunrise/sunset) -->
       ${[
-        ["云量", "52%", 116],
-        ["湿度", "64%", 116],
-        ["风速", "14.2 km/h", 142],
-        ["降水", "0 mm", 116],
+        ["昨日", "12-20", "sun", "晴", "8°", "1°", "10%", "06:43 — 16:21"],
+        ["今日", "12-21", "partly", "多云", "7°", "0°", "20%", "06:44 — 16:22"],
+        ["周二", "12-22", "cloud", "阴", "6°", "1°", "35%", "06:44 — 16:22"],
+        ["周三", "12-23", "snow", "小雪", "3°", "-2°", "70%", "06:45 — 16:23"],
+        ["周四", "12-24", "partly", "多云", "6°", "0°", "30%", "06:45 — 16:24"],
+        ["周五", "12-25", "sun", "晴", "9°", "2°", "10%", "06:46 — 16:24"],
+        ["周六", "12-26", "sun", "晴", "8°", "1°", "10%", "06:46 — 16:25"],
       ]
-        .map(([k, v, w], i) => {
-          const offsets = [0, 124, 248, 398];
-          const cx = 158 + offsets[i];
+        .map(([day, dt, wt, cond, hi, lo, precip, sun], idx) => {
+          const x = 62 + idx * 190;
+          const isToday = day === "今日";
           return `<g>
-            <rect x="${cx}" y="620" width="${w}" height="28" fill="${P.white}" stroke="${P.greyLine}" />
-            <text x="${cx + 10}" y="638" fill="${P.greyMid}" font-family="${FONT}" font-size="11">${k}</text>
-            <text x="${cx + w - 10}" y="638" text-anchor="end" fill="${P.black}" font-family="${MONO}" font-size="11.5" font-weight="700">${v}</text>
-          </g>`;
-        })
-        .join("")}
-
-      <rect x="730" y="554" width="644" height="106" fill="${P.canvas}" stroke="${P.greyLine}" />
-      <rect x="730" y="554" width="5" height="106" fill="${P.blue}" />
-      <text x="756" y="590" fill="${P.greyDark}" font-family="${MONO}" font-size="12">LST <tspan fill="${P.black}" font-weight="700">06:14</tspan>    太阳高度 <tspan fill="${P.black}" font-weight="700">-72.4°</tspan>    北极星 <tspan fill="${P.black}" font-weight="700">38.5°</tspan></text>
-      ${["猎户座", "金牛座", "御夫座", "双子座", "仙后座"]
-        .map((c, i) => flatBtn(756 + i * 116, 612, 106, 30, c, i === 0 ? "blue" : "white", { r: 0, fontSize: 12 }))
-        .join("")}
-
-      <!-- 7-Day Flat Forecast Strip -->
-      ${[
-        ["12/20", "昨日", "sun", "晴", "8° / 1°", false],
-        ["12/21", "今日", "partly", "多云", "7° / 0°", true],
-        ["12/22", "周二", "cloud", "阴", "6° / 1°", false],
-        ["12/23", "周三", "snow", "小雪", "3° / -2°", false],
-        ["12/24", "周四", "partly", "多云", "6° / 0°", false],
-        ["12/25", "周五", "sun", "晴", "9° / 2°", false],
-        ["12/26", "周六", "sun", "晴", "8° / 1°", false],
-      ]
-        .map(([dt, day, wt, cond, tmp, isToday], idx) => {
-          const x = 66 + idx * 189;
-          return `<g>
-            <rect x="${x}" y="682" width="175" height="170" fill="${isToday ? P.blueTint : P.white}" stroke="${isToday ? P.blue : P.greyLine}" stroke-width="${isToday ? 2 : 1.2}" />
-            ${isToday ? `<rect x="${x}" y="682" width="175" height="4" fill="${P.blue}" />` : ""}
-            <text x="${x + 87.5}" y="708" text-anchor="middle" fill="${isToday ? P.blue : P.greyDark}" font-family="${FONT}" font-size="12" font-weight="700">${day}  <tspan font-family="${MONO}" font-weight="500">${dt}</tspan></text>
-            ${FLAT_ICONS.weather(wt, x + 68, 724, 38)}
-            <text x="${x + 87.5}" y="792" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="600">${cond}</text>
-            <text x="${x + 87.5}" y="816" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="13.5" font-weight="700">${tmp}</text>
-            <text x="${x + 87.5}" y="838" text-anchor="middle" fill="${P.greyMid}" font-family="${MONO}" font-size="10">06:44 — 16:22</text>
+            <rect x="${x}" y="674" width="182" height="176" fill="${isToday ? P.blueTint : P.white}" stroke="${isToday ? P.blue : P.greyLine}" stroke-width="${isToday ? 2 : 1.2}" />
+            ${isToday ? `<rect x="${x}" y="674" width="182" height="4" fill="${P.blue}" />` : ""}
+            <text x="${x + 91}" y="700" text-anchor="middle" fill="${isToday ? P.blue : P.greyDark}" font-family="${FONT}" font-size="12" font-weight="700">${day}  <tspan font-family="${MONO}" font-weight="500">${dt}</tspan></text>
+            ${FLAT_ICONS.weather(wt, x + 72, 714, 38)}
+            <text x="${x + 91}" y="782" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="700">${cond}</text>
+            <text x="${x + 91}" y="804" text-anchor="middle" font-family="${MONO}" font-size="13" font-weight="700"><tspan fill="#D97706">${hi}</tspan><tspan fill="${P.greyMid}"> / </tspan><tspan fill="#3B82F6">${lo}</tspan></text>
+            <text x="${x + 91}" y="824" text-anchor="middle" fill="${P.greyDark}" font-family="${FONT}" font-size="11">降水 ${precip}</text>
+            <text x="${x + 91}" y="842" text-anchor="middle" fill="${P.greyMid}" font-family="${MONO}" font-size="10">${sun}</text>
           </g>`;
         })
         .join("")}
@@ -1313,96 +1381,125 @@ const svg06InstrumentsBlackboard = wrapSvg(
     <rect x="48" y="30" width="18" height="4" fill="${P.yellow}" />
     <text x="74" y="37" fill="#A3A3A3" font-family="${MONO}" font-size="11.5" font-weight="700" letter-spacing="2">06  BLACKBOARD  ·  BROADCAST  ·  PIANO</text>
 
-    <!-- Top-Left: Flat Classroom Blackboard -->
+    <!-- Top-Left: Current Blackboard Editor Modal (draw left / text right) -->
     <g id="Modal_Blackboard">
-      <rect x="48" y="58" width="660" height="380" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
-      <rect x="48" y="58" width="660" height="52" fill="${P.black}" />
-      ${FLAT_ICONS.chalkboard(66, 73, 22, P.white)}
-      <text x="98" y="89" fill="${P.white}" font-family="${FONT}" font-size="15" font-weight="600">一年A班 · 黑板</text>
-      ${flatBtn(516, 69, 86, 30, "保存上墙", "blue", { r: 0, fontSize: 12 })}
-      ${flatBtn(612, 69, 76, 30, "关闭", "dark", { r: 0, fontSize: 12 })}
+      <rect x="40" y="56" width="760" height="392" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="60" y="70" width="22" height="22" fill="${P.chalkboard}" />
+      ${FLAT_ICONS.chalkboard(63, 73, 16, P.white)}
+      <text x="92" y="88" fill="${P.black}" font-family="${FONT}" font-size="19" font-weight="700">黑板留言</text>
+      ${flatBtn(694, 66, 86, 32, "关闭", "white", { r: 0, fontSize: 12.5 })}
 
-      <rect x="70" y="128" width="616" height="250" fill="${P.chalkboard}" stroke="${P.black}" stroke-width="3" />
-      <text x="104" y="186" fill="${P.white}" font-family="${HAND_FONT}" font-size="24">值日生：小林 美园 · 上条 依瀬</text>
-      <text x="104" y="230" fill="${P.yellow}" font-family="${HAND_FONT}" font-size="21">放学后轻音部排练</text>
-      <text x="104" y="346" fill="#93C5FD" font-family="${HAND_FONT}" font-size="17">12月21日 · 多云</text>
-      <path d="M454 220 Q506 172 558 226 T634 210" stroke="#F87171" stroke-width="2.6" fill="none" />
-
-      <!-- Flat 4 Chalk Color Blocks + Eraser -->
-      ${[P.white, P.yellow, P.red, "#60A5FA"]
-        .map((col, idx) => `<rect x="${70 + idx * 42}" y="394" width="32" height="16" fill="${col}" stroke="${P.black}" stroke-width="1.2" />`)
+      <!-- Left draw column -->
+      ${["#FFFFFF", P.yellow, "#FF6B6B", "#7DD3FC"]
+        .map((col, idx) => `<rect x="${60 + idx * 32}" y="116" width="24" height="24" fill="${col}" stroke="${idx === 0 ? P.blue : P.black}" stroke-width="${idx === 0 ? 3 : 2}" />`)
         .join("")}
-      ${flatBtn(614, 390, 72, 26, "黑板擦", "grey", { r: 0, fontSize: 11.5 })}
+      ${flatBtn(586, 112, 76, 30, "撤销", "white", { r: 0, fontSize: 12 })}
+      ${flatBtn(670, 112, 76, 30, "擦除", "white", { r: 0, fontSize: 12 })}
+
+      <rect x="60" y="152" width="460" height="270" fill="${P.chalkboard}" stroke="${P.black}" stroke-width="3" />
+      <text x="88" y="204" fill="${P.white}" font-family="${HAND_FONT}" font-size="23">值日生：小林 美园 · 上条 依瀬</text>
+      <text x="88" y="246" fill="${P.yellow}" font-family="${HAND_FONT}" font-size="20">放学后轻音部排练</text>
+      <text x="88" y="372" fill="#93C5FD" font-family="${HAND_FONT}" font-size="17">12月21日 · 多云</text>
+      <path d="M360 232 Q410 184 462 238 T560 222" stroke="#FF6B6B" stroke-width="2.6" fill="none" />
+
+      <!-- Right text column -->
+      <rect x="536" y="116" width="244" height="240" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.5" />
+      <text x="552" y="146" fill="${P.black}" font-family="${HAND_FONT}" font-size="17">值日生：小林 美园</text>
+      <text x="552" y="176" fill="${P.black}" font-family="${HAND_FONT}" font-size="17">放学后轻音部排练</text>
+      <text x="552" y="206" fill="${P.black}" font-family="${HAND_FONT}" font-size="17">上条 依瀬</text>
+      <text x="552" y="334" fill="${P.greyDark}" font-family="${FONT}" font-size="12">小林 美园</text>
+      ${flatBtn(536, 366, 244, 36, "保存上墙", "blue", { r: 0, fontSize: 13 })}
     </g>
 
-    <!-- Top-Right: Flat 2F Broadcast Radio -->
+    <!-- Top-Right: Current 2F Broadcast Radio Console -->
     <g id="Modal_Radio">
-      <rect x="734" y="58" width="658" height="380" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
-      <rect x="734" y="58" width="658" height="52" fill="${P.black}" />
-      ${FLAT_ICONS.radio(754, 73, 22, P.white)}
-      <text x="786" y="89" fill="${P.white}" font-family="${FONT}" font-size="15" font-weight="600">2F 放送室</text>
-      <rect x="1286" y="71" width="84" height="26" fill="${P.yellow}" />
-      <text x="1328" y="88.5" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="11.5" font-weight="700">放送中</text>
+      <rect x="832" y="56" width="568" height="392" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      ${FLAT_ICONS.radio(854, 74, 20, P.black)}
+      <text x="884" y="90" fill="${P.black}" font-family="${FONT}" font-size="17" font-weight="700">2F 放送室</text>
+      ${flatBtn(1322, 66, 58, 32, "✕", "white", { r: 0, fontSize: 13 })}
 
+      <!-- Now Playing Card -->
+      <rect x="854" y="116" width="524" height="116" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1" />
+      <text x="872" y="148" fill="${P.black}" font-family="${FONT}" font-size="15" font-weight="700">01. Chime &amp; Sakura Breeze</text>
+      <text x="1360" y="148" text-anchor="end" fill="${P.blue}" font-family="${FONT}" font-size="11.5" font-weight="700">放送中</text>
+      <text x="872" y="168" fill="${P.greyDark}" font-family="${FONT}" font-size="11.5">清晨钟声 · 千岁樱学园 · 校园广播专辑</text>
+      ${flatBtn(872, 184, 72, 30, "暂停", "blue", { r: 0, fontSize: 12 })}
+      <rect x="954" y="184" width="30" height="30" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1" />
+      <text x="969" y="203" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="12">♪</text>
+      <rect x="996" y="197" width="366" height="5" fill="${P.greyLine}" />
+      <rect x="996" y="197" width="180" height="5" fill="${P.blue}" />
+      <circle cx="1176" cy="199.5" r="7" fill="${P.blue}" />
+
+      <!-- Album Track List -->
+      <text x="856" y="266" fill="${P.black}" font-family="${FONT}" font-size="12" font-weight="700">广播专辑曲库 (4)</text>
+      ${flatBtn(1186, 248, 88, 26, "同步 R2 歌单", "white", { r: 0, fontSize: 10.5 })}
+      ${flatBtn(1282, 248, 96, 26, "+ 添加曲目", "white", { r: 0, fontSize: 10.5 })}
       ${[
-        ["01", "Chime &amp; Sakura Breeze", "清晨钟声", true],
-        ["02", "Washi Sunlight Waltz", "午后教室", false],
-        ["03", "Onagawa Harbor Sunset", "放学夕阳", false],
-        ["04", "Nocturne Under Polaris", "星夜天文台", false],
-        ["05", "Lo-Fi Campus Beats", "轻音部排练", false],
+        ["01. Chime &amp; Sakura Breeze", "清晨钟声 · 校园广播专辑", true],
+        ["02. Washi Sunlight Waltz", "午后教室 · 校园广播专辑", false],
+        ["03. Onagawa Harbor Sunset", "放学夕阳 · 校园广播专辑", false],
+        ["04. Nocturne Under Polaris", "星夜天文台 · 校园广播专辑", false],
       ]
-        .map(([num, title, sub, playing], i) => {
-          const ry = 130 + i * 58;
+        .map(([title, sub, active], i) => {
+          const ry = 280 + i * 40;
           return `<g>
-            <rect x="756" y="${ry}" width="614" height="48" fill="${playing ? P.blueTint : P.canvas}" stroke="${playing ? P.blue : P.greyLine}" stroke-width="${playing ? 1.8 : 1}" />
-            <rect x="756" y="${ry}" width="44" height="48" fill="${playing ? P.blue : P.black}" />
-            <text x="778" y="${ry + 29}" text-anchor="middle" fill="${P.white}" font-family="${MONO}" font-size="12" font-weight="700">${num}</text>
-            <text x="816" y="${ry + 29}" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="700">${sub}</text>
-            <text x="926" y="${ry + 29}" fill="${P.greyMid}" font-family="${FONT}" font-size="12">${title}</text>
-            ${playing ? `<rect x="1322" y="${ry + 17}" width="4" height="14" fill="${P.blue}" /><rect x="1330" y="${ry + 12}" width="4" height="19" fill="${P.blue}" /><rect x="1338" y="${ry + 19}" width="4" height="12" fill="${P.blue}" />` : `<polygon points="1328,${ry + 17} 1328,${ry + 31} 1339,${ry + 24}" fill="${P.greyMid}" />`}
+            <rect x="854" y="${ry}" width="524" height="34" fill="${active ? P.white : P.canvas}" stroke="${active ? P.blue : P.greyLine}" stroke-width="${active ? 1.8 : 1}" />
+            <text x="870" y="${ry + 14}" fill="${P.black}" font-family="${FONT}" font-size="12" font-weight="600">${title}</text>
+            <text x="870" y="${ry + 28}" fill="${P.greyMid}" font-family="${FONT}" font-size="10.5">${sub}</text>
+            <text x="1360" y="${ry + 22}" text-anchor="end" fill="${P.blue}" font-family="${FONT}" font-size="11" font-weight="700">${active ? "●" : "▸"}</text>
           </g>`;
         })
         .join("")}
     </g>
 
-    <!-- Bottom Full-Width: Crisp Flat Piano Stage -->
+    <!-- Bottom: Current Instrument Console Dock (980px card + 15-white-key piano, 152px high) -->
     <g id="Piano_Stage">
-      <rect x="48" y="462" width="1344" height="404" fill="${P.black}" stroke="#3A3A3A" stroke-width="1.5" />
-      <line x1="48" y1="520" x2="1392" y2="520" stroke="#333333" stroke-width="1.5" />
-      ${FLAT_ICONS.piano(72, 480, 22, P.white)}
-      <text x="104" y="497" fill="${P.white}" font-family="${FONT}" font-size="15.5" font-weight="600">立式钢琴</text>
+      <rect x="230" y="528" width="980" height="348" fill="${P.black}" stroke="#3A3A3A" stroke-width="1.5" />
+      ${FLAT_ICONS.piano(254, 550, 22, P.white)}
+      <text x="286" y="562" fill="${P.white}" font-family="${FONT}" font-size="14" font-weight="700">音乐教室 · 立式钢琴</text>
+      <text x="286" y="580" fill="#9A9A9A" font-family="${FONT}" font-size="11">[-/+] 调八度 · ESC 退出</text>
 
-      <!-- Flat Volume Slider -->
-      <text x="1008" y="496" fill="${P.yellow}" font-family="${MONO}" font-size="12" font-weight="700">72%</text>
-      <rect x="1050" y="489" width="140" height="6" fill="#333333" />
-      <rect x="1050" y="489" width="100" height="6" fill="${P.blue}" />
-      <rect x="1144" y="483" width="12" height="18" fill="${P.white}" />
+      <rect x="698" y="546" width="150" height="30" fill="#1D4ED8" />
+      <text x="773" y="566" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="12" font-weight="700">按键开始演奏...</text>
+      ${flatBtn(860, 546, 30, 30, "-", "dark", { r: 0, fontSize: 14 })}
+      <text x="924" y="566" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="11.5" font-weight="600">标准</text>
+      ${flatBtn(956, 546, 30, 30, "+", "dark", { r: 0, fontSize: 14 })}
+      <text x="1010" y="566" fill="${P.white}" font-family="${FONT}" font-size="13">♪</text>
+      <rect x="1030" y="559" width="76" height="5" fill="#333333" />
+      <rect x="1030" y="559" width="55" height="5" fill="${P.blue}" />
+      <circle cx="1085" cy="561.5" r="6" fill="${P.white}" />
+      ${flatBtn(1132, 544, 62, 34, "退出 [ESC]", "blue", { r: 0, fontSize: 9.5 })}
 
-      ${flatBtn(1234, 476, 134, 32, "退出", "dark", { r: 0, fontSize: 12, textX: 1274 })}
-      ${flatKey(1312, 482, 38, 20, "ESC", true)}
-
-      <!-- Vermilion Red Felt Accent Line -->
-      <rect x="82" y="544" width="1276" height="6" fill="${P.red}" />
-
-      <!-- 15 Crisp Flat White Keys -->
-      ${["C4/Z", "D4/X", "E4/C", "F4/V", "G4/B", "A4/N", "B4/M", "C5/Q", "D5/W", "E5/E", "F5/R", "G5/T", "A5/Y", "B5/U", "C6/I"]
-        .map((lbl, idx) => {
-          const [note, key] = lbl.split("/");
-          const x = 84 + idx * 85;
+      <!-- Piano Wrap: 15 white keys + 10 black keys -->
+      <rect x="246" y="612" width="948" height="152" fill="#221C18" stroke="#352B24" stroke-width="1" />
+      ${[
+        ["C", "Z", 0], ["D", "X", 1], ["E", "C", 2], ["F", "V", 3], ["G", "B", 4],
+        ["A", "N", 5], ["B", "M", 6], ["C", "Q", 7], ["D", "W", 8], ["E", "E", 9],
+        ["F", "R", 10], ["G", "T", 11], ["A", "Y", 12], ["B", "U", 13], ["C", "I", 14],
+      ]
+        .map(([note, key, idx]) => {
+          const x = 249 + idx * 62.93;
           const pressed = idx === 4 || idx === 7;
           return `<g>
-            <rect x="${x}" y="550" width="81" height="288" fill="${pressed ? P.blue : P.white}" stroke="${P.black}" stroke-width="1.5" />
-            <text x="${x + 40.5}" y="776" text-anchor="middle" fill="${pressed ? P.yellow : P.greyMid}" font-family="${MONO}" font-size="11.5" font-weight="700">${note}</text>
-            ${flatKey(x + 24, 792, 33, 24, key, pressed)}
+            <rect x="${x}" y="615" width="60.93" height="144" fill="${pressed ? P.blue : P.white}" stroke="${P.black}" stroke-width="1.5" />
+            <text x="${x + 30.5}" y="735" text-anchor="middle" fill="${pressed ? P.white : "#7D746A"}" font-family="${MONO}" font-size="10" font-weight="700">${note}</text>
+            <rect x="${x + 14}" y="742" width="32" height="16" fill="${pressed ? "#1438A3" : P.canvas}" stroke="${pressed ? "#1438A3" : P.greyLine}" stroke-width="1" />
+            <text x="${x + 30}" y="754" text-anchor="middle" fill="${pressed ? P.white : P.black}" font-family="${MONO}" font-size="9.5" font-weight="700">${key}</text>
           </g>`;
         })
         .join("")}
-
-      <!-- 10 Sharp Flat Black Keys -->
-      ${[0, 1, 3, 4, 5, 7, 8, 10, 11, 12]
-        .map((afterWhiteIdx) => {
-          const bx = 84 + afterWhiteIdx * 85 + 56;
-          return `<rect x="${bx}" y="550" width="52" height="168" fill="${P.black}" stroke="#333333" stroke-width="1" />`;
+      ${[
+        [0, "S"], [1, "D"], [3, "G"], [4, "H"], [5, "J"],
+        [7, "2"], [8, "3"], [10, "5"], [11, "6"], [12, "7"],
+      ]
+        .map(([whiteIdx, key], idx) => {
+          const bw = 60.93 * 0.66;
+          const left = 249 + (whiteIdx + 1) * 62.93 - 2 - bw / 2;
+          const pressed = idx === 5;
+          return `<g>
+            <rect x="${left.toFixed(1)}" y="615" width="${bw.toFixed(1)}" height="88" fill="${pressed ? P.red : P.black}" stroke="#333333" stroke-width="1" />
+            <text x="${(left + bw / 2).toFixed(1)}" y="692" text-anchor="middle" fill="${P.white}" font-family="${MONO}" font-size="9.5" font-weight="700">${key}</text>
+          </g>`;
         })
         .join("")}
     </g>
@@ -1417,132 +1514,204 @@ const svg07PortalBbsContacts = wrapSvg(
   `
     <rect width="1440" height="900" fill="${P.canvas}" />
 
-    <!-- Top Flat Portal Navigation Bar with Authentic School Crest + Wordmark PNGs -->
+    <!-- Top Flat Portal Navigation Bar (58px, matches bbs-entry.ts + portal.css) -->
     <g id="Portal_Navbar">
-      <rect width="1440" height="66" fill="${P.white}" />
-      <line x1="0" y1="66" x2="1440" y2="66" stroke="${P.black}" stroke-width="2" />
-
-      <!-- Real Re-Exported 宝蓝校徽.png + 宝蓝校名.png (Matched to Royal Blue #1D4ED8) -->
-      <image href="${schoolDataUri["school_crest_blue.png"] || ""}" x="24" y="13" width="40" height="40" preserveAspectRatio="xMidYMid meet" />
-      <image href="${schoolDataUri["school_name_blue.png"] || ""}" x="74" y="19" width="182" height="28" preserveAspectRatio="xMidYMid meet" />
-
+      <rect width="1440" height="58" fill="${P.white}" />
+      <line x1="0" y1="58" x2="1440" y2="58" stroke="${P.black}" stroke-width="2" />
+      <image href="${schoolDataUri["school_crest_blue.png"] || ""}" x="22" y="13" width="32" height="32" preserveAspectRatio="xMidYMid meet" />
+      <image href="${schoolDataUri["school_name_blue.png"] || ""}" x="64" y="17" width="155" height="24" preserveAspectRatio="xMidYMid meet" />
       ${[
-        ["BBS", true],
-        ["个人档案", false],
-        ["通讯录", false],
-        ["VR资源", false],
-        ["控制台", false],
+        ["BBS", 243, true],
+        ["个人档案", 312, false],
+        ["通讯录", 404, false],
+        ["VR校园资源", 480, false],
+        ["控制台", 600, false],
       ]
-        .map(([lbl, active], i) => {
-          const x = 290 + i * 102;
-          return `<g>
-            <rect x="${x}" y="0" width="92" height="64" fill="${active ? P.blueTint : "transparent"}" />
-            ${active ? `<rect x="${x}" y="60" width="92" height="6" fill="${P.blue}" />` : ""}
-            <text x="${x + 46}" y="38" text-anchor="middle" fill="${active ? P.blue : P.black}" font-family="${FONT}" font-size="13.5" font-weight="${active ? 700 : 500}">${lbl}</text>
-          </g>`;
-        })
-        .join("")}
-
-      <text x="1238" y="38" text-anchor="end" fill="${P.greyDark}" font-family="${FONT}" font-size="13" font-weight="600">管理员</text>
-      ${flatBtn(1258, 18, 36, 30, "◐", "grey", { r: 0, fontSize: 13 })}
-      ${flatBtn(1304, 18, 86, 30, "退出", "black", { r: 0, fontSize: 12 })}
-    </g>
-
-    <!-- Left Half: Pure Flat Campus BBS -->
-    <g id="Portal_BBS">
-      <rect x="36" y="92" width="764" height="774" fill="${P.white}" stroke="${P.black}" stroke-width="1.6" />
-      <rect x="36" y="92" width="764" height="56" fill="${P.canvas}" />
-      <line x1="36" y1="148" x2="800" y2="148" stroke="${P.greyLine}" stroke-width="1.2" />
-
-      ${["全部", "日常", "相册", "公告", "精选"]
-        .map((t, i) =>
-          flatBtn(54 + i * 86, 105, 76, 30, t, i === 0 ? "blue" : "white", {
-            r: 0,
-            fontSize: 12,
-            textX: i === 4 ? 54 + i * 86 + 46 : undefined,
-            iconSvg: i === 4 ? FLAT_ICONS.star(54 + i * 86 + 12, 115, P.yellow) : "",
-          }),
+        .map(
+          ([lbl, x, active]) => `<g>
+            <rect x="${x}" y="0" width="${lbl.length * 15 + 24}" height="56" fill="${active ? P.blueTint : "transparent"}" />
+            ${active ? `<rect x="${x}" y="54" width="${lbl.length * 15 + 24}" height="4" fill="${P.blue}" />` : ""}
+            <text x="${x + (lbl.length * 15 + 24) / 2}" y="35" text-anchor="middle" fill="${active ? P.blue : P.greyDark}" font-family="${FONT}" font-size="15" font-weight="${active ? 700 : 600}">${lbl}</text>
+          </g>`,
         )
         .join("")}
-      ${flatBtn(694, 105, 86, 30, "+ 发帖", "red", { r: 0, fontSize: 12.5 })}
-
-      ${[
-        ["置顶", "red", "欢迎来到「千岁樱学园」校内 BBS", "管理员 · 12/21", "14", true],
-        ["相册", "yellow", "天文台 4F 穹顶观星夜景实拍", "匿名同学 · 23:20", "8", false],
-        ["日常", "blue", "第一体育馆新建玻璃连廊打卡", "好友A · 22:45", "6", false],
-        ["日常", "blue", "轻音部新摆了钢琴与架子鼓", "好友B · 21:10", "11", false],
-        ["相册", "yellow", "中庭花坛长椅合影留念", "管理员 · 19:30", "5", false],
-        ["日常", "blue", "天文社周末观星记录整理", "好友C · 18:05", "9", false],
-        ["公告", "black", "二楼图书馆自习室开放时段更新", "管理员 · 12/20", "4", false],
-      ]
-        .map(([tag, variant, title, meta, rep, pinned], idx) => {
-          const y = 164 + idx * 78;
-          return `<g>
-            <rect x="54" y="${y}" width="728" height="66" fill="${pinned ? P.redTint : P.white}" stroke="${pinned ? P.red : P.greyLine}" stroke-width="${pinned ? 1.5 : 1}" />
-            ${flatBtn(70, y + 21, 48, 24, tag, variant, { r: 0, fontSize: 10.5 })}
-            <text x="132" y="${y + 30}" fill="${P.black}" font-family="${FONT}" font-size="14" font-weight="600">${title}</text>
-            <text x="132" y="${y + 50}" fill="${P.greyMid}" font-family="${FONT}" font-size="11.5">${meta}</text>
-            ${FLAT_ICONS.reply(720, y + 26)}
-            <text x="742" y="${y + 37}" fill="${P.black}" font-family="${MONO}" font-size="12" font-weight="700">${rep}</text>
-          </g>`;
-        })
-        .join("")}
-
-      ${flatBtn(338, 816, 34, 28, "‹", "grey", { r: 0, fontSize: 14 })}
-      <text x="418" y="834" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="12" font-weight="700">1 / 3</text>
-      ${flatBtn(464, 816, 34, 28, "›", "grey", { r: 0, fontSize: 14 })}
+      <text x="1296" y="34" text-anchor="end" fill="${P.greyDark}" font-family="${FONT}" font-size="13.5" font-weight="600">管理员</text>
+      ${flatBtn(1308, 12, 46, 34, "◐", "white", { r: 0, fontSize: 13 })}
+      ${flatBtn(1364, 12, 54, 34, "退出", "white", { r: 0, fontSize: 13 })}
     </g>
 
-    <!-- Right Half: Contacts & Real-Time DM -->
-    <g id="Portal_Contacts">
-      <rect x="824" y="92" width="580" height="774" fill="${P.white}" stroke="${P.black}" stroke-width="1.6" />
-      <rect x="824" y="92" width="214" height="774" fill="${P.canvas}" />
-      <line x1="1038" y1="92" x2="1038" y2="866" stroke="${P.black}" stroke-width="1.5" />
+    <!-- Left Half: Current NGA-style BBS Thread Table -->
+    <g id="Portal_BBS">
+      <rect x="36" y="80" width="764" height="790" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <!-- Header strip -->
+      <rect x="36" y="80" width="764" height="52" fill="${P.white}" />
+      <line x1="36" y1="132" x2="800" y2="132" stroke="${P.greyLine}" stroke-width="1.5" />
+      <rect x="58" y="96" width="6" height="19" fill="${P.blue}" />
+      <text x="74" y="113" fill="${P.black}" font-family="${FONT}" font-size="19" font-weight="700">校内 BBS</text>
+      ${flatBtn(614, 88, 36, 36, "⟳", "white", { r: 0, fontSize: 16 })}
+      ${flatBtn(658, 88, 122, 36, "发表新主题", "blue", { r: 0, fontSize: 13.5 })}
 
-      <text x="844" y="128" fill="${P.black}" font-family="${FONT}" font-size="14.5" font-weight="700">通讯录</text>
-      <rect x="976" y="114" width="46" height="20" fill="${P.yellow}" />
-      <text x="999" y="128" text-anchor="middle" fill="${P.black}" font-family="${MONO}" font-size="10.5" font-weight="700">2 在线</text>
+      <!-- Toolbar: board tabs + search -->
+      <rect x="36" y="132" width="764" height="52" fill="${P.canvas}" />
+      <line x1="36" y1="184" x2="800" y2="184" stroke="${P.greyLine}" stroke-width="1.5" />
+      ${[
+        ["全部", true, 54],
+        ["校园日常", false, 78],
+        ["摄影相册", false, 78],
+        ["公告与建议", false, 92],
+        ["精华", false, 54],
+      ]
+        .map(([lbl, active, w], i) => {
+          const prev = [0, 60, 144, 228, 326][i];
+          const x = 56 + prev;
+          return `<g>
+            <rect x="${x}" y="145" width="${w}" height="30" fill="${active ? P.blue : P.white}" stroke="${active ? P.blue : P.greyLine}" stroke-width="1.5" />
+            <text x="${x + w / 2}" y="165" text-anchor="middle" fill="${active ? P.white : P.black}" font-family="${FONT}" font-size="13.5" font-weight="600">${lbl}</text>
+          </g>`;
+        })
+        .join("")}
+      <rect x="552" y="143" width="224" height="34" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.5" />
+      <text x="566" y="165" fill="${P.greyMid}" font-family="${FONT}" font-size="12.5">⌕  检索主题或作者…</text>
+
+      <!-- Thread table card (border-top 5px blue) -->
+      <rect x="60" y="204" width="716" height="602" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="60" y="204" width="716" height="5" fill="${P.blue}" />
+      <rect x="62" y="211" width="712" height="34" fill="${P.canvas}" />
+      <line x1="62" y1="245" x2="774" y2="245" stroke="${P.black}" stroke-width="1.5" />
+      <text x="86" y="233" text-anchor="middle" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="700">回复</text>
+      <text x="140" y="233" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="700">主题</text>
+      <text x="570" y="233" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="700">作者</text>
+      <text x="762" y="233" text-anchor="end" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="700">时间 / 赞</text>
 
       ${[
-        ["好友A", "上条 依瀬", true, true],
-        ["好友B", "樱羽 星希", true, false],
-        ["好友C", "神谷 缘津", false, false],
+        ["14", "置顶", "公告与建议", "欢迎来到「千岁樱学园」校内 BBS", "管理员", "小林 美园", "12-21 23:50", "6", true, false],
+        ["8", "", "摄影相册", "天文台 4F 穹顶观星夜景实拍", "匿名同学", "", "12-21 23:20", "5", false, true],
+        ["6", "", "校园日常", "第一体育馆新建玻璃连廊打卡", "好友A", "上条 依瀬", "12-21 22:45", "3", false, false],
+        ["11", "", "校园日常", "轻音部新摆了钢琴与架子鼓", "好友B", "樱羽 星希", "12-21 21:10", "7", false, false],
+        ["5", "", "摄影相册", "中庭花坛长椅合影留念", "管理员", "小林 美园", "12-21 19:30", "4", false, false],
+        ["9", "", "校园日常", "天文社周末观星记录整理 [图×2]", "好友C", "神谷 缘津", "12-21 18:05", "2", false, false],
+        ["4", "", "公告与建议", "二楼图书馆自习室开放时段更新", "管理员", "小林 美园", "12-20 16:00", "8", false, false],
       ]
-        .map(([nick, ch, on, sel], idx) => {
-          const y = 148 + idx * 68;
+        .map(([reps, pin, board, title, author, char, time, likes, pinned, feat], idx) => {
+          const y = 245 + idx * 74;
           return `<g>
-            <rect x="838" y="${y}" width="186" height="58" fill="${sel ? P.white : P.canvas}" stroke="${sel ? P.blue : P.greyLine}" stroke-width="${sel ? 1.8 : 1}" />
-            ${sel ? `<rect x="838" y="${y}" width="4" height="58" fill="${P.blue}" />` : ""}
-            <rect x="852" y="${y + 15}" width="28" height="28" fill="${sel ? P.blue : P.black}" />
-            <text x="866" y="${y + 33}" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="11.5" font-weight="700">${nick.slice(-1)}</text>
-            <rect x="875" y="${y + 38}" width="7" height="7" fill="${on ? P.yellow : P.greyMid}" stroke="${P.black}" stroke-width="0.8" />
-            <text x="892" y="${y + 26}" fill="${P.black}" font-family="${FONT}" font-size="13" font-weight="700">${nick}</text>
-            <text x="892" y="${y + 44}" fill="${P.greyMid}" font-family="${FONT}" font-size="11">${ch}</text>
+            <rect x="62" y="${y}" width="712" height="74" fill="${pinned ? "#EBF1FF" : idx % 2 === 1 ? "#FAFAFA" : P.white}" />
+            <line x1="62" y1="${y + 74}" x2="774" y2="${y + 74}" stroke="${P.greyLine}" stroke-width="1" />
+            <rect x="66" y="${y + 25}" width="34" height="24" fill="${pinned ? P.yellow : P.canvas}" stroke="${pinned ? P.black : P.greyLine}" stroke-width="1.2" />
+            <text x="83" y="${y + 42}" text-anchor="middle" fill="${pinned ? P.black : P.blue}" font-family="${MONO}" font-size="12.5" font-weight="700">${reps}</text>
+            <line x1="124" y1="${y}" x2="124" y2="${y + 74}" stroke="${P.greyLine}" />
+            ${pin ? `<rect x="136" y="${y + 22}" width="34" height="19" fill="${P.red}" /><text x="153" y="${y + 36}" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="10.5" font-weight="700">置顶</text>` : ""}
+            ${feat ? `<rect x="136" y="${y + 22}" width="34" height="19" fill="${P.yellow}" stroke="${P.black}" /><text x="153" y="${y + 36}" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="10.5" font-weight="700">精华</text>` : ""}
+            <text x="${pin || feat ? 178 : 136}" y="${y + 37}" fill="${P.blue}" font-family="${FONT}" font-size="13" font-weight="700">[${board}]</text>
+            <text x="${pin || feat ? 256 : 216}" y="${y + 37}" fill="${P.black}" font-family="${FONT}" font-size="14.5" font-weight="600">${title}</text>
+            <line x1="550" y1="${y}" x2="550" y2="${y + 74}" stroke="${P.greyLine}" />
+            <text x="566" y="${y + 31}" fill="${P.black}" font-family="${FONT}" font-size="13" font-weight="600">${author}</text>
+            ${char ? `<text x="566" y="${y + 50}" fill="${P.greyMid}" font-family="${FONT}" font-size="11.5">${char}</text>` : ""}
+            <line x1="650" y1="${y}" x2="650" y2="${y + 74}" stroke="${P.greyLine}" />
+            <text x="762" y="${y + 30}" text-anchor="end" fill="${P.greyMid}" font-family="${MONO}" font-size="11.5">${time}</text>
+            <rect x="714" y="${y + 40}" width="48" height="20" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1" />
+            <text x="738" y="${y + 54}" text-anchor="middle" fill="${P.greyDark}" font-family="${MONO}" font-size="11" font-weight="600">♡ ${likes}</text>
+          </g>`;
+        })
+        .join("")}
+      <rect x="62" y="763" width="712" height="41" fill="${P.canvas}" />
+      <text x="76" y="788" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="500">共 7 条主题</text>
+    </g>
+
+    <!-- Right Half: Current Contacts Directory + Real-time DM -->
+    <g id="Portal_Contacts">
+      <rect x="824" y="80" width="580" height="790" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <!-- Page head -->
+      <rect x="824" y="80" width="580" height="54" fill="${P.white}" />
+      <line x1="824" y1="134" x2="1404" y2="134" stroke="${P.greyLine}" stroke-width="1.5" />
+      <rect x="846" y="98" width="6" height="19" fill="${P.blue}" />
+      <text x="862" y="115" fill="${P.black}" font-family="${FONT}" font-size="19" font-weight="700">校园通讯录</text>
+      <rect x="1248" y="98" width="138" height="26" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1.2" />
+      <rect x="1258" y="108" width="8" height="8" fill="#16A34A" />
+      <text x="1272" y="116" fill="${P.black}" font-family="${FONT}" font-size="12.5" font-weight="600">游戏中在线：2 人</text>
+
+      <!-- Left directory pane (250 wide) -->
+      <rect x="824" y="134" width="250" height="736" fill="${P.white}" />
+      <line x1="1074" y1="134" x2="1074" y2="870" stroke="${P.black}" stroke-width="2" />
+      <rect x="826" y="136" width="247" height="624" fill="${P.white}" />
+      <rect x="826" y="136" width="247" height="116" fill="${P.canvas}" />
+      <line x1="826" y1="252" x2="1073" y2="252" stroke="${P.greyLine}" stroke-width="1.5" />
+      <rect x="840" y="148" width="219" height="34" fill="${P.white}" stroke="${P.greyLine}" stroke-width="1.5" />
+      <text x="854" y="169" fill="${P.greyMid}" font-family="${FONT}" font-size="12">⌕  搜索昵称、角色名、班级或社团…</text>
+      ${flatBtn(840, 192, 108, 28, "全部成员 (3)", "blue", { r: 0, fontSize: 11.5 })}
+      ${flatBtn(954, 192, 108, 28, "游戏中在线 (2)", "white", { r: 0, fontSize: 11.5 })}
+
+      ${[
+        ["上", "#345275", "好友A", "上条 依瀬", "高一A班", "马上到，刚从体育馆连廊出来", true, "23:46", true, false],
+        ["樱", "#3E7063", "好友B", "樱羽 星希", "高一A班", "图书馆自习室开放时段更新", true, "22:45", false, true],
+        ["神", "#61547A", "好友C", "神谷 缘津", "高一A班", "天文社周末观星记录整理", false, "18:05", false, false],
+      ]
+        .map(([ini, col, nick, ch, cls, prev, on, tm, sel, unread], idx) => {
+          const y = 252 + idx * 94;
+          return `<g>
+            <rect x="${sel ? 828 : 826}" y="${y}" width="${sel ? 245 : 247}" height="94" fill="${sel ? "#EEF3FF" : P.white}" />
+            ${sel ? `<rect x="828" y="${y}" width="4" height="94" fill="${P.blue}" />` : ""}
+            <line x1="826" y1="${y + 94}" x2="1073" y2="${y + 94}" stroke="${P.greyLine}" stroke-width="1" />
+            <rect x="${sel ? 848 : 842}" y="${y + 14}" width="42" height="42" fill="${col}" stroke="${P.black}" stroke-width="1.5" />
+            <text x="${sel ? 869 : 863}" y="${y + 41}" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="16" font-weight="700">${ini}</text>
+            <rect x="${sel ? 878 : 872}" y="${y + 48}" width="11" height="11" fill="${on ? "#16A34A" : "#9CA3AF"}" stroke="${P.white}" stroke-width="2" />
+            <text x="${sel ? 902 : 896}" y="${y + 32}" fill="${P.black}" font-family="${FONT}" font-size="14.5" font-weight="700">${nick}</text>
+            <rect x="${sel ? 956 : 950}" y="${y + 19}" width="42" height="18" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1" />
+            <text x="${sel ? 977 : 971}" y="${y + 32}" text-anchor="middle" fill="${P.greyDark}" font-family="${FONT}" font-size="10.5" font-weight="600">${cls}</text>
+            ${unread ? `<rect x="1038" y="${y + 18}" width="22" height="20" fill="${P.red}" /><text x="1049" y="${y + 33}" text-anchor="middle" fill="${P.white}" font-family="${MONO}" font-size="10.5" font-weight="700">2</text>` : `<text x="1060" y="${y + 31}" text-anchor="end" fill="${P.greyMid}" font-family="${MONO}" font-size="11">${tm}</text>`}
+            <text x="${sel ? 902 : 896}" y="${y + 54}" fill="${P.greyDark}" font-family="${FONT}" font-size="12.5">${prev}</text>
+            <text x="${sel ? 902 : 896}" y="${y + 76}" fill="${on ? "#15803D" : P.greyMid}" font-family="${FONT}" font-size="11.5" font-weight="${on ? 700 : 500}">${on ? "▣ 游戏中在线" : "游戏离线"}</text>
+            ${sel ? `<text x="1060" y="${y + 77}" text-anchor="end" fill="${P.greyMid}" font-family="${MONO}" font-size="11">${tm}</text>` : ""}
           </g>`;
         })
         .join("")}
 
-      <!-- DM Thread -->
-      <text x="1060" y="128" fill="${P.black}" font-family="${FONT}" font-size="15.5" font-weight="700">好友A</text>
-      <text x="1110" y="128" fill="${P.greyMid}" font-family="${FONT}" font-size="12.5">上条 依瀬</text>
-      ${flatBtn(1312, 108, 74, 28, "档案", "grey", { r: 0, fontSize: 11.5 })}
-      <line x1="1038" y1="148" x2="1404" y2="148" stroke="${P.greyLine}" stroke-width="1.2" />
+      <!-- Detail pane header -->
+      <rect x="1076" y="136" width="326" height="86" fill="${P.white}" />
+      <line x1="1076" y1="222" x2="1402" y2="222" stroke="${P.greyLine}" stroke-width="1.5" />
+      <rect x="1098" y="154" width="40" height="40" fill="#345275" stroke="${P.black}" stroke-width="1.5" />
+      <text x="1118" y="180" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="16" font-weight="700">上</text>
+      <text x="1150" y="170" fill="${P.black}" font-family="${FONT}" font-size="16" font-weight="700">好友A</text>
+      <text x="1200" y="170" fill="${P.greyDark}" font-family="${FONT}" font-size="12.5">上条 依瀬</text>
+      <rect x="1150" y="178" width="42" height="18" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1" />
+      <text x="1171" y="191" text-anchor="middle" fill="${P.greyDark}" font-family="${FONT}" font-size="10.5" font-weight="600">高一A班</text>
+      <rect x="1150" y="200" width="74" height="18" fill="${P.yellow}" stroke="${P.black}" stroke-width="1" />
+      <text x="1187" y="213" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="10.5" font-weight="700">游戏中在线</text>
+      <text x="1232" y="213" fill="${P.greyMid}" font-family="${MONO}" font-size="11">ID 10002</text>
+      <rect x="1256" y="154" width="126" height="34" fill="${P.canvas}" stroke="${P.black}" stroke-width="1.5" />
+      <rect x="1258" y="156" width="60" height="30" fill="${P.blue}" />
+      <text x="1288" y="176" text-anchor="middle" fill="${P.white}" font-family="${FONT}" font-size="12.5" font-weight="600">私聊</text>
+      <text x="1350" y="176" text-anchor="middle" fill="${P.greyDark}" font-family="${FONT}" font-size="12.5" font-weight="600">个人档案</text>
 
-      <text x="1221" y="176" text-anchor="middle" fill="${P.greyMid}" font-family="${MONO}" font-size="10.5">23:46</text>
-      <rect x="1058" y="192" width="234" height="44" fill="${P.canvas}" stroke="${P.greyLine}" />
-      <text x="1074" y="219" fill="${P.black}" font-family="${FONT}" font-size="12.5">来天文台顶楼看星星吗？</text>
+      <!-- DM workspace -->
+      <rect x="1094" y="234" width="288" height="612" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="1094" y="234" width="288" height="4" fill="${P.blue}" />
+      <rect x="1096" y="240" width="284" height="32" fill="${P.canvas}" />
+      <line x1="1096" y1="272" x2="1380" y2="272" stroke="${P.greyLine}" />
+      <text x="1110" y="261" fill="${P.greyDark}" font-family="${FONT}" font-size="12">与 <tspan fill="${P.black}" font-weight="700">好友A</tspan> 的私聊记录</text>
 
-      <rect x="1144" y="252" width="242" height="44" fill="${P.blue}" />
-      <text x="1162" y="279" fill="${P.white}" font-family="${FONT}" font-size="12.5">马上到，刚从体育馆连廊出来</text>
+      <rect x="1096" y="274" width="284" height="476" fill="${P.canvas}" />
+      <rect x="1112" y="294" width="150" height="38" fill="${P.white}" stroke="${P.black}" stroke-width="1.5" />
+      <text x="1124" y="318" fill="${P.black}" font-family="${FONT}" font-size="12">来天文台看星星吗？</text>
+      <text x="1114" y="346" fill="${P.greyMid}" font-family="${MONO}" font-size="10">23:44</text>
 
-      <rect x="1058" y="312" width="214" height="44" fill="${P.canvas}" stroke="${P.greyLine}" />
-      <text x="1074" y="339" fill="${P.black}" font-family="${FONT}" font-size="12.5">带件外套，楼顶风有点大</text>
+      <rect x="1140" y="358" width="228" height="38" fill="${P.blue}" />
+      <text x="1152" y="382" fill="${P.white}" font-family="${FONT}" font-size="12">马上到，刚从体育馆连廊出来</text>
+      <text x="1358" y="410" text-anchor="end" fill="${P.greyMid}" font-family="${MONO}" font-size="10">23:45</text>
 
-      <rect x="1250" y="372" width="136" height="44" fill="${P.blue}" />
-      <text x="1268" y="399" fill="${P.white}" font-family="${FONT}" font-size="12.5">好，五分钟后见</text>
+      <rect x="1112" y="422" width="160" height="38" fill="${P.white}" stroke="${P.black}" stroke-width="1.5" />
+      <text x="1124" y="446" fill="${P.black}" font-family="${FONT}" font-size="12">带件外套，楼顶风有点大</text>
 
-      ${flatInput(1056, 804, 260, 42, "输入消息...", { muted: true, r: 0, fontSize: 12.5 })}
-      ${flatBtn(1324, 804, 64, 42, "发送", "blue", { r: 0, fontSize: 12.5 })}
+      <rect x="1240" y="486" width="126" height="38" fill="${P.blue}" />
+      <text x="1252" y="510" fill="${P.white}" font-family="${FONT}" font-size="12">好，五分钟后见</text>
+
+      <!-- DM form -->
+      <rect x="1096" y="750" width="284" height="96" fill="${P.white}" />
+      <line x1="1096" y1="750" x2="1380" y2="750" stroke="${P.greyLine}" stroke-width="1.5" />
+      <rect x="1108" y="766" width="180" height="56" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1.5" />
+      <text x="1120" y="790" fill="${P.greyMid}" font-family="${FONT}" font-size="12">输入私聊消息（Enter 发送，</text>
+      <text x="1120" y="808" fill="${P.greyMid}" font-family="${FONT}" font-size="12">Shift + Enter 换行）…</text>
+      ${flatBtn(1296, 766, 72, 46, "发送", "blue", { r: 0, fontSize: 13.5 })}
     </g>
 `,
 );
@@ -1557,111 +1726,117 @@ const svg08PortalProfileResources = wrapSvg(
     <rect x="48" y="30" width="18" height="4" fill="${P.blue}" />
     <text x="74" y="37" fill="${P.greyDark}" font-family="${MONO}" font-size="11.5" font-weight="700" letter-spacing="2">08  DOSSIER  &amp;  CLIENT  RESOURCES</text>
 
-    <!-- Left: Flat Student Dossier -->
+    <!-- Left: Current Student Dossier (structured 4-col table + real portrait photo) -->
     <g id="Portal_Profile">
-      <rect x="48" y="62" width="842" height="796" fill="${P.white}" stroke="${P.black}" stroke-width="1.8" />
-      <rect x="48" y="62" width="842" height="6" fill="${P.red}" />
+      <rect x="40" y="58" width="820" height="798" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
 
-      <!-- Authentic Re-Exported Square School Crest (朱红校徽.png, 834x834) -->
-      <image href="${schoolDataUri["school_crest_vermilion.png"] || ""}" x="82" y="94" width="52" height="52" preserveAspectRatio="xMidYMid meet" />
-      <text x="150" y="122" fill="${P.black}" font-family="${FONT}" font-size="26" font-weight="700">小林 美园</text>
-      <text x="150" y="146" fill="${P.greyDark}" font-family="${MONO}" font-size="12">ID 10001  ·  管理员</text>
+      <!-- Main dossier card (border-top 5px vermilion) -->
+      <rect x="64" y="90" width="460" height="620" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="64" y="90" width="460" height="5" fill="${P.red}" />
+      <image href="${schoolDataUri["school_crest_vermilion.png"] || ""}" x="82" y="112" width="42" height="42" preserveAspectRatio="xMidYMid meet" />
+      <text x="136" y="132" fill="${P.black}" font-family="${FONT}" font-size="18" font-weight="700">小林 美园</text>
+      <text x="136" y="151" fill="${P.greyDark}" font-family="${FONT}" font-size="12">管理员 · ID 10001</text>
+      <rect x="428" y="116" width="76" height="28" fill="${P.yellow}" stroke="${P.black}" stroke-width="1" />
+      <text x="466" y="135" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="12" font-weight="700">在线</text>
+      <line x1="66" y1="172" x2="522" y2="172" stroke="${P.greyLine}" stroke-width="1.5" />
 
-      <rect x="782" y="102" width="74" height="28" fill="${P.yellow}" />
-      <text x="819" y="120.5" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="12" font-weight="700">在线</text>
-
-      <!-- Portrait Frame -->
-      <rect x="630" y="176" width="226" height="328" fill="${P.canvas}" stroke="${P.black}" stroke-width="1.5" />
-      <circle cx="743" cy="276" r="34" fill="#C4C4C4" />
-      <path d="M680 434 C682 356 710 326 743 326 C776 326 804 356 806 434 Z" fill="#8C8C8C" />
-      <text x="743" y="476" text-anchor="middle" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="600">角色立绘</text>
-
-      <!-- Crisp Flat Table -->
-      <rect x="82" y="176" width="524" height="224" fill="${P.white}" stroke="${P.black}" stroke-width="1.4" />
+      <!-- Table rows -->
       ${[
-        ["姓名", "小林 美园", "别称", "爱洛伊丝"],
-        ["班级", "一年A班", "社团", "天文社 / 轻音部"],
-        ["身高", "172 cm", "生日", "04月12日"],
-        ["发瞳", "深栗 / 琥珀", "表情", "平静"],
+        ["角色姓名", "小林 美园", "群友别称", "爱洛伊丝"],
+        ["学年班级", "高一A班", "活动团体", "文学杂志社"],
+        ["身高", "172 cm", "生日", "（未明确）"],
+        ["发色", "褐发", "瞳色", "棕瞳"],
       ]
         .map(([k1, v1, k2, v2], i) => {
-          const y = 176 + i * 56;
-          return `${i < 3 ? `<line x1="82" y1="${y + 56}" x2="606" y2="${y + 56}" stroke="${P.greyLine}" />` : ""}
-            <text x="102" y="${y + 33}" fill="${P.greyMid}" font-family="${FONT}" font-size="12" font-weight="600">${k1}</text>
-            <text x="166" y="${y + 33}" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="600">${v1}</text>
-            <text x="352" y="${y + 33}" fill="${P.greyMid}" font-family="${FONT}" font-size="12" font-weight="600">${k2}</text>
-            <text x="416" y="${y + 33}" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="600">${v2}</text>`;
-        })
-        .join("")}
-
-      <text x="82" y="436" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="700">简介</text>
-      <rect x="82" y="448" width="524" height="96" fill="${P.canvas}" stroke="${P.greyLine}" />
-      <text x="102" y="482" fill="${P.black}" font-family="${FONT}" font-size="13.5">一年A班成员，常在放学后前往天文台记录星空。</text>
-
-      <!-- Three Flat Primary-Color Accent Metric Tiles -->
-      <text x="82" y="584" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="700">校园记录</text>
-      ${[
-        ["在籍天数", "128", P.blue],
-        ["相册照片", "24", P.yellow],
-        ["论坛发帖", "16", P.red],
-      ]
-        .map(([lbl, num, barCol], i) => {
-          const mx = 82 + i * 264;
+          const y = 172 + i * 42;
           return `<g>
-            <rect x="${mx}" y="598" width="246" height="102" fill="${P.canvas}" stroke="${P.greyLine}" />
-            <rect x="${mx}" y="598" width="8" height="102" fill="${barCol}" />
-            <text x="${mx + 28}" y="636" fill="${P.greyDark}" font-family="${FONT}" font-size="12" font-weight="600">${lbl}</text>
-            <text x="${mx + 28}" y="676" fill="${P.black}" font-family="${MONO}" font-size="28" font-weight="700">${num}</text>
+            <rect x="66" y="${y}" width="94" height="42" fill="${P.canvas}" />
+            <line x1="160" y1="${y}" x2="160" y2="${y + 42}" stroke="${P.greyLine}" />
+            <line x1="330" y1="${y}" x2="330" y2="${y + 42}" stroke="${P.greyLine}" />
+            <text x="78" y="${y + 26}" fill="${P.greyDark}" font-family="${FONT}" font-size="13" font-weight="600">${k1}</text>
+            <text x="172" y="${y + 26}" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="600">${v1}</text>
+            <rect x="330" y="${y}" width="90" height="42" fill="${P.canvas}" />
+            <text x="342" y="${y + 26}" fill="${P.greyDark}" font-family="${FONT}" font-size="13" font-weight="600">${k2}</text>
+            <text x="432" y="${y + 26}" fill="${P.black}" font-family="${FONT}" font-size="13.5" font-weight="600">${v2}</text>
+            <line x1="66" y1="${y + 42}" x2="522" y2="${y + 42}" stroke="${P.greyLine}" />
           </g>`;
         })
         .join("")}
 
-      ${flatBtn(82, 774, 146, 40, "修改密码", "black", { r: 0, fontSize: 13 })}
+      <!-- Traits row -->
+      <rect x="66" y="340" width="94" height="84" fill="${P.canvas}" />
+      <line x1="160" y1="340" x2="160" y2="424" stroke="${P.greyLine}" />
+      <text x="78" y="366" fill="${P.greyDark}" font-family="${FONT}" font-size="13" font-weight="600">特征标签</text>
+      ${["美少女", "文学少女", "辣妹", "阳角", "高挑", "齐肩短发", "甜品控", "文学创作"]
+        .map((tag, i) => {
+          const tx = 172 + (i % 4) * 88;
+          const ty = 350 + Math.floor(i / 4) * 28;
+          return `<g>
+            <rect x="${tx}" y="${ty}" width="${tag.length * 11.5 + 16}" height="22" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1" />
+            <text x="${tx + (tag.length * 11.5 + 16) / 2}" y="${ty + 15}" text-anchor="middle" fill="${P.black}" font-family="${FONT}" font-size="11.5">${tag}</text>
+          </g>`;
+        })
+        .join("")}
+      <line x1="66" y1="424" x2="522" y2="424" stroke="${P.greyLine}" />
+
+      <!-- Bio row -->
+      <rect x="66" y="424" width="94" height="218" fill="${P.canvas}" />
+      <text x="78" y="450" fill="${P.greyDark}" font-family="${FONT}" font-size="13" font-weight="600">人物简介</text>
+      <text x="172" y="452" fill="${P.black}" font-family="${FONT}" font-size="13.5">千岁樱女高一年级学生，文学部部员。开朗外向、善于交际的</text>
+      <text x="172" y="478" fill="${P.black}" font-family="${FONT}" font-size="13.5">辣妹，在班级中颇具人气；擅长厨艺，常把自制料理带到</text>
+      <text x="172" y="504" fill="${P.black}" font-family="${FONT}" font-size="13.5">学校分享，家庭餐厅也是伙伴们的固定聚会据点。</text>
+      <line x1="66" y1="642" x2="522" y2="642" stroke="${P.greyLine}" />
+
+      <!-- Password trigger -->
+      ${flatBtn(64, 730, 126, 40, "修改密码", "white", { r: 0, fontSize: 13 })}
+
+      <!-- Side portrait card (border-top 5px royal blue, real portrait webp) -->
+      <rect x="542" y="90" width="294" height="420" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="542" y="90" width="294" height="5" fill="${P.blue}" />
+      <rect x="544" y="97" width="290" height="34" fill="${P.canvas}" />
+      <line x1="544" y1="131" x2="834" y2="131" stroke="${P.greyLine}" stroke-width="1" />
+      <text x="558" y="119" fill="${P.black}" font-family="${FONT}" font-size="14.5" font-weight="700">档案照片</text>
+      <image href="${PORTRAIT_DATA["01_kobayashi_misono.webp"] || ""}" x="558" y="145" width="262" height="336" preserveAspectRatio="xMidYMid meet" />
     </g>
 
-    <!-- Right: Flat Client Download Cards -->
+    <!-- Right: Current VR Campus Client Resources Page -->
     <g id="Portal_Resources">
-      <rect x="916" y="62" width="476" height="796" fill="${P.white}" stroke="${P.black}" stroke-width="1.8" />
-      <rect x="916" y="62" width="476" height="6" fill="${P.blue}" />
-      <text x="950" y="120" fill="${P.black}" font-family="${FONT}" font-size="20" font-weight="700">客户端下载</text>
-      <rect x="1302" y="100" width="56" height="24" fill="${P.black}" />
-      <text x="1330" y="116" text-anchor="middle" fill="${P.yellow}" font-family="${MONO}" font-size="11" font-weight="700">v0.5.0</text>
+      <rect x="884" y="58" width="516" height="798" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <text x="916" y="106" fill="${P.black}" font-family="${FONT}" font-size="20" font-weight="700">VR 校园客户端</text>
+      <text x="916" y="128" fill="${P.greyDark}" font-family="${FONT}" font-size="12">版本 v0.3.0 · 更新于 2026-12-20</text>
+      <line x1="916" y1="146" x2="1368" y2="146" stroke="${P.greyLine}" stroke-width="1.5" />
 
       <!-- Windows Card -->
-      <rect x="950" y="166" width="408" height="204" fill="${P.canvas}" stroke="${P.greyLine}" />
-      ${FLAT_ICONS.win8(976, 192, 44)}
-      <text x="1036" y="212" fill="${P.black}" font-family="${FONT}" font-size="16" font-weight="700">Windows 桌面端</text>
-      <text x="1036" y="234" fill="${P.blue}" font-family="${MONO}" font-size="11.5" font-weight="700">x86_64  ·  36 MB</text>
-      ${flatInput(976, 258, 356, 36, "chitosei-campus.exe", { mono: true, muted: true, r: 0, fontSize: 12 })}
-      ${flatBtn(976, 310, 148, 38, "下载客户端", "blue", { r: 0, fontSize: 13 })}
+      <rect x="916" y="170" width="452" height="216" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="916" y="170" width="452" height="5" fill="${P.blue}" />
+      ${FLAT_ICONS.win8(942, 198, 40)}
+      <text x="1000" y="214" fill="${P.black}" font-family="${FONT}" font-size="16" font-weight="700">Windows 客户端</text>
+      <text x="1000" y="234" fill="${P.greyDark}" font-family="${FONT}" font-size="12">x64 · 桌面端 (.exe) · 约 23 MB</text>
+      <rect x="938" y="262" width="408" height="34" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1" />
+      <text x="952" y="284" fill="${P.greyDark}" font-family="${MONO}" font-size="12">chitosei-campus-v0.3.0-win-x64.exe</text>
+      ${flatBtn(938, 318, 132, 38, "下载客户端", "blue", { r: 0, fontSize: 13 })}
 
       <!-- Android Card -->
-      <rect x="950" y="396" width="408" height="204" fill="${P.canvas}" stroke="${P.greyLine}" />
-      ${FLAT_ICONS.androidFlat(976, 422, 44)}
-      <text x="1036" y="442" fill="${P.black}" font-family="${FONT}" font-size="16" font-weight="700">Android 移动端</text>
-      <text x="1036" y="464" fill="${P.greyDark}" font-family="${MONO}" font-size="11.5" font-weight="700">ARM64  ·  APK</text>
-      ${flatInput(976, 488, 356, 36, "chitosei-campus.apk", { mono: true, muted: true, r: 0, fontSize: 12 })}
-      ${flatBtn(976, 540, 148, 38, "暂未开放", "white", { r: 0, fontSize: 13, textColor: P.greyMid })}
-
-      <!-- Release Metadata -->
-      <rect x="950" y="626" width="408" height="82" fill="${P.white}" stroke="${P.black}" stroke-width="1.2" />
-      <text x="972" y="654" fill="${P.greyMid}" font-family="${FONT}" font-size="11.5" font-weight="600">最近更新</text>
-      <text x="1336" y="654" text-anchor="end" fill="${P.black}" font-family="${MONO}" font-size="11.5" font-weight="700">2026-12-21</text>
-      <line x1="972" y1="668" x2="1336" y2="668" stroke="${P.greyLine}" />
-      <text x="972" y="690" fill="${P.greyMid}" font-family="${FONT}" font-size="11.5" font-weight="600">校验</text>
-      <text x="1336" y="690" text-anchor="end" fill="${P.greyDark}" font-family="${MONO}" font-size="11">SHA256 · 8F3A…9C1E</text>
+      <rect x="916" y="406" width="452" height="216" fill="${P.white}" stroke="${P.black}" stroke-width="2" />
+      <rect x="916" y="406" width="452" height="5" fill="${P.blue}" />
+      ${FLAT_ICONS.androidFlat(942, 434, 40)}
+      <text x="1000" y="450" fill="${P.black}" font-family="${FONT}" font-size="16" font-weight="700">Android 客户端</text>
+      <text x="1000" y="470" fill="${P.greyDark}" font-family="${FONT}" font-size="12">ARM64 · 移动端 (.apk) · 约 32 MB</text>
+      <rect x="938" y="498" width="408" height="34" fill="${P.canvas}" stroke="${P.greyLine}" stroke-width="1" />
+      <text x="952" y="520" fill="${P.greyDark}" font-family="${MONO}" font-size="12">chitosei-campus-v0.3.0-android.apk</text>
+      ${flatBtn(938, 554, 132, 38, "暂未开放", "white", { r: 0, fontSize: 13, textColor: P.greyMid })}
     </g>
 `,
 );
 
 const svgFiles = [
-  ["01_login_screen.svg", "01 · 蒙德里安登录页", svg01Login],
+  ["01_login_screen.svg", "01 · 蒙德里安登录页（当前网格）", svg01Login],
   ["02_campus_hud_and_map.svg", "02 · 游戏 HUD 与地图", svg02HudMap],
-  ["03_phone_and_camera.svg", "03 · 蒙德里安手机与相机", svg03PhoneCamera],
+  ["03_phone_and_camera.svg", "03 · 蒙德里安手机、设置与相机", svg03PhoneCamera],
   ["04_room_decor_editor.svg", "04 · 室内装修编辑器", svg04DecorEditor],
   ["05_interactive_modals.svg", "05 · 留言本 / 五子棋 / 观测终端", svg05InteractiveModals],
   ["06_instruments_and_blackboard.svg", "06 · 黑板 / 放送室 / 立式钢琴", svg06InstrumentsBlackboard],
-  ["07_portal_bbs_and_contacts.svg", "07 · 网页门户 BBS 与私聊", svg07PortalBbsContacts],
+  ["07_portal_bbs_and_contacts.svg", "07 · 网页门户 BBS 与通讯录私聊", svg07PortalBbsContacts],
   ["08_portal_profile_and_resources.svg", "08 · 个人档案与客户端下载", svg08PortalProfileResources],
 ];
 
@@ -1779,18 +1954,23 @@ ${FONT_FACE_CSS}
 
 fs.writeFileSync(path.join(OUT_DIR, "ui-artboards.html"), artboardsHtml, "utf-8");
 
-const readme = `# 「千岁樱学园」UI — 蒙德里安 × 极简扁平版（按 ui改进意见.md 定制）
+const readme = `# 「千岁樱学园」UI — 蒙德里安 × 极简扁平版（当前项目同步导出）
 
-本目录依据 \`细调修改/ui改进意见.md\` 与最新反馈重绘（未覆盖此前任意版本），由 \`node app/tools/export_figma_ui_mondrian_flat.mjs\` 生成。
+本目录依据当前项目源码（\`app/client/src/style.css\`、\`portal/portal.css\`、\`bbs/bbs.css\`、\`phone/phone.css\` 及各视图 TS）与 \`细调修改/ui改进意见.md\` 同步重绘，由 \`node app/tools/export_figma_ui_mondrian_flat.mjs\` 生成。
 
-## 逐条落实说明
-1. **黑白灰主色 + 宝蓝/明黄/朱红重点强调**：主体严格采用纯白 \`#FFFFFF\`、浅灰 \`#F4F4F4\`、纯黑 \`#111111\`，重点状态与交互采用宝蓝 \`#1D4ED8\`、明黄 \`#FACC15\`、朱红 \`#D93829\`。
-2. **方正俊黑 + 手写体 FZFengYKSJ**：常规界面引入 \`方正俊黑简体\` 4 个字重，教室黑板与留言本手写区域引入 \`素材/字体/FZFengYKSJ.TTF\`（均已复制至 \`assets/fonts/\`）。
-3. **零 Emoji · iOS 7 & Windows 8 Metro 扁平图标**：所有图标均以纯几何单色磁贴（Metro）与等粗极简线条（iOS 7）重绘。
-4. **精简信息**：去除冗余说明与教学文字。
-5. **纯扁平无装饰风格**：取消所有投影、毛玻璃、渐变与立体高光，改以清晰网格、纯色色块与锐利边线构建层级。
-6. **使用最新调色校徽/校名素材**：已同步使用重新导出的 \`学校校名_朱红色.png\`、\`宝蓝校徽.png\`、\`宝蓝校名.png\`、\`朱红校徽.png\`。
-7. **激进不规则蒙德里安构图**：\`01_login_screen.svg\` 登录页与 \`03_phone_and_camera.svg\` 虚拟手机背景采用非对称偏心主格、错位 T 字交汇与宽窄强烈对比色块划分。
+## 当前项目 UI 落实说明
+1. **黑白灰主色 + 宝蓝/明黄/朱红强调**：纯白 \`#FFFFFF\`、浅灰 \`#F4F4F4\`、纯黑 \`#111111\`，强调色 \`#1D4ED8\` / \`#FACC15\` / \`#D93829\`，无圆角、无阴影、无毛玻璃。
+2. **方正品尚黑 + 手写体 FZFengYKSJ**：与 \`app/client/public/assets/fonts/\` 及 \`style.css\` 一致，常规界面引入 \`方正品尚黑简体\` 4 个字重（Regular/Medium/DemiBold/Bold），手写区域引入 \`FZFengYKSJ\`。
+3. **零 Emoji · iOS 7 & Windows 8 Metro 扁平图标**：所有图标均以几何磁贴与细线图标重绘。
+4. **真实校徽/校名素材**：登录页、门户顶栏、个人档案均内嵌 \`素材/校徽校名\` 的正式 PNG。
+5. **当前架构逐屏同步**：
+   - 登录页：8 列 × 7 行 6px 间隙蒙德里安网格 + 居中白色登录单元格；
+   - HUD：ESC/TAB 按钮、黄边黑底 JST 时钟、152×152 小地图、展开式表情轮盘、聊天栏与交互胶囊；
+   - 手机：彩色 Metro 应用磁贴主屏、含画质/FPS/FOV 的设置页、iOS 深色全屏相机；
+   - 装修编辑器：放置/删除/旋转/清空/保存/退出工具栏 + 10 类家具资产栏；
+   - 互动弹窗：留言本双页编辑器、15×15 五子棋、女川町观测终端 7 日预报；
+   - 黑板/放送室/乐器：黑板涂鸦编辑、R2 广播曲库、15 白键立式钢琴控制台；
+   - 门户：58px 顶栏、表格型 BBS、340px 通讯录主从私聊、档案表格 + 实际立绘、客户端下载卡片。
 `;
 
 fs.writeFileSync(path.join(OUT_DIR, "README_FIGMA.md"), readme, "utf-8");

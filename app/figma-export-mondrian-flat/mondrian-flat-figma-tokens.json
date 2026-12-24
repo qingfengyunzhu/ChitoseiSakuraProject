@@ -1,0 +1,135 @@
+{
+  "$metadata": {
+    "tokenSetOrder": [
+      "light",
+      "dark",
+      "global"
+    ],
+    "designLanguage": "Mondrian Flat (Black/White/Grey + Royal Blue / Bright Yellow / Vermilion Red · 方正品尚黑 · Metro/iOS7 Flat Icons)",
+    "updatedAt": "2026-12-23"
+  },
+  "global": {
+    "radius": {
+      "none": {
+        "value": "0px",
+        "type": "borderRadius"
+      },
+      "xs": {
+        "value": "2px",
+        "type": "borderRadius"
+      },
+      "sm": {
+        "value": "4px",
+        "type": "borderRadius"
+      },
+      "pill": {
+        "value": "999px",
+        "type": "borderRadius"
+      }
+    },
+    "fontFamilies": {
+      "sans": {
+        "value": "FZPinShangHei, 方正品尚黑简体, PingFang SC, Microsoft YaHei, sans-serif",
+        "type": "fontFamilies"
+      },
+      "handwriting": {
+        "value": "FZFengYKSJ, KaiTi, STKaiti, serif",
+        "type": "fontFamilies"
+      },
+      "mono": {
+        "value": "Consolas, FZPinShangHei, monospace",
+        "type": "fontFamilies"
+      }
+    },
+    "accents": {
+      "royalBlue": {
+        "value": "#1D4ED8",
+        "type": "color"
+      },
+      "royalBlueDark": {
+        "value": "#1438A3",
+        "type": "color"
+      },
+      "brightYellow": {
+        "value": "#FACC15",
+        "type": "color"
+      },
+      "brightYellowInk": {
+        "value": "#111111",
+        "type": "color"
+      },
+      "vermilionRed": {
+        "value": "#D93829",
+        "type": "color"
+      },
+      "vermilionDark": {
+        "value": "#A82419",
+        "type": "color"
+      }
+    }
+  },
+  "light": {
+    "canvas": {
+      "value": "#F3F3F3",
+      "type": "color"
+    },
+    "surface": {
+      "value": "#FFFFFF",
+      "type": "color"
+    },
+    "surfaceAlt": {
+      "value": "#EBEBEB",
+      "type": "color"
+    },
+    "border": {
+      "value": "#D4D4D4",
+      "type": "color"
+    },
+    "borderStrong": {
+      "value": "#111111",
+      "type": "color"
+    },
+    "ink": {
+      "value": "#111111",
+      "type": "color"
+    },
+    "inkSecondary": {
+      "value": "#525252",
+      "type": "color"
+    },
+    "inkMuted": {
+      "value": "#858585",
+      "type": "color"
+    }
+  },
+  "dark": {
+    "canvas": {
+      "value": "#141414",
+      "type": "color"
+    },
+    "surface": {
+      "value": "#1F1F1F",
+      "type": "color"
+    },
+    "surfaceAlt": {
+      "value": "#2A2A2A",
+      "type": "color"
+    },
+    "border": {
+      "value": "#3A3A3A",
+      "type": "color"
+    },
+    "ink": {
+      "value": "#FFFFFF",
+      "type": "color"
+    },
+    "inkSecondary": {
+      "value": "#C4C4C4",
+      "type": "color"
+    },
+    "inkMuted": {
+      "value": "#8A8A8A",
+      "type": "color"
+    }
+  }
+}

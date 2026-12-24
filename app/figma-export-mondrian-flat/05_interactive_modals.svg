@@ -1,0 +1,331 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" fill="none">
+  <defs>
+    <style>
+    @font-face {
+      font-family: 'FZPinShangHei';
+      src: url('./assets/fonts/FZPinShangHei-Regular.otf') format('opentype');
+      font-weight: 400;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'FZPinShangHei';
+      src: url('./assets/fonts/FZPinShangHei-Medium.otf') format('opentype');
+      font-weight: 500;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'FZPinShangHei';
+      src: url('./assets/fonts/FZPinShangHei-DemiBold.otf') format('opentype');
+      font-weight: 600;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'FZPinShangHei';
+      src: url('./assets/fonts/FZPinShangHei-Bold.otf') format('opentype');
+      font-weight: 700 800;
+      font-style: normal;
+    }
+    @font-face {
+      font-family: 'FZFengYKSJ';
+      src: url('./assets/fonts/FZFengYKSJ.ttf') format('truetype');
+      font-weight: 400;
+      font-style: normal;
+    }
+</style>
+  </defs>
+  <g id="05_Mondrian_Interactive_Modals">
+
+    <rect width="1440" height="900" fill="#F4F4F4" />
+    <rect x="42" y="30" width="18" height="4" fill="#D93829" />
+    <text x="68" y="37" fill="#525252" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="11.5" font-weight="700" letter-spacing="2">05  CLASSROOM  &amp;  OBSERVATORY</text>
+
+    <!-- Panel A: Guestbook Compose Modal (spread notebook + color dots + doodle canvas) -->
+    <g id="Modal_Guestbook">
+      <rect x="40" y="56" width="670" height="410" fill="#FFFFFF" stroke="#111111" stroke-width="2" />
+      <rect x="40" y="56" width="670" height="56" fill="#111111" />
+      <g transform="translate(58,72) scale(1)">
+      <rect x="3" y="2.5" width="16" height="17" stroke="#FFFFFF" stroke-width="1.6" />
+      <line x1="7" y1="2.5" x2="7" y2="19.5" stroke="#FFFFFF" stroke-width="1.4" />
+      <line x1="10" y1="8" x2="15.5" y2="8" stroke="#FFFFFF" stroke-width="1.4" />
+      <line x1="10" y1="12" x2="14.5" y2="12" stroke="#FFFFFF" stroke-width="1.4" />
+    </g>
+      <text x="90" y="78" fill="#FACC15" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600">一年A班</text>
+      <text x="90" y="98" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700">教室留言本 (2)</text>
+      <rect x="376" y="69" width="78" height="30" fill="#2A2A2A" stroke="#444444" stroke-width="1" />
+      <text x="415" y="89" text-anchor="middle" fill="#C4C4C4" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="600">历史 (2)</text>
+      <rect x="458" y="69" width="86" height="30" fill="#1D4ED8" />
+      <text x="501" y="89" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">写新留言</text>
+      
+    <g>
+      <rect x="552" y="68" width="84" height="32" rx="0" fill="#2A2A2A" stroke="#4A4A4A" stroke-width="1.2" />
+      
+      <text x="594" y="88.14" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" font-weight="600">退出 [ESC]</text>
+    </g>
+
+      <!-- Book spread -->
+      <rect x="58" y="126" width="634" height="258" fill="#6C4C34" />
+      <rect x="68" y="136" width="300" height="238" fill="#FAF6EE" stroke="#D9CBB6" stroke-width="1" />
+      <rect x="382" y="136" width="300" height="238" fill="#FAF6EE" stroke="#D9CBB6" stroke-width="1" />
+      <rect x="374" y="136" width="6" height="238" fill="#4B3322" />
+      <text x="82" y="156" fill="#4A3A2A" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">✎ 文字</text>
+      <text x="304" y="156" text-anchor="end" fill="#847463" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">62 / 1000</text>
+      <line x1="82" y1="166" x2="354" y2="166" stroke="#D9CBB6" stroke-dasharray="4 3" />
+      <line x1="82" y1="190" x2="354" y2="190" stroke="#D9E2EA" stroke-width="1" /><line x1="82" y1="218" x2="354" y2="218" stroke="#D9E2EA" stroke-width="1" /><line x1="82" y1="246" x2="354" y2="246" stroke="#D9E2EA" stroke-width="1" /><line x1="82" y1="274" x2="354" y2="274" stroke="#D9E2EA" stroke-width="1" /><line x1="82" y1="302" x2="354" y2="302" stroke="#D9E2EA" stroke-width="1" /><line x1="82" y1="330" x2="354" y2="330" stroke="#D9E2EA" stroke-width="1" />
+      <text x="86" y="196" fill="#26221D" font-family="'FZFengYKSJ', 'KaiTi', 'STKaiti', serif" font-size="17" font-weight="400">放学后在教室下了两盘五子棋，</text>
+      <text x="86" y="224" fill="#26221D" font-family="'FZFengYKSJ', 'KaiTi', 'STKaiti', serif" font-size="17" font-weight="400">晚上去天文台看到了猎户座。</text>
+      <text x="82" y="354" fill="#847463" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">新页面</text>
+
+      <!-- Right doodle page tools -->
+      <circle cx="404" cy="150" r="6" fill="#24292F" stroke="#1D4ED8" stroke-width="2" /><circle cx="421" cy="150" r="6" fill="#1D4ED8" stroke="#BDBDBD" stroke-width="1" /><circle cx="438" cy="150" r="6" fill="#E11D48" stroke="#BDBDBD" stroke-width="1" /><circle cx="455" cy="150" r="6" fill="#EC4899" stroke="#BDBDBD" stroke-width="1" /><circle cx="472" cy="150" r="6" fill="#15803D" stroke="#BDBDBD" stroke-width="1" /><circle cx="489" cy="150" r="6" fill="#D97706" stroke="#BDBDBD" stroke-width="1" /><circle cx="506" cy="150" r="6" fill="#FFFFFF" stroke="#BDBDBD" stroke-width="1" />
+      
+    <g>
+      <rect x="522" y="138" width="24" height="22" rx="4" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+      
+      <text x="534" y="152.78" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.5" font-weight="600">细</text>
+    </g>
+    <g>
+      <rect x="548" y="138" width="24" height="22" rx="4" fill="#1D4ED8" stroke="#1D4ED8" stroke-width="1.2" />
+      
+      <text x="560" y="152.78" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.5" font-weight="600">中</text>
+    </g>
+    <g>
+      <rect x="574" y="138" width="24" height="22" rx="4" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+      
+      <text x="586" y="152.78" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10.5" font-weight="600">粗</text>
+    </g>
+      
+    <g>
+      <rect x="608" y="138" width="34" height="22" rx="4" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+      
+      <text x="625" y="152.6" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10" font-weight="600">撤销</text>
+    </g>
+      
+    <g>
+      <rect x="646" y="138" width="34" height="22" rx="4" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+      
+      <text x="663" y="152.6" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="10" font-weight="600">清空</text>
+    </g>
+      <rect x="394" y="170" width="278" height="186" fill="#FFFFFF" stroke="#D9CBB6" stroke-width="1" />
+      <path d="M446 280 Q516 200 566 270 T676 246" stroke="#1D4ED8" stroke-width="3" fill="none" />
+      <circle cx="566" cy="316" r="28" stroke="#D93829" stroke-width="2.4" fill="none" />
+      <path d="M482 338 Q540 312 602 340" stroke="#111111" stroke-width="2.2" fill="none" />
+      <text x="396" y="372" fill="#847463" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">新页面 · 右侧白纸涂鸦</text>
+
+      <!-- Footer -->
+      <text x="58" y="432" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="500">提示：按 Ctrl+S（或非输入状态按 S）保存 · 按 ESC 退出</text>
+      
+    <g>
+      <rect x="566" y="412" width="122" height="32" rx="0" fill="#1D4ED8" stroke="#1D4ED8" stroke-width="1.2" />
+      
+      <text x="627" y="432.5" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="600">保存留言 [S]</text>
+    </g>
+    </g>
+
+    <!-- Panel B: Current 15x15 Gomoku (ai tab active, status card, seat/action blocks) -->
+    <g id="Modal_Gomoku">
+      <rect x="726" y="56" width="674" height="410" fill="#FFFFFF" stroke="#111111" stroke-width="2" />
+      <rect x="726" y="56" width="674" height="56" fill="#111111" />
+      <g transform="translate(744,72) scale(1)">
+      <rect x="2.5" y="2.5" width="17" height="17" stroke="#FFFFFF" stroke-width="1.5" />
+      <line x1="8" y1="2.5" x2="8" y2="19.5" stroke="#FFFFFF" stroke-width="1" />
+      <line x1="14" y1="2.5" x2="14" y2="19.5" stroke="#FFFFFF" stroke-width="1" />
+      <line x1="2.5" y1="8" x2="19.5" y2="8" stroke="#FFFFFF" stroke-width="1" />
+      <line x1="2.5" y1="14" x2="19.5" y2="14" stroke="#FFFFFF" stroke-width="1" />
+      <circle cx="8" cy="8" r="2.6" fill="#FFFFFF" />
+      <circle cx="14" cy="14" r="2.6" fill="#FFFFFF" stroke="#FFFFFF" stroke-width="1.3" />
+    </g>
+      <text x="776" y="78" fill="#FACC15" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600">一年A班</text>
+      <text x="776" y="98" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15" font-weight="700">五子棋</text>
+      <rect x="1068" y="69" width="62" height="30" fill="#1D4ED8" />
+      <text x="1099" y="89" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">人机</text>
+      <rect x="1138" y="69" width="62" height="30" fill="#2A2A2A" stroke="#444444" />
+      <text x="1169" y="89" text-anchor="middle" fill="#C4C4C4" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="600">联机</text>
+      
+    <g>
+      <rect x="1272" y="68" width="84" height="32" rx="0" fill="#2A2A2A" stroke="#4A4A4A" stroke-width="1.2" />
+      
+      <text x="1314" y="88.14" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" font-weight="600">退出 [ESC]</text>
+    </g>
+
+      <!-- 15x15 Flat Board -->
+      <rect x="752" y="128" width="314" height="314" fill="#D8BA84" stroke="#111111" stroke-width="2" />
+      <line x1="774" y1="150" x2="774" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="793.2" y1="150" x2="793.2" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="812.4" y1="150" x2="812.4" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="831.6" y1="150" x2="831.6" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="850.8" y1="150" x2="850.8" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="870" y1="150" x2="870" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="889.2" y1="150" x2="889.2" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="908.4" y1="150" x2="908.4" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="927.6" y1="150" x2="927.6" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="946.8" y1="150" x2="946.8" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="966" y1="150" x2="966" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="985.2" y1="150" x2="985.2" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="1004.4" y1="150" x2="1004.4" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="1023.6" y1="150" x2="1023.6" y2="418" stroke="#111111" stroke-opacity="0.55" /><line x1="1042.8" y1="150" x2="1042.8" y2="418" stroke="#111111" stroke-opacity="0.55" />
+      <line x1="774" y1="150" x2="1042" y2="150" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="169.2" x2="1042" y2="169.2" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="188.4" x2="1042" y2="188.4" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="207.6" x2="1042" y2="207.6" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="226.8" x2="1042" y2="226.8" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="246" x2="1042" y2="246" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="265.2" x2="1042" y2="265.2" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="284.4" x2="1042" y2="284.4" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="303.6" x2="1042" y2="303.6" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="322.79999999999995" x2="1042" y2="322.79999999999995" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="342" x2="1042" y2="342" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="361.2" x2="1042" y2="361.2" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="380.4" x2="1042" y2="380.4" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="399.6" x2="1042" y2="399.6" stroke="#111111" stroke-opacity="0.55" /><line x1="774" y1="418.8" x2="1042" y2="418.8" stroke="#111111" stroke-opacity="0.55" />
+      <circle cx="908" cy="284" r="8.5" fill="#111111" />
+      <circle cx="927" cy="284" r="8.5" fill="#FFFFFF" stroke="#111111" stroke-width="1.3" />
+      <circle cx="908" cy="265" r="8.5" fill="#111111" />
+      <circle cx="889" cy="265" r="8.5" fill="#FFFFFF" stroke="#111111" stroke-width="1.3" />
+      <circle cx="908" cy="303" r="8.5" fill="#111111" stroke="#D93829" stroke-width="2.5" />
+
+      <!-- Side blocks -->
+      <rect x="1090" y="128" width="286" height="48" fill="#F4F4F4" stroke="#D4D4D4" stroke-width="1.2" />
+      <circle cx="1112" cy="152" r="8" fill="#111111" />
+      <text x="1130" y="158" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="14" font-weight="700">黑方回合</text>
+
+      <rect x="1090" y="186" width="286" height="92" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+      <text x="1106" y="210" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="700">执子</text>
+      
+    <g>
+      <rect x="1106" y="222" width="124" height="36" rx="0" fill="#1D4ED8" stroke="#1D4ED8" stroke-width="1.2" />
+      
+      <text x="1168" y="244.5" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="600">执黑先手</text>
+    </g>
+      
+    <g>
+      <rect x="1238" y="222" width="124" height="36" rx="0" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+      
+      <text x="1300" y="244.5" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="600">执白后手</text>
+    </g>
+
+      <rect x="1090" y="288" width="286" height="92" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+      <text x="1106" y="312" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="700">操作</text>
+      
+    <g>
+      <rect x="1106" y="324" width="124" height="36" rx="0" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+      
+      <text x="1168" y="346.5" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="600">悔棋</text>
+    </g>
+      
+    <g>
+      <rect x="1238" y="324" width="124" height="36" rx="0" fill="#1D4ED8" stroke="#1D4ED8" stroke-width="1.2" />
+      
+      <text x="1300" y="346.5" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12.5" font-weight="600">重新开局</text>
+    </g>
+    </g>
+
+    <!-- Panel C: Observatory Weather & Astronomy Terminal -->
+    <g id="Modal_Observatory">
+      <rect x="40" y="482" width="1360" height="388" fill="#FFFFFF" stroke="#111111" stroke-width="2" />
+      <rect x="40" y="482" width="1360" height="56" fill="#111111" />
+      <g transform="translate(60,499) scale(1)">
+      <line x1="10.5" y1="13" x2="6.5" y2="20" stroke="#FFFFFF" stroke-width="1.5" />
+      <line x1="10.5" y1="13" x2="14.5" y2="20" stroke="#FFFFFF" stroke-width="1.5" />
+      <g transform="rotate(-24 11 10)">
+        <rect x="2.5" y="7.5" width="15" height="5" stroke="#FFFFFF" stroke-width="1.5" />
+        <rect x="17.5" y="6.5" width="3" height="7" fill="#FFFFFF" />
+      </g>
+    </g>
+      <text x="92" y="503" fill="#FACC15" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11" font-weight="600">38.5°N · 141.5°E · JST</text>
+      <text x="92" y="524" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="15.5" font-weight="700">女川町观测终端</text>
+      
+    <g>
+      <rect x="1220" y="494" width="74" height="32" rx="0" fill="#2A2A2A" stroke="#4A4A4A" stroke-width="1.2" />
+      
+      <text x="1257" y="514.32" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="600">刷新</text>
+    </g>
+      
+    <g>
+      <rect x="1302" y="494" width="84" height="32" rx="0" fill="#2A2A2A" stroke="#4A4A4A" stroke-width="1.2" />
+      
+      <text x="1344" y="514.14" text-anchor="middle" fill="#FFFFFF" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" font-weight="600">退出 [ESC]</text>
+    </g>
+
+      <!-- Summary Grid: Now card + Astro card -->
+      <rect x="62" y="552" width="720" height="106" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.5" />
+      <rect x="62" y="552" width="5" height="106" fill="#FACC15" />
+      <g transform="translate(86,578) scale(1.2222222222222223)">
+        <circle cx="24" cy="13" r="6.5" fill="#FACC15" stroke="#111111" stroke-width="1.7" />
+        <path d="M9 28 H26 A5.5 5.5 0 0 0 26.4 17.4 A7.5 7.5 0 0 0 11.4 16.6 A5.5 5.5 0 0 0 9 28 Z" fill="#FFFFFF" stroke="#111111" stroke-width="1.8" />
+      </g>
+      <text x="146" y="600" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="24" font-weight="800">4.8°C · 多云</text>
+      <text x="146" y="622" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12">云量 52% · 湿度 64% · 风速 14.2 km/h · 降水 0 mm</text>
+      <text x="146" y="646" fill="#1D4ED8" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11.5" font-weight="600">实时 · 12-21 23:50</text>
+
+      <rect x="794" y="552" width="584" height="106" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.5" />
+      <rect x="794" y="552" width="5" height="106" fill="#1D4ED8" />
+      <text x="816" y="578" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13" font-weight="700">实时天象</text>
+      <text x="816" y="604" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12">LST <tspan fill="#111111" font-weight="700">06:14</tspan>    太阳高度 <tspan fill="#111111" font-weight="700">-72.4°</tspan>    北极星 <tspan fill="#111111" font-weight="700">38.5°</tspan></text>
+      <text x="816" y="636" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">猎户座 · 金牛座 · 御夫座 · 双子座 · 仙后座</text>
+
+      <!-- 7-Day Flat Forecast Strip (badge + icon + cond + hi/lo + precip + sunrise/sunset) -->
+      <g>
+            <rect x="62" y="674" width="182" height="176" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+            
+            <text x="153" y="700" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">昨日  <tspan font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-weight="500">12-20</tspan></text>
+            <g transform="translate(134,714) scale(1.0555555555555556)">
+        <circle cx="18" cy="18" r="7.5" fill="#FACC15" stroke="#111111" stroke-width="1.8" />
+        <line x1="28.5" y1="18.0" x2="32.2" y2="18.0" stroke="#111111" stroke-width="1.8" /><line x1="25.4" y1="25.4" x2="28.0" y2="28.0" stroke="#111111" stroke-width="1.8" /><line x1="18.0" y1="28.5" x2="18.0" y2="32.2" stroke="#111111" stroke-width="1.8" /><line x1="10.6" y1="25.4" x2="8.0" y2="28.0" stroke="#111111" stroke-width="1.8" /><line x1="7.5" y1="18.0" x2="3.8" y2="18.0" stroke="#111111" stroke-width="1.8" /><line x1="10.6" y1="10.6" x2="8.0" y2="8.0" stroke="#111111" stroke-width="1.8" /><line x1="18.0" y1="7.5" x2="18.0" y2="3.8" stroke="#111111" stroke-width="1.8" /><line x1="25.4" y1="10.6" x2="28.0" y2="8.0" stroke="#111111" stroke-width="1.8" />
+      </g>
+            <text x="153" y="782" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">晴</text>
+            <text x="153" y="804" text-anchor="middle" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="13" font-weight="700"><tspan fill="#D97706">8°</tspan><tspan fill="#858585"> / </tspan><tspan fill="#3B82F6">1°</tspan></text>
+            <text x="153" y="824" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">降水 10%</text>
+            <text x="153" y="842" text-anchor="middle" fill="#858585" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="10">06:43 — 16:21</text>
+          </g><g>
+            <rect x="252" y="674" width="182" height="176" fill="#EBF1FF" stroke="#1D4ED8" stroke-width="2" />
+            <rect x="252" y="674" width="182" height="4" fill="#1D4ED8" />
+            <text x="343" y="700" text-anchor="middle" fill="#1D4ED8" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">今日  <tspan font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-weight="500">12-21</tspan></text>
+            <g transform="translate(324,714) scale(1.0555555555555556)">
+        <circle cx="24" cy="13" r="6.5" fill="#FACC15" stroke="#111111" stroke-width="1.7" />
+        <path d="M9 28 H26 A5.5 5.5 0 0 0 26.4 17.4 A7.5 7.5 0 0 0 11.4 16.6 A5.5 5.5 0 0 0 9 28 Z" fill="#FFFFFF" stroke="#111111" stroke-width="1.8" />
+      </g>
+            <text x="343" y="782" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">多云</text>
+            <text x="343" y="804" text-anchor="middle" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="13" font-weight="700"><tspan fill="#D97706">7°</tspan><tspan fill="#858585"> / </tspan><tspan fill="#3B82F6">0°</tspan></text>
+            <text x="343" y="824" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">降水 20%</text>
+            <text x="343" y="842" text-anchor="middle" fill="#858585" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="10">06:44 — 16:22</text>
+          </g><g>
+            <rect x="442" y="674" width="182" height="176" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+            
+            <text x="533" y="700" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">周二  <tspan font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-weight="500">12-22</tspan></text>
+            <g transform="translate(514,714) scale(1.0555555555555556)">
+        <path d="M8 26 H27 A6 6 0 0 0 27.4 14.6 A8 8 0 0 0 11.6 13.8 A6 6 0 0 0 8 26 Z" fill="#EBEBEB" stroke="#111111" stroke-width="1.8" />
+      </g>
+            <text x="533" y="782" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">阴</text>
+            <text x="533" y="804" text-anchor="middle" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="13" font-weight="700"><tspan fill="#D97706">6°</tspan><tspan fill="#858585"> / </tspan><tspan fill="#3B82F6">1°</tspan></text>
+            <text x="533" y="824" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">降水 35%</text>
+            <text x="533" y="842" text-anchor="middle" fill="#858585" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="10">06:44 — 16:22</text>
+          </g><g>
+            <rect x="632" y="674" width="182" height="176" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+            
+            <text x="723" y="700" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">周三  <tspan font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-weight="500">12-23</tspan></text>
+            <g transform="translate(704,714) scale(1.0555555555555556)">
+      <path d="M8 22 H27 A5.5 5.5 0 0 0 27.4 11.6 A7.5 7.5 0 0 0 12 10.8 A5.5 5.5 0 0 0 8 22 Z" fill="#FFFFFF" stroke="#111111" stroke-width="1.8" />
+      <rect x="12" y="26" width="3" height="3" fill="#1D4ED8" />
+      <rect x="17.5" y="29" width="3" height="3" fill="#1D4ED8" />
+      <rect x="23" y="26" width="3" height="3" fill="#1D4ED8" />
+    </g>
+            <text x="723" y="782" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">小雪</text>
+            <text x="723" y="804" text-anchor="middle" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="13" font-weight="700"><tspan fill="#D97706">3°</tspan><tspan fill="#858585"> / </tspan><tspan fill="#3B82F6">-2°</tspan></text>
+            <text x="723" y="824" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">降水 70%</text>
+            <text x="723" y="842" text-anchor="middle" fill="#858585" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="10">06:45 — 16:23</text>
+          </g><g>
+            <rect x="822" y="674" width="182" height="176" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+            
+            <text x="913" y="700" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">周四  <tspan font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-weight="500">12-24</tspan></text>
+            <g transform="translate(894,714) scale(1.0555555555555556)">
+        <circle cx="24" cy="13" r="6.5" fill="#FACC15" stroke="#111111" stroke-width="1.7" />
+        <path d="M9 28 H26 A5.5 5.5 0 0 0 26.4 17.4 A7.5 7.5 0 0 0 11.4 16.6 A5.5 5.5 0 0 0 9 28 Z" fill="#FFFFFF" stroke="#111111" stroke-width="1.8" />
+      </g>
+            <text x="913" y="782" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">多云</text>
+            <text x="913" y="804" text-anchor="middle" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="13" font-weight="700"><tspan fill="#D97706">6°</tspan><tspan fill="#858585"> / </tspan><tspan fill="#3B82F6">0°</tspan></text>
+            <text x="913" y="824" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">降水 30%</text>
+            <text x="913" y="842" text-anchor="middle" fill="#858585" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="10">06:45 — 16:24</text>
+          </g><g>
+            <rect x="1012" y="674" width="182" height="176" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+            
+            <text x="1103" y="700" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">周五  <tspan font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-weight="500">12-25</tspan></text>
+            <g transform="translate(1084,714) scale(1.0555555555555556)">
+        <circle cx="18" cy="18" r="7.5" fill="#FACC15" stroke="#111111" stroke-width="1.8" />
+        <line x1="28.5" y1="18.0" x2="32.2" y2="18.0" stroke="#111111" stroke-width="1.8" /><line x1="25.4" y1="25.4" x2="28.0" y2="28.0" stroke="#111111" stroke-width="1.8" /><line x1="18.0" y1="28.5" x2="18.0" y2="32.2" stroke="#111111" stroke-width="1.8" /><line x1="10.6" y1="25.4" x2="8.0" y2="28.0" stroke="#111111" stroke-width="1.8" /><line x1="7.5" y1="18.0" x2="3.8" y2="18.0" stroke="#111111" stroke-width="1.8" /><line x1="10.6" y1="10.6" x2="8.0" y2="8.0" stroke="#111111" stroke-width="1.8" /><line x1="18.0" y1="7.5" x2="18.0" y2="3.8" stroke="#111111" stroke-width="1.8" /><line x1="25.4" y1="10.6" x2="28.0" y2="8.0" stroke="#111111" stroke-width="1.8" />
+      </g>
+            <text x="1103" y="782" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">晴</text>
+            <text x="1103" y="804" text-anchor="middle" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="13" font-weight="700"><tspan fill="#D97706">9°</tspan><tspan fill="#858585"> / </tspan><tspan fill="#3B82F6">2°</tspan></text>
+            <text x="1103" y="824" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">降水 10%</text>
+            <text x="1103" y="842" text-anchor="middle" fill="#858585" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="10">06:46 — 16:24</text>
+          </g><g>
+            <rect x="1202" y="674" width="182" height="176" fill="#FFFFFF" stroke="#D4D4D4" stroke-width="1.2" />
+            
+            <text x="1293" y="700" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="12" font-weight="700">周六  <tspan font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-weight="500">12-26</tspan></text>
+            <g transform="translate(1274,714) scale(1.0555555555555556)">
+        <circle cx="18" cy="18" r="7.5" fill="#FACC15" stroke="#111111" stroke-width="1.8" />
+        <line x1="28.5" y1="18.0" x2="32.2" y2="18.0" stroke="#111111" stroke-width="1.8" /><line x1="25.4" y1="25.4" x2="28.0" y2="28.0" stroke="#111111" stroke-width="1.8" /><line x1="18.0" y1="28.5" x2="18.0" y2="32.2" stroke="#111111" stroke-width="1.8" /><line x1="10.6" y1="25.4" x2="8.0" y2="28.0" stroke="#111111" stroke-width="1.8" /><line x1="7.5" y1="18.0" x2="3.8" y2="18.0" stroke="#111111" stroke-width="1.8" /><line x1="10.6" y1="10.6" x2="8.0" y2="8.0" stroke="#111111" stroke-width="1.8" /><line x1="18.0" y1="7.5" x2="18.0" y2="3.8" stroke="#111111" stroke-width="1.8" /><line x1="25.4" y1="10.6" x2="28.0" y2="8.0" stroke="#111111" stroke-width="1.8" />
+      </g>
+            <text x="1293" y="782" text-anchor="middle" fill="#111111" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="13.5" font-weight="700">晴</text>
+            <text x="1293" y="804" text-anchor="middle" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="13" font-weight="700"><tspan fill="#D97706">8°</tspan><tspan fill="#858585"> / </tspan><tspan fill="#3B82F6">1°</tspan></text>
+            <text x="1293" y="824" text-anchor="middle" fill="#525252" font-family="'FZPinShangHei', '方正品尚黑简体', 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="11">降水 10%</text>
+            <text x="1293" y="842" text-anchor="middle" fill="#858585" font-family="Consolas, 'FZPinShangHei', ui-monospace, monospace" font-size="10">06:46 — 16:25</text>
+          </g>
+    </g>
+
+  </g>
+</svg>
