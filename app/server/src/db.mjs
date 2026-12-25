@@ -207,7 +207,82 @@ export function openDatabase(dbPath = DB_PATH) {
 
     CREATE INDEX IF NOT EXISTS idx_guestbook_book_time
       ON guestbook_entries(book_key, created_at ASC);
+
+    -- Archived classroom guestbooks (auto-archived when book_set is deleted during room decoration)
+    CREATE TABLE IF NOT EXISTS guestbook_archives (
+      book_key TEXT PRIMARY KEY,
+      room_key TEXT NOT NULL,
+      room_name TEXT NOT NULL,
+      item_id TEXT NOT NULL,
+      entry_count INTEGER NOT NULL DEFAULT 0,
+      archived_by TEXT NOT NULL DEFAULT '',
+      archived_at INTEGER NOT NULL,
+      restored_at INTEGER
+    );
+
+    -- Scheduled Campus NPCs (Alumni / former members bound to unbound YSM models)
+    CREATE TABLE IF NOT EXISTS campus_npcs (
+      char_id TEXT PRIMARY KEY,
+      display_name TEXT NOT NULL,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      schedule_json TEXT NOT NULL DEFAULT '[]',
+      dialogues_json TEXT NOT NULL DEFAULT '[]',
+      default_expr TEXT NOT NULL DEFAULT 'Smile',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
+    );
+
+    -- Discussion 03: Shared MIDI Rhythm Charts for Band & Solo Follow-Along
+    CREATE TABLE IF NOT EXISTS band_charts (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      bpm INTEGER NOT NULL DEFAULT 120,
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      tracks_json TEXT NOT NULL DEFAULT '[]',
+      uploader_qq TEXT NOT NULL,
+      uploader_nickname TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+
+    -- Discussion 04: Event-Stream Cassette Tape Recordings
+    CREATE TABLE IF NOT EXISTS cassette_tapes (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      color TEXT NOT NULL DEFAULT 'classic_blue',
+      author_qq TEXT NOT NULL,
+      author_nickname TEXT NOT NULL,
+      author_char_name TEXT NOT NULL DEFAULT '',
+      room_key TEXT NOT NULL DEFAULT '',
+      room_name TEXT NOT NULL DEFAULT '',
+      recorder_key TEXT NOT NULL DEFAULT '',
+      instrument TEXT NOT NULL DEFAULT 'piano',
+      duration_ms INTEGER NOT NULL DEFAULT 0,
+      events_json TEXT NOT NULL DEFAULT '[]',
+      chart_id TEXT NOT NULL DEFAULT '',
+      speed REAL NOT NULL DEFAULT 1.0,
+      archived_at INTEGER,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_tapes_recorder
+      ON cassette_tapes(recorder_key);
+
+    CREATE INDEX IF NOT EXISTS idx_tapes_author
+      ON cassette_tapes(author_qq, created_at DESC);
+
+    CREATE INDEX IF NOT EXISTS idx_tapes_archived
+      ON cassette_tapes(archived_at);
   `);
+
+  // Safe backwards-compatible migrations for live production campus.db
+  const ensureColumn = (table, column, ddl) => {
+    const cols = db.prepare(`PRAGMA table_info(${table})`).all();
+    if (!cols.some((c) => c.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl};`);
+    }
+  };
+  ensureColumn("direct_messages", "images_json", "images_json TEXT NOT NULL DEFAULT '[]'");
+  ensureColumn("users", "avatar_url", "avatar_url TEXT NOT NULL DEFAULT ''");
 
   return db;
 }

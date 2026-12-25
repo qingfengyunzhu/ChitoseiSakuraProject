@@ -980,7 +980,7 @@
   },
   {
     "charId": "31_ishizaka_konan",
-    "name": "石坂 小南",
+    "name": "诸星 实",
     "alias": "小岗坂",
     "group": "1B",
     "heightCm": 170,
@@ -1298,7 +1298,7 @@
     "charId": "16_byakuya_hanako",
     "name": "白夜 花子",
     "alias": "百话先生",
-    "group": "2A",
+    "group": "1B",
     "heightCm": 173,
     "defaultExpr": "Neutral",
     "hasIllustration": false,
@@ -1308,7 +1308,7 @@
     "eyeColor": "黑色",
     "birthday": "4月12日",
     "club": "文学部、园艺部、棋牌社",
-    "className": "（未明确）",
+    "className": "高一B班",
     "traits": [
       "短发",
       "大众脸",

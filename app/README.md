@@ -1,6 +1,6 @@
 # 「千岁樱学园」应用模块 (`app/`) 快速指南
 
-本目录为 **100% 自包含可运行应用工程**（已内置导出的 `campus.glb`、44 名 YSM 角色 `.glb`、官方校徽/校名/学生证图片及 Figma UI 导出包），完整开发交接文档请参阅 [../docs/HANDOFF.md](../docs/HANDOFF.md)。
+本目录为 **100% 自包含可运行应用工程**（已内置导出的 `campus.glb`、45 名 YSM 角色 `.glb`、官方校徽/校名/学生证图片及 Figma UI 导出包），完整开发协作规则请参阅 [../HANDOFF.md](../HANDOFF.md)，生产部署请参阅 [../DEPLOY.md](../DEPLOY.md)。
 
 ## 快速启动
 ```powershell

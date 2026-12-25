@@ -280,17 +280,18 @@
 
 .pm-apps-panel {
   flex: 1;
-  padding: 20px 18px;
+  padding: 14px 14px;
   display: flex;
   align-items: center;
   justify-content: center;
+  overflow-y: auto;
 }
 
 .phone-os-grid {
   width: 100%;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 20px 14px;
+  gap: 14px 10px;
 }
 
 .phone-os-app {
@@ -299,15 +300,15 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  gap: 5px;
   cursor: pointer;
   color: #111111;
 }
 
 .phone-os-icon {
   position: relative;
-  width: 68px;
-  height: 68px;
+  width: 60px;
+  height: 60px;
   border-radius: 0;
   color: #ffffff;
   display: flex;
@@ -1077,4 +1078,469 @@
   .bb-editor-grid {
     grid-template-columns: 1fr;
   }
+}
+
+
+/* ==================== Settings Categorized Menu & Theme Cards ==================== */
+.ps-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ps-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 12px;
+  border: 1.5px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, transform 0.12s ease;
+}
+
+.ps-menu-row:hover {
+  border-color: var(--primary);
+}
+
+.ps-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  background: var(--muted);
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.ps-menu-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.ps-menu-title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.ps-menu-sub {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ps-menu-arrow {
+  font-size: 13px;
+  color: var(--muted-foreground);
+  flex-shrink: 0;
+}
+
+.ps-theme-cards {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.ps-theme-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--border);
+  background: var(--card);
+  color: var(--card-foreground);
+  cursor: pointer;
+  text-align: left;
+}
+
+.ps-theme-card.active {
+  border-color: var(--primary);
+}
+
+.ps-theme-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.ps-theme-card-name {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.ps-theme-card-badge {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.ps-theme-card-swatches {
+  display: flex;
+  gap: 5px;
+}
+
+.ps-theme-card-swatches span {
+  flex: 1;
+  height: 12px;
+  border: 1px solid rgba(128, 128, 128, 0.25);
+}
+
+/* ==================== Visual Instrument Keybind Overlay ==================== */
+.inst-rebind-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(12, 16, 22, 0.62);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.inst-rebind-card {
+  width: min(880px, 95vw);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.inst-rebind-card .listening {
+  outline: 2.5px solid #f59e0b !important;
+  outline-offset: -2px;
+  background: rgba(245, 158, 11, 0.28) !important;
+  animation: inst-listen-pulse 0.85s ease-in-out infinite alternate;
+}
+
+@keyframes inst-listen-pulse {
+  from {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.55);
+  }
+  to {
+    box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.12);
+  }
+}
+
+
+/* ==================== Android / Mobile Landscape Smartphone Shell ==================== */
+@media (orientation: landscape) and (max-height: 560px) {
+  .phone-backdrop {
+    padding: 10px 16px;
+  }
+
+  .phone-device {
+    width: min(92vw, 760px) !important;
+    height: min(90vh, 410px) !important;
+    max-width: 94vw !important;
+    max-height: 92vh !important;
+    border-radius: 22px;
+  }
+
+  .phone-status-bar {
+    height: 24px;
+    padding: 0 16px;
+    font-size: 11px;
+  }
+
+  .phone-sb-notch {
+    width: 54px;
+    height: 12px;
+  }
+
+  .phone-app-nav {
+    height: 36px;
+    padding: 0 12px;
+  }
+
+  .phone-bottom-bar {
+    height: 16px;
+  }
+
+  /* Landscape 2-column Home Screen (Mondrian Theme) */
+  .phone-mondrian {
+    display: grid !important;
+    grid-template-columns: 0.92fr 1.08fr;
+    grid-template-rows: auto 1fr;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .phone-mondrian .pm-top-band {
+    grid-column: 1 / 2;
+    grid-row: 1 / 2;
+  }
+
+  .phone-mondrian .pm-clock-band {
+    grid-column: 1 / 2;
+    grid-row: 2 / 3;
+    min-height: 0;
+  }
+
+  .phone-mondrian .pm-apps-band {
+    grid-column: 2 / 3;
+    grid-row: 1 / 3;
+    min-height: 0;
+  }
+
+  .phone-mondrian .pm-bottom-art {
+    display: none !important;
+  }
+
+  .phone-clock-big {
+    font-size: 38px !important;
+  }
+
+  .phone-os-grid {
+    grid-template-columns: repeat(3, 1fr) !important;
+    gap: 10px !important;
+    align-content: center;
+  }
+
+  .phone-os-icon {
+    width: 52px !important;
+    height: 52px !important;
+  }
+
+  /* Landscape 2-column Home Screen (Sakura Collegium Theme) */
+  .sk-phone-home {
+    display: grid !important;
+    grid-template-columns: 0.92fr 1.08fr;
+    grid-template-rows: 1fr auto;
+    gap: 10px !important;
+    padding: 12px 14px !important;
+    height: 100%;
+    box-sizing: border-box;
+    align-items: center;
+  }
+
+  .sk-phone-clock-block {
+    grid-column: 1 / 2;
+    grid-row: 1 / 3;
+    height: 100%;
+    margin: 0 !important;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .sk-phone-clock-time {
+    font-size: 40px !important;
+  }
+
+  .sk-phone-apps {
+    grid-column: 2 / 3;
+    grid-row: 1 / 2;
+    grid-template-columns: repeat(4, 1fr) !important;
+    gap: 7px !important;
+  }
+
+  .sk-phone-footer-card {
+    grid-column: 2 / 3;
+    grid-row: 2 / 3;
+    margin: 0 !important;
+    padding: 8px 12px !important;
+  }
+
+  /* Landscape Gallery, Settings & Visual Instrument Rebind */
+  .gallery-grid {
+    grid-template-columns: repeat(5, 1fr) !important;
+  }
+
+  .phone-settings {
+    padding: 10px 14px;
+  }
+
+  .ps-menu-list {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+
+  .inst-rebind-card {
+    width: min(96vw, 760px);
+    max-height: 94vh;
+    padding: 10px 12px;
+  }
+
+  .inst-rebind-piano {
+    height: 112px;
+  }
+}
+
+/* ==================== Phone App #7: 「组乐队吧！」 ==================== */
+.band-app {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  height: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
+}
+
+.band-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+
+.band-tab-btn {
+  padding: 7px 10px;
+  border: 1.5px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.band-tab-btn.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.band-empty-box {
+  padding: 22px 14px;
+  text-align: center;
+  border: 1.5px dashed var(--border);
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.band-room-card,
+.band-upload-box,
+.band-upload-preview {
+  padding: 10px 12px;
+  border: 1.5px solid var(--border);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.band-room-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.band-room-title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.band-room-sub {
+  font-size: 11px;
+  color: var(--muted-foreground);
+}
+
+.band-field-row {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.band-field-lbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+}
+
+.band-select,
+.band-select-sm {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1.5px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 12.5px;
+}
+
+.band-select-sm {
+  width: auto;
+  padding: 4px 6px;
+  font-size: 11.5px;
+}
+
+.band-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+
+.band-opt-item,
+.band-opt-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.band-slots-list,
+.band-charts-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.band-slot-card,
+.band-chart-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 10px;
+  border: 1.5px solid var(--border);
+  background: var(--card);
+}
+
+.band-slot-card.mine {
+  border-color: var(--primary);
+  box-shadow: inset 3px 0 0 var(--primary);
+}
+
+.band-slot-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.band-slot-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+
+.band-inst-tag {
+  font-size: 10.5px;
+  padding: 1px 5px;
+  border: 1px solid var(--border);
+  color: var(--primary);
+}
+
+.band-slot-player {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  margin-top: 2px;
+}
+
+.band-action-bar {
+  display: grid;
+  grid-template-columns: 1fr 1.4fr;
+  gap: 8px;
+  margin-top: auto;
 }

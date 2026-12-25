@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-import { VALID_BOARDS, getUploadsDir } from "./db.mjs";
+import { VALID_BOARDS, getUploadsDir, loadCharacterOverrideMap } from "./db.mjs";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5MB per image
 const MAX_POST_IMAGES = 9;
@@ -61,7 +61,23 @@ function sanitizeImageUrls(rawImages, maxCount) {
   return out;
 }
 
-function formatPostRow(row, currentUser, likedPostIds) {
+function buildAuthorAvatarMap(db) {
+  const overrideMap = loadCharacterOverrideMap(db);
+  const rows = db.prepare("SELECT qq, bound_char_id, avatar_url FROM users").all();
+  const map = new Map();
+  for (const r of rows) {
+    const cid = r.bound_char_id || null;
+    const ov = cid ? overrideMap.get(cid) : null;
+    const url =
+      (ov && typeof ov.portraitUrl === "string" && ov.portraitUrl) ||
+      (r.avatar_url && String(r.avatar_url)) ||
+      (cid ? `/assets/portraits/${cid}.webp` : "");
+    map.set(r.qq, url);
+  }
+  return map;
+}
+
+function formatPostRow(row, currentUser, likedPostIds, avatarByQq) {
   const isAnon = Boolean(row.is_anonymous);
   const isMine = row.author_qq === currentUser.qq;
   const isAdmin = currentUser.role === "admin";
@@ -81,6 +97,7 @@ function formatPostRow(row, currentUser, likedPostIds) {
     isAnonymous: isAnon,
     authorName: isAnon ? "千岁樱匿名同学" : row.author_nickname,
     authorCharName: isAnon ? "匿名" : row.author_char_name || "",
+    authorAvatarUrl: isAnon ? "" : (avatarByQq?.get(row.author_qq) || ""),
     isMine,
     canDelete: isMine || isAdmin,
     canModerate: isAdmin,
@@ -94,7 +111,7 @@ function formatPostRow(row, currentUser, likedPostIds) {
   };
 }
 
-function formatReplyRow(row, currentUser) {
+function formatReplyRow(row, currentUser, avatarByQq) {
   const isAnon = Boolean(row.is_anonymous);
   const isMine = row.author_qq === currentUser.qq;
   const isAdmin = currentUser.role === "admin";
@@ -113,6 +130,7 @@ function formatReplyRow(row, currentUser) {
     isAnonymous: isAnon,
     authorName: isAnon ? "千岁樱匿名同学" : row.author_nickname,
     authorCharName: isAnon ? "匿名" : row.author_char_name || "",
+    authorAvatarUrl: isAnon ? "" : (avatarByQq?.get(row.author_qq) || ""),
     isMine,
     canDelete: isMine || isAdmin,
     createdAt: row.created_at,
@@ -252,12 +270,13 @@ export async function handleBbsAndUploadRoutes({
       .prepare("SELECT post_id FROM bbs_likes WHERE qq = ?")
       .all(user.qq);
     const likedSet = new Set(likedRows.map((r) => r.post_id));
+    const avatarByQq = buildAuthorAvatarMap(db);
 
     sendJson(res, 200, {
       total: totalRow?.cnt || 0,
       page,
       pageSize,
-      posts: rows.map((r) => formatPostRow(r, user, likedSet)),
+      posts: rows.map((r) => formatPostRow(r, user, likedSet, avatarByQq)),
     });
     return true;
   }
@@ -309,9 +328,10 @@ export async function handleBbsAndUploadRoutes({
     const created = db
       .prepare("SELECT * FROM bbs_posts WHERE id = ?")
       .get(result.lastInsertRowid);
+    const avatarByQq = buildAuthorAvatarMap(db);
     sendJson(res, 201, {
       ok: true,
-      post: formatPostRow(created, user, new Set()),
+      post: formatPostRow(created, user, new Set(), avatarByQq),
     });
     return true;
   }
@@ -339,9 +359,10 @@ export async function handleBbsAndUploadRoutes({
           "SELECT * FROM bbs_replies WHERE post_id = ? ORDER BY created_at ASC",
         )
         .all(postId);
+      const avatarByQq = buildAuthorAvatarMap(db);
       sendJson(res, 200, {
-        post: formatPostRow(postRow, user, new Set(liked ? [postId] : [])),
-        replies: replyRows.map((r) => formatReplyRow(r, user)),
+        post: formatPostRow(postRow, user, new Set(liked ? [postId] : []), avatarByQq),
+        replies: replyRows.map((r) => formatReplyRow(r, user, avatarByQq)),
       });
       return true;
     }
@@ -485,9 +506,10 @@ export async function handleBbsAndUploadRoutes({
     const created = db
       .prepare("SELECT * FROM bbs_replies WHERE id = ?")
       .get(resIns.lastInsertRowid);
+    const avatarByQq = buildAuthorAvatarMap(db);
     sendJson(res, 201, {
       ok: true,
-      reply: formatReplyRow(created, user),
+      reply: formatReplyRow(created, user, avatarByQq),
     });
     return true;
   }

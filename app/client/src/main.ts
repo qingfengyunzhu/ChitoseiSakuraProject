@@ -2,8 +2,11 @@ import "./style.css";
 import "./bbs/bbs.css";
 import "./portal/portal.css";
 import "./phone/phone.css";
+import "./themes/sakuraCollegium.css";
 
 import {
+  fetchBandChartDetail,
+  fetchCassetteTapeDetail,
   getSavedToken,
   logoutSession,
 } from "./api";
@@ -16,10 +19,14 @@ import {
 import { CampusDecorEditor } from "./campus/decorEditor";
 import { getRoomKey } from "./campus/decorManager";
 import {
+  CassetteEventPlayer,
   openBookGuestbookModal,
+  openCassetteRecorderModal,
   openGomokuModal,
+  openMuseumArchiveModal,
   openWeatherTerminalModal,
   type BookGuestbookController,
+  type CassetteRecorderModalController,
   type GomokuModalController,
 } from "./campus/decorModals";
 import {
@@ -39,26 +46,33 @@ import { CampusWorld, type NearbyPeerInfo } from "./campus/world";
 import { CampusSocket } from "./net/socket";
 import { CharacterPhoneOverlay } from "./phone/phoneOverlay";
 import type {
+  BandLobbyState,
   CampusMeta,
   PairEmoteInvite,
   PairEmoteType,
   PlayerSnapshot,
   RoomMeta,
+  TapePlaybackState,
   UserProfile,
 } from "./types";
 import { FloatingEmoteWheel } from "./ui/emoteWheel";
 import { getJstTimeParts } from "./ui/jstClock";
 import { renderMinimalLogin } from "./ui/loginView";
+import { initThemeSystem } from "./ui/themeManager";
 
 const appEl = document.getElementById("app")!;
-const THEME_KEY = "chitosei_jb_theme_v1";
 
-function initThemeMode(): void {
-  const saved = localStorage.getItem(THEME_KEY);
-  document.documentElement.classList.toggle("dark", saved === "dark");
+initThemeSystem();
+
+// Request landscape orientation on touch/mobile devices (Android APK also locks sensorLandscape natively)
+if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
+  const tryLockLandscape = () => {
+    const ori = (screen as Screen & { orientation?: { lock?: (o: string) => Promise<void> } }).orientation;
+    ori?.lock?.("landscape").catch(() => {});
+  };
+  tryLockLandscape();
+  window.addEventListener("pointerdown", tryLockLandscape, { once: true, passive: true });
 }
-
-initThemeMode();
 
 let currentUser: UserProfile | null = null;
 let world: CampusWorld | null = null;
@@ -263,10 +277,10 @@ async function enterCampusWorld(): Promise<void> {
       <!-- Clean Minimal Exit Confirm Dialog -->
       <div id="exit-modal" class="modal-backdrop hidden">
         <div class="exit-dialog">
-          <div class="exit-dialog-title">退出校园</div>
+          <div class="exit-dialog-title">要离开校园吗？</div>
           <div class="exit-dialog-actions">
-            <button id="exit-cancel" class="btn btn-ghost" type="button">继续</button>
-            <button id="exit-confirm" class="btn btn-primary" style="width:auto;" type="button">返回登录</button>
+            <button id="exit-cancel" class="btn btn-ghost" type="button">取消</button>
+            <button id="exit-confirm" class="btn btn-primary" style="width:auto;" type="button">确定</button>
           </div>
         </div>
       </div>
@@ -407,6 +421,19 @@ async function enterCampusWorld(): Promise<void> {
   let activeGuestbook: BookGuestbookController | null = null;
   let activeGomoku: GomokuModalController | null = null;
   let activeInstrument: InstrumentModalController | null = null;
+  let activeCassetteDeck: CassetteRecorderModalController | null = null;
+  let activeCassetteRecorderKey = "";
+  let activeBandLobby: BandLobbyState | null = null;
+  let lastBandStartAtHandled = 0;
+  const roomTapeStates = new Map<string, TapePlaybackState>();
+  const roomTapePlayers = new Map<string, CassetteEventPlayer>();
+
+  const stopAllRoomTapePlayers = () => {
+    for (const p of roomTapePlayers.values()) {
+      p.stop();
+    }
+    roomTapePlayers.clear();
+  };
   let inPhotoMode = false;
   let activeModal = false;
   let exitOpen = false;
@@ -418,6 +445,14 @@ async function enterCampusWorld(): Promise<void> {
   let justUnlockedPointerAt = 0;
 
   radioEngine = new CampusRadioEngine();
+  radioEngine.setListeners({
+    onTrackEnded: (index, trackId) => {
+      socket?.sendRadioAction({ action: "ended", index, trackId });
+    },
+    onDurationDiscovered: (trackId, durationSec) => {
+      socket?.sendRadioDuration(trackId, durationSec);
+    },
+  });
 
   const setExitModalOpen = (open: boolean) => {
     exitOpen = open;
@@ -430,6 +465,8 @@ async function enterCampusWorld(): Promise<void> {
   document.getElementById("exit-cancel")!.onclick = () => setExitModalOpen(false);
   document.getElementById("exit-confirm")!.onclick = async () => {
     setExitModalOpen(false);
+    stopAllRoomTapePlayers();
+    activeCassetteDeck?.close();
     await logoutSession();
     showClientLogin();
   };
@@ -453,7 +490,7 @@ async function enterCampusWorld(): Promise<void> {
       rootEl: p3ModalRoot,
       radioEngine,
       isAdmin: currentUser?.role === "admin",
-      onControl: (trackId, playing) => socket?.sendRadioControl(trackId, playing),
+      onAction: (payload) => socket?.sendRadioAction(payload),
       onToast: (msg) => showToast(msg, 2400),
       onClose: () => {
         activeModal = false;
@@ -501,6 +538,7 @@ async function enterCampusWorld(): Promise<void> {
         board,
         onSave: (roomId, text, strokes) => {
           socket?.sendBlackboardUpdate(roomId, text, strokes);
+          showToast("黑板留言已保存", 1800);
         },
         onClose: () => {
           activeModal = false;
@@ -526,6 +564,19 @@ async function enterCampusWorld(): Promise<void> {
     }
     if (spot.kind === "pc_bbs") {
       phoneOverlay?.open("bbs");
+      return;
+    }
+    if (spot.kind === "archive_shelf") {
+      activeModal = true;
+      world.setModalOpen(true);
+      openMuseumArchiveModal({
+        rootEl: p3ModalRoot,
+        onToast: (msg, ms) => showToast(msg, ms || 2200),
+        onClose: () => {
+          activeModal = false;
+          world?.setModalOpen(false);
+        },
+      });
       return;
     }
     if (spot.kind === "book_guestbook") {
@@ -570,6 +621,30 @@ async function enterCampusWorld(): Promise<void> {
       });
       return;
     }
+    if (spot.kind === "cassette_recorder") {
+      const roomKey = spot.roomKey || spot.roomId || "room";
+      const recorderKey = `${roomKey}:${spot.itemId || spot.id}`;
+      activeModal = true;
+      world.setModalOpen(true);
+      activeCassetteRecorderKey = recorderKey;
+      activeCassetteDeck = openCassetteRecorderModal({
+        rootEl: p3ModalRoot,
+        recorderKey,
+        roomKey,
+        roomName: spot.roomId || roomKey,
+        myQq: currentUser?.qq || "",
+        activeTapeState: roomTapeStates.get(recorderKey) || null,
+        onTapeControl: (payload) => socket?.sendTapeControl(payload),
+        onToast: (msg, ms) => showToast(msg, ms || 2200),
+        onClose: () => {
+          activeCassetteDeck = null;
+          activeCassetteRecorderKey = "";
+          activeModal = false;
+          world?.setModalOpen(false);
+        },
+      });
+      return;
+    }
     if (
       spot.kind === "instrument_piano" ||
       spot.kind === "instrument_guitar" ||
@@ -596,12 +671,14 @@ async function enterCampusWorld(): Promise<void> {
         rootEl: p3ModalRoot,
         instrument: instKind,
         roomName: spot.roomId || roomKey,
+        roomKey,
         onPlayNote: (inst, noteId, freq) => {
           if (currentUser?.qq) {
             world?.pulsePlayerInstrument(currentUser.qq, icon);
           }
           socket?.sendInstrumentNote(inst, noteId, freq);
         },
+        onToast: (msg, ms) => showToast(msg, ms || 2400),
         onClose: () => {
           activeInstrument = null;
           activeModal = false;
@@ -643,6 +720,10 @@ async function enterCampusWorld(): Promise<void> {
 
   const triggerPairInviteWithNearby = () => {
     if (!nearbyPeer) return;
+    if (nearbyPeer.isNpc) {
+      world?.playPairEmoteWithNpc(nearbyPeer.qq, "heart_pose");
+      return;
+    }
     socket?.sendPairInvite(nearbyPeer.qq, "highfive");
     showToast(`已向 ${nearbyPeer.nickname} 发起互动`);
   };
@@ -655,6 +736,13 @@ async function enterCampusWorld(): Promise<void> {
       btn.className = "interact-pill";
       btn.innerHTML = `<span class="interact-key">E</span><span>${escapeHtml(nearbySpot.label)}</span>`;
       btn.onclick = () => triggerNearbySpot();
+      interactStackEl.appendChild(btn);
+    } else if (nearbyPeer?.isNpc) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "interact-pill";
+      btn.innerHTML = `<span class="interact-key">E</span><span>和「${escapeHtml(nearbyPeer.nickname)}」打招呼</span>`;
+      btn.onclick = () => world?.interactWithNpc(nearbyPeer!.qq);
       interactStackEl.appendChild(btn);
     }
     if (nearbySeatSpot) {
@@ -683,7 +771,7 @@ async function enterCampusWorld(): Promise<void> {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = "interact-pill";
-      btn.innerHTML = `<span class="interact-key">G</span><span>${escapeHtml(nearbyPeer.nickname)} · 互动</span>`;
+      btn.innerHTML = `<span class="interact-key">G</span><span>${escapeHtml(nearbyPeer.nickname)} · ${nearbyPeer.isNpc ? "合影互动" : "互动"}</span>`;
       btn.onclick = () => triggerPairInviteWithNearby();
       interactStackEl.appendChild(btn);
     }
@@ -844,9 +932,9 @@ async function enterCampusWorld(): Promise<void> {
       return;
     }
 
-    // Phone home shortcuts 1-6
+    // Phone home shortcuts 1-7
     if (phoneOverlay?.opened) {
-      if (!typing && ["1", "2", "3", "4", "5", "6"].includes(e.key)) {
+      if (!typing && ["1", "2", "3", "4", "5", "6", "7"].includes(e.key)) {
         if (phoneOverlay.handleNumberKey(Number(e.key))) {
           e.preventDefault();
         }
@@ -890,9 +978,10 @@ async function enterCampusWorld(): Promise<void> {
       }
     }
 
-    if ((e.key === "e" || e.key === "E") && !e.repeat && !typing && nearbySpot) {
+    if ((e.key === "e" || e.key === "E") && !e.repeat && !typing && (nearbySpot || nearbyPeer?.isNpc)) {
       e.preventDefault();
-      triggerNearbySpot();
+      if (nearbySpot) triggerNearbySpot();
+      else if (nearbyPeer?.isNpc) world?.interactWithNpc(nearbyPeer.qq);
       return;
     }
     if ((e.key === "r" || e.key === "R") && !e.repeat && !typing && (nearbySeatSpot || world?.isPlayerSeated())) {
@@ -1087,6 +1176,15 @@ async function enterCampusWorld(): Promise<void> {
       onlineCount: world?.getOnlineCount() ?? 1,
     }),
     getPerfDiagnostics: () => world?.getPerfDiagnostics() ?? null,
+    getCurrentRoom: () =>
+      currentDecorRoom
+        ? { roomKey: getRoomKey(currentDecorRoom), roomName: currentDecorRoom.name }
+        : null,
+    getBandLobby: () => {
+      if (!currentDecorRoom || !activeBandLobby) return null;
+      return activeBandLobby.roomKey === getRoomKey(currentDecorRoom) ? activeBandLobby : null;
+    },
+    onBandAction: (payload) => socket?.sendBandAction(payload),
     onChangeQuality: (quality) => {
       world?.setGraphicsQuality(quality);
     },
@@ -1145,6 +1243,15 @@ async function enterCampusWorld(): Promise<void> {
       }
       for (const st of extras.instrumentStates || []) {
         world?.applyPlayerInstrumentState(st.qq, st.instrument, st.roomKey, st.itemId);
+      }
+      if (extras.npcs) {
+        world?.syncNpcs(extras.npcs);
+      }
+      if (extras.tapeStates) {
+        roomTapeStates.clear();
+        for (const ts of extras.tapeStates) {
+          if (ts.playing) roomTapeStates.set(ts.recorderKey, ts);
+        }
       }
     },
     onPlayerJoin: (player: PlayerSnapshot) => {
@@ -1210,11 +1317,154 @@ async function enterCampusWorld(): Promise<void> {
       const dist = world?.pulsePlayerInstrument(ev.qq, icon) ?? 999;
       sharedInstrumentSynth.playRemoteNote(ev.instrument, ev.noteId, ev.freq, dist);
     },
+    onNpcsUpdated: (npcs) => {
+      world?.syncNpcs(npcs);
+    },
+    onBandError: (error) => {
+      showToast(error, 2400);
+    },
+    onBandState: (lobby, roomKey) => {
+      const myCurKey = currentDecorRoom ? getRoomKey(currentDecorRoom) : "";
+      const myQq = currentUser?.qq || "";
+      const mySlot = lobby?.slots.find((s) => s.playerQq === myQq) || null;
+      if (myCurKey === roomKey || mySlot) {
+        activeBandLobby = lobby;
+        phoneOverlay?.notifyBandState(lobby);
+      } else if (activeBandLobby?.roomKey === roomKey) {
+        activeBandLobby = lobby;
+        phoneOverlay?.notifyBandState(lobby);
+      }
+
+      // Synchronized band performance launch!
+      if (
+        lobby &&
+        lobby.status === "playing" &&
+        mySlot &&
+        lobby.startAt > lastBandStartAtHandled
+      ) {
+        lastBandStartAtHandled = lobby.startAt;
+        void (async () => {
+          try {
+            const { chart } = await fetchBandChartDetail(lobby.chartId);
+            phoneOverlay?.close();
+            decorEditor?.forceCloseWithoutSave();
+            activeInstrument?.close();
+
+            const instKind = mySlot.instrument;
+            const icon = instKind === "piano" ? "♪" : instKind === "guitar" ? "♫" : "♩";
+            const claimedIndices = lobby.slots
+              .filter((s) => Boolean(s.playerQq))
+              .map((s) => s.trackIndex);
+
+            activeModal = true;
+            mainHudEl.style.display = "none";
+            crosshairEl.style.display = "none";
+            interactStackEl.style.display = "none";
+            world?.setModalOpen(true);
+            socket?.sendInstrumentState(instKind, lobby.roomKey, `band_${mySlot.slotIndex}`);
+
+            activeInstrument = openInstrumentModal({
+              rootEl: p3ModalRoot,
+              instrument: instKind,
+              roomName: `${lobby.roomName} · 乐队合奏`,
+              roomKey: lobby.roomKey,
+              bandSession: {
+                chart,
+                trackIndex: mySlot.trackIndex,
+                speed: lobby.speed || 1.0,
+                startAt: lobby.startAt,
+                backingAutoPlay: lobby.backingAutoPlay,
+                claimedTrackIndices: claimedIndices,
+                onFinish: () => {
+                  socket?.sendBandAction({ action: "finish", roomKey: lobby.roomKey });
+                },
+              },
+              onPlayNote: (inst, noteId, freq) => {
+                if (currentUser?.qq) {
+                  world?.pulsePlayerInstrument(currentUser.qq, icon);
+                }
+                socket?.sendInstrumentNote(inst, noteId, freq);
+              },
+              onToast: (msg, ms) => showToast(msg, ms || 2400),
+              onClose: () => {
+                activeInstrument = null;
+                activeModal = false;
+                world?.setModalOpen(false);
+                socket?.sendInstrumentState(null, lobby.roomKey, `band_${mySlot.slotIndex}`);
+                mainHudEl.style.display = "";
+                crosshairEl.style.display = "";
+                interactStackEl.style.display = "";
+                renderInteractPrompts();
+              },
+            });
+          } catch (err: any) {
+            showToast(err?.message || "加载合奏曲谱失败", 2400);
+          }
+        })();
+      }
+    },
+    onTapeState: (state) => {
+      if (state.playing) {
+        roomTapeStates.set(state.recorderKey, state);
+      } else {
+        roomTapeStates.delete(state.recorderKey);
+      }
+      if (activeCassetteDeck && activeCassetteRecorderKey === state.recorderKey) {
+        activeCassetteDeck.updatePlaybackState(state.playing ? state : null);
+      }
+
+      const prevPlayer = roomTapePlayers.get(state.recorderKey);
+      if (prevPlayer) {
+        prevPlayer.stop();
+        roomTapePlayers.delete(state.recorderKey);
+      }
+      if (!state.playing || !state.tapeId) return;
+
+      // Play synced tape audio if player is in the same room (or opened this recorder)
+      const myRoomKey = currentDecorRoom ? getRoomKey(currentDecorRoom) : "";
+      const recorderRoomKey = state.recorderKey.split(":")[0] || "";
+      if (
+        (myRoomKey && myRoomKey === recorderRoomKey) ||
+        activeCassetteRecorderKey === state.recorderKey
+      ) {
+        void (async () => {
+          try {
+            const { tape } = await fetchCassetteTapeDetail(state.tapeId);
+            const latest = roomTapeStates.get(state.recorderKey);
+            if (!latest || !latest.playing || latest.tapeId !== state.tapeId) return;
+            const player = new CassetteEventPlayer();
+            roomTapePlayers.set(state.recorderKey, player);
+            const offsetMs = Math.max(0, Date.now() - state.startedAt);
+            player.play({
+              events: tape.events,
+              durationMs: tape.durationMs,
+              startOffsetMs: offsetMs,
+              volumeScale: 0.72,
+              onEnded: () => {
+                roomTapePlayers.delete(state.recorderKey);
+                const cur = roomTapeStates.get(state.recorderKey);
+                if (cur && cur.tapeId === state.tapeId) {
+                  roomTapeStates.delete(state.recorderKey);
+                  if (activeCassetteDeck && activeCassetteRecorderKey === state.recorderKey) {
+                    activeCassetteDeck.updatePlaybackState(null);
+                  }
+                }
+              },
+            });
+          } catch {
+            // ignore transient tape fetch failure
+          }
+        })();
+      }
+    },
     onRadioState: (radio) => {
       radioEngine?.applyServerState(radio);
     },
     onRadioTracksUpdated: (tracks) => {
       radioEngine?.setCustomTracks(tracks);
+    },
+    onRadioError: (error) => {
+      showToast(error, 2400);
     },
     onEnvironmentState: (env) => {
       world?.setTimePreset(env.timePreset);
@@ -1235,6 +1485,8 @@ async function enterCampusWorld(): Promise<void> {
       showToast(`${byNickname} 取消了互动`, 2000);
     },
     onKicked: (reason) => {
+      stopAllRoomTapePlayers();
+      activeCassetteDeck?.close();
       activeInstrument?.close();
       activeGuestbook?.close();
       activeGomoku?.close();

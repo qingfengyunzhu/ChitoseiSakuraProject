@@ -1,0 +1,2080 @@
+/* ============================================================================
+ * 千岁樱书院 (Sakura Collegium) — Normalized Theme Layer
+ * Palette: 纸白 (#FFFEFA / #F3F4EF) · 松墨 (#233B35 / #153F36) · 森绿 (#235749) · 黄铜 (#AD9058 / #9E7B3E) · 绯樱 (#AA6866)
+ * Scoped strictly under :root[data-ui-theme="sakura"] so the default Mondrian Flat
+ * theme remains 100% untouched. Supports both Light and Dark (.dark) color schemes.
+ * ============================================================================ */
+
+/* ==================== 1. Design Tokens (Light & Dark) ==================== */
+:root[data-ui-theme="sakura"] {
+  --sk-paper: #fffefa;
+  --sk-mist: #f3f4ef;
+  --sk-ink: #233b35;
+  --sk-muted: #63716a;
+  --sk-line: rgba(32, 63, 51, 0.14);
+  --sk-rule: #c8cfc3;
+  --sk-forest: #235749;
+  --sk-forest-hover: #2f6b58;
+  --sk-pine: #153f36;
+  --sk-accent: #245d4c;
+  --sk-gold: #9e7b3e;
+  --sk-brass: #ad9058;
+  --sk-hot: #a88344;
+  --sk-blush: #aa6866;
+  --sk-tint: #e3ede5;
+  --sk-black: #193a34;
+  --sk-rim: #eee9db;
+  --sk-glow: 0 6px 20px rgba(32, 63, 50, 0.06), 0 1px 3px rgba(32, 63, 50, 0.04);
+  --sk-glow-lg: 0 22px 60px rgba(10, 34, 31, 0.16);
+  --sk-display: Baskerville, "Baskerville Old Face", Georgia, "Times New Roman", "Noto Serif SC", "Songti SC", "Source Han Serif SC", SimSun, serif;
+  --sk-ease: cubic-bezier(0.2, 0.72, 0.25, 1);
+  --sk-spring: cubic-bezier(0.22, 0.85, 0.22, 1);
+  --sk-crest-mask: url("/assets/ui/school_crest_blue.png");
+  --sk-wordmark-mask: url("/assets/ui/school_name_blue.png");
+
+  /* Core Project Semantic Tokens */
+  --background: var(--sk-mist);
+  --foreground: var(--sk-ink);
+  --card: var(--sk-paper);
+  --card-foreground: var(--sk-ink);
+  --popover: var(--sk-paper);
+  --popover-foreground: var(--sk-ink);
+  --primary: var(--sk-forest);
+  --primary-soft: var(--sk-accent);
+  --primary-foreground: #fffefa;
+  --secondary: var(--sk-tint);
+  --secondary-foreground: var(--sk-accent);
+  --muted: #eceee7;
+  --muted-foreground: var(--sk-muted);
+  --accent: var(--sk-tint);
+  --accent-foreground: var(--sk-accent);
+  --accent-yellow: var(--sk-brass);
+  --accent-yellow-foreground: #193a34;
+  --accent-red: var(--sk-blush);
+  --destructive: var(--sk-blush);
+  --destructive-foreground: #fffefa;
+  --border: var(--sk-line);
+  --border-strong: rgba(32, 63, 51, 0.22);
+  --input: var(--sk-line);
+  --ring: var(--sk-brass);
+  --sidebar: #eceee7;
+  --sidebar-foreground: var(--sk-ink);
+  --chart-1: var(--sk-forest);
+  --chart-5: var(--sk-blush);
+  --glass: rgba(17, 42, 39, 0.82);
+  --glass-strong: rgba(17, 42, 39, 0.9);
+  --radius: 9px;
+  --shadow-sm: 0 2px 8px rgba(21, 63, 54, 0.06);
+  --shadow-md: var(--sk-glow);
+  --shadow-lg: var(--sk-glow-lg);
+  --font-serif: var(--sk-display);
+}
+
+:root[data-ui-theme="sakura"].dark {
+  color-scheme: dark;
+  --sk-paper: #1c302a;
+  --sk-mist: #14241f;
+  --sk-ink: #e5ebe3;
+  --sk-muted: #a9b9b1;
+  --sk-line: rgba(212, 234, 222, 0.16);
+  --sk-rule: #42584d;
+  --sk-forest: #336c5b;
+  --sk-forest-hover: #3e806c;
+  --sk-pine: #d8e6d9;
+  --sk-accent: #9bcdb7;
+  --sk-gold: #d9be88;
+  --sk-brass: #cbad76;
+  --sk-hot: #cbad76;
+  --sk-blush: #e0aca4;
+  --sk-tint: #2c473c;
+  --sk-black: #11231e;
+  --sk-rim: #54665c;
+  --sk-glow: 0 6px 20px rgba(5, 24, 16, 0.22);
+  --sk-glow-lg: 0 24px 64px rgba(3, 14, 10, 0.48);
+
+  --background: var(--sk-mist);
+  --foreground: var(--sk-ink);
+  --card: var(--sk-paper);
+  --card-foreground: var(--sk-ink);
+  --popover: var(--sk-paper);
+  --popover-foreground: var(--sk-ink);
+  --primary: var(--sk-forest);
+  --primary-soft: var(--sk-accent);
+  --primary-foreground: #fffefa;
+  --secondary: var(--sk-tint);
+  --secondary-foreground: var(--sk-accent);
+  --muted: #172a24;
+  --muted-foreground: var(--sk-muted);
+  --accent: var(--sk-tint);
+  --accent-foreground: var(--sk-accent);
+  --accent-yellow: var(--sk-brass);
+  --accent-yellow-foreground: #14241f;
+  --accent-red: var(--sk-blush);
+  --destructive: var(--sk-blush);
+  --destructive-foreground: #14241f;
+  --border: var(--sk-line);
+  --border-strong: rgba(212, 234, 222, 0.24);
+  --input: var(--sk-line);
+  --ring: var(--sk-brass);
+  --sidebar: #162822;
+  --sidebar-foreground: var(--sk-ink);
+  --glass: rgba(17, 35, 30, 0.86);
+  --glass-strong: rgba(17, 35, 30, 0.94);
+}
+
+/* Reduced motion mode */
+:root[data-ui-theme="sakura"].sakura-still *,
+:root[data-ui-theme="sakura"].sakura-still *::before,
+:root[data-ui-theme="sakura"].sakura-still *::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+/* ==================== 2. Global Typography, Focus & Base Controls ==================== */
+:root[data-ui-theme="sakura"] :focus-visible {
+  outline: 2px solid var(--sk-brass);
+  outline-offset: 2px;
+}
+
+:root[data-ui-theme="sakura"] .btn {
+  border-radius: 8px !important;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  transition: background 0.18s ease, color 0.16s ease, border-color 0.16s ease, transform 0.16s var(--sk-spring), box-shadow 0.18s ease;
+}
+
+:root[data-ui-theme="sakura"] .btn-primary {
+  background: var(--sk-forest);
+  color: #fffefa;
+  border-color: transparent;
+  box-shadow: 0 3px 10px rgba(35, 87, 73, 0.16) !important;
+}
+
+:root[data-ui-theme="sakura"] .btn-primary:hover:not(:disabled) {
+  background: var(--sk-forest-hover);
+  filter: none;
+  transform: translateY(-1px);
+  box-shadow: 0 5px 14px rgba(25, 72, 52, 0.22) !important;
+}
+
+:root[data-ui-theme="sakura"] .btn-ghost {
+  background: var(--sk-paper);
+  color: var(--sk-ink);
+  border: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .btn-ghost:hover:not(:disabled) {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+  border-color: color-mix(in srgb, var(--sk-accent) 28%, var(--sk-line));
+}
+
+:root[data-ui-theme="sakura"] .input,
+:root[data-ui-theme="sakura"] textarea,
+:root[data-ui-theme="sakura"] select {
+  border-radius: 8px !important;
+  border: 1px solid var(--sk-line);
+  background: color-mix(in srgb, var(--sk-mist) 65%, var(--sk-paper));
+  color: var(--sk-ink);
+}
+
+:root[data-ui-theme="sakura"] .input:focus,
+:root[data-ui-theme="sakura"] textarea:focus,
+:root[data-ui-theme="sakura"] select:focus {
+  border-color: var(--sk-accent);
+  background: var(--sk-paper);
+  box-shadow: 0 0 0 3px rgba(72, 130, 121, 0.14) !important;
+}
+
+:root[data-ui-theme="sakura"] .jb-card {
+  border-radius: 15px !important;
+  border: 1px solid var(--sk-line) !important;
+  box-shadow: var(--sk-glow-lg) !important;
+  background: var(--sk-paper) !important;
+}
+
+:root[data-ui-theme="sakura"] .jb-card-title {
+  font-family: var(--sk-display);
+  letter-spacing: 0.04em;
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .modal-backdrop {
+  background: rgba(17, 47, 41, 0.42) !important;
+  backdrop-filter: blur(5px) !important;
+  -webkit-backdrop-filter: blur(5px) !important;
+}
+
+:root[data-ui-theme="sakura"] .error-box,
+:root[data-ui-theme="sakura"] .ml-error-banner {
+  border-radius: 8px;
+  border-width: 1px;
+}
+
+/* ==================== 3. Sakura Collegium Login Screen ==================== */
+@keyframes skRuleIn {
+  from { transform: scaleX(0.08); opacity: 0; }
+}
+@keyframes skUnfold {
+  from { opacity: 0; transform: translateY(10px); }
+}
+@keyframes skSeal {
+  from { opacity: 0; transform: scale(0.96); }
+}
+@keyframes skEngrave {
+  from { stroke-dashoffset: 1100; }
+  to { stroke-dashoffset: 0; }
+}
+@keyframes skDotPulse {
+  50% { box-shadow: 0 0 0 6px rgba(115, 163, 130, 0); }
+}
+
+.sk-login-page {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  isolation: isolate;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: clamp(18px, 4vh, 48px) 5.5vw 3.2vh;
+  background:
+    radial-gradient(ellipse at 74% 36%, rgba(255, 255, 255, 0.22), transparent 59%),
+    linear-gradient(115deg, rgba(238, 232, 217, 0.42), transparent 52%, rgba(198, 212, 198, 0.22)),
+    var(--sk-mist);
+  color: var(--sk-ink);
+  user-select: none;
+}
+
+.dark .sk-login-page {
+  background:
+    radial-gradient(ellipse at 24% 52%, rgba(54, 87, 69, 0.28), transparent 61%),
+    var(--sk-mist);
+}
+
+.sk-login-page::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -2;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.74' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='.76'/%3E%3C/svg%3E");
+  background-size: 160px;
+  opacity: 0.045;
+  mix-blend-mode: multiply;
+}
+
+.dark .sk-login-page::after {
+  mix-blend-mode: screen;
+  opacity: 0.028;
+}
+
+.sk-paper-grid {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.sk-paper-grid canvas:first-child {
+  mask-image: radial-gradient(ellipse at 35% 52%, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.72) 25%, rgba(0, 0, 0, 0.44) 56%, rgba(0, 0, 0, 0.06) 82%);
+  -webkit-mask-image: radial-gradient(ellipse at 35% 52%, rgba(0, 0, 0, 0.72) 0%, rgba(0, 0, 0, 0.72) 25%, rgba(0, 0, 0, 0.44) 56%, rgba(0, 0, 0, 0.06) 82%);
+}
+
+.sk-paper-grid canvas:last-child {
+  opacity: 0.86;
+}
+
+.sk-login-header {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sk-lockup {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--sk-pine);
+}
+
+.sk-sakura-mask,
+.sk-wordmark-mask {
+  display: block;
+  background-color: currentColor;
+  mask-repeat: no-repeat;
+  mask-position: center;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  -webkit-mask-size: contain;
+  flex-shrink: 0;
+}
+
+.sk-sakura-mask {
+  mask-image: var(--sk-crest-mask);
+  -webkit-mask-image: var(--sk-crest-mask);
+  aspect-ratio: 1;
+}
+
+.sk-wordmark-mask {
+  mask-image: var(--sk-wordmark-mask);
+  -webkit-mask-image: var(--sk-wordmark-mask);
+  width: 220px;
+  aspect-ratio: 6.52;
+}
+
+.sk-lockup .sk-sakura-mask {
+  width: 44px;
+}
+
+.sk-head-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sk-version {
+  font: 12px/1.4 var(--font-mono);
+  letter-spacing: 0.1em;
+  color: var(--sk-muted);
+  border-right: 1px solid var(--sk-rule);
+  padding-right: 18px;
+  margin-right: 6px;
+  white-space: nowrap;
+}
+
+.sk-tool-round {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--sk-line);
+  background: transparent;
+  color: var(--sk-pine);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.16s ease, transform 0.16s var(--sk-spring);
+}
+
+.sk-tool-round:hover {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+}
+
+.sk-tool-pill {
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--sk-line);
+  background: color-mix(in srgb, var(--sk-paper) 78%, transparent);
+  color: var(--sk-pine);
+  font-size: 12.5px;
+  font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.18s ease, color 0.16s ease, border-color 0.18s ease;
+}
+
+.sk-tool-pill:hover {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+  border-color: color-mix(in srgb, var(--sk-brass) 45%, var(--sk-line));
+}
+
+.sk-login-grid {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 1.22fr 1fr;
+  align-items: center;
+  justify-items: center;
+  max-width: 1440px;
+  width: 100%;
+  margin: 0 auto;
+  padding: 20px 0 32px;
+  gap: 24px;
+}
+
+.sk-hero-mark {
+  width: min(94%, 64vh, 620px);
+  position: relative;
+  color: var(--sk-pine);
+  animation: skSeal 0.65s var(--sk-ease) backwards;
+}
+
+.sk-mark-box {
+  position: relative;
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+
+.sk-mark-box .sk-sakura-mask {
+  width: 37%;
+  position: absolute;
+  inset: 31.5%;
+  color: var(--sk-pine);
+}
+
+.sk-mark-box .sk-engraving {
+  display: block;
+  width: 100%;
+  position: absolute;
+  inset: 0;
+  overflow: visible;
+}
+
+.sk-wreath {
+  color: #a58b55;
+}
+
+.dark .sk-wreath {
+  color: #cdb580;
+}
+
+.sk-vein {
+  fill: none;
+  stroke: var(--sk-mist);
+  stroke-width: 1.3;
+}
+
+.sk-rim {
+  color: var(--sk-pine);
+}
+
+.sk-rim circle {
+  stroke-dasharray: 1100;
+  animation: skEngrave 1.25s var(--sk-ease) both;
+}
+
+.sk-stars {
+  color: var(--sk-brass);
+}
+
+.sk-stamp-text {
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 19px;
+  font-weight: 500;
+  letter-spacing: 3.4px;
+}
+
+.sk-coordinates {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 14px;
+  color: var(--sk-muted);
+  font: 12px/1.2 var(--font-mono);
+  letter-spacing: 0.08em;
+  margin-top: -5%;
+}
+
+.sk-coordinates i {
+  width: 9%;
+  height: 1px;
+  background: var(--sk-brass);
+  opacity: 0.7;
+  display: inline-block;
+}
+
+.sk-coordinates em {
+  font-style: normal;
+  font-size: 15px;
+  color: var(--sk-brass);
+}
+
+.sk-form-shell {
+  width: min(94%, 424px);
+  animation: skUnfold 0.5s var(--sk-ease) 0.04s backwards;
+}
+
+.sk-ticket {
+  position: relative;
+  background: var(--sk-paper);
+  border: 1px solid color-mix(in srgb, var(--sk-gold) 24%, var(--sk-paper));
+  padding: 36px clamp(26px, 3vw, 42px) 22px;
+  border-radius: 17px;
+  box-shadow: 0 24px 60px -28px rgba(27, 58, 51, 0.2), 0 4px 18px rgba(64, 49, 28, 0.04);
+}
+
+.dark .sk-ticket {
+  background: #1d322c;
+  border-color: var(--sk-line);
+}
+
+.sk-serial {
+  display: flex;
+  gap: 14px;
+  align-items: center;
+  font: 600 11px/1.3 var(--font-sans);
+  letter-spacing: 0.22em;
+  color: var(--sk-gold);
+}
+
+.sk-serial span {
+  width: 36px;
+  height: 1px;
+  background: var(--sk-brass);
+  transform-origin: left;
+  animation: skRuleIn 0.6s var(--sk-ease) 0.16s backwards;
+}
+
+.sk-ticket h1 {
+  font-family: var(--sk-display);
+  font-size: clamp(28px, 2.4vw, 36px);
+  font-weight: 600;
+  letter-spacing: 0.095em;
+  line-height: 1.45;
+  margin: 6px 0 24px;
+  color: var(--sk-pine);
+}
+
+.sk-field {
+  display: block;
+  font-weight: 500;
+  font-size: 14px;
+  letter-spacing: 0.06em;
+  margin-bottom: 18px;
+  color: var(--sk-ink);
+}
+
+.sk-entry {
+  display: flex;
+  align-items: center;
+  background: color-mix(in srgb, var(--sk-mist) 48%, var(--sk-paper));
+  border: 1px solid var(--sk-line);
+  height: 46px;
+  gap: 11px;
+  margin-top: 7px;
+  padding: 0 6px 0 14px;
+  color: var(--sk-muted);
+  border-radius: 8px;
+  transition: border-color 0.2s ease, background 0.2s ease, box-shadow 0.2s ease, color 0.2s ease;
+}
+
+.sk-entry:focus-within {
+  border-color: var(--sk-accent);
+  color: var(--sk-accent);
+  background: var(--sk-paper);
+  box-shadow: 0 0 0 3px rgba(107, 144, 125, 0.14);
+}
+
+.sk-entry input {
+  border: none !important;
+  outline: none !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  flex: 1;
+  min-width: 0;
+  padding: 0 6px 0 0;
+  font: 400 15.5px var(--font-sans);
+  color: var(--sk-ink);
+  user-select: text;
+}
+
+.sk-entry input::placeholder {
+  color: var(--sk-muted);
+  opacity: 0.78;
+}
+
+.sk-eye-btn {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: transparent;
+  color: var(--sk-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.sk-eye-btn:hover {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+}
+
+.sk-admit-btn {
+  width: 100%;
+  height: 48px;
+  border: none;
+  border-radius: 8px;
+  background: var(--sk-forest);
+  color: #fffefa;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0.15em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 8px 0 18px;
+  cursor: pointer;
+  transition: background 0.18s ease, box-shadow 0.2s ease, transform 0.16s var(--sk-spring);
+}
+
+.sk-admit-btn:hover:not(:disabled) {
+  background: var(--sk-forest-hover);
+  box-shadow: 0 5px 14px rgba(38, 68, 49, 0.16);
+}
+
+.sk-admit-btn:hover:not(:disabled) svg {
+  transform: translateX(4px);
+}
+
+.sk-admit-btn svg {
+  transition: transform 0.24s var(--sk-ease);
+}
+
+.sk-admit-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.sk-server-bar {
+  width: 100%;
+  padding: 14px 0 0;
+  border: none;
+  border-top: 1px solid var(--sk-line);
+  background: transparent;
+  color: var(--sk-muted);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.sk-server-bar:hover {
+  color: var(--sk-accent);
+}
+
+.sk-server-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #52946e;
+  box-shadow: 0 0 0 3px rgba(83, 150, 116, 0.16);
+  animation: skDotPulse 3.2s ease infinite;
+}
+
+/* Unassigned Notice in Sakura theme */
+:root[data-ui-theme="sakura"] .min-login-page {
+  background: var(--sk-mist);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+:root[data-ui-theme="sakura"] .ml-panel {
+  background: var(--sk-paper);
+  border: 1px solid var(--sk-line);
+  border-radius: 17px;
+  box-shadow: var(--sk-glow-lg);
+}
+
+:root[data-ui-theme="sakura"] .ml-submit {
+  border-radius: 8px;
+  background: var(--sk-forest);
+  color: #fffefa;
+}
+
+:root[data-ui-theme="sakura"] .ml-submit:hover:not(:disabled) {
+  background: var(--sk-forest-hover);
+}
+
+@media (max-width: 960px) {
+  .sk-login-page { padding-inline: 4vw; }
+  .sk-login-grid { grid-template-columns: 1fr 1fr; }
+  .sk-ticket { padding: 28px 24px 18px; }
+}
+
+@media (max-width: 760px) {
+  .sk-login-page { padding: 18px 16px 24px; }
+  .sk-lockup .sk-sakura-mask { width: 32px; }
+  .sk-wordmark-mask { width: min(42vw, 172px); }
+  .sk-version { display: none; }
+  .sk-login-grid { display: flex; flex-direction: column; justify-content: center; gap: 12px; padding: 14px 0 8px; }
+  .sk-hero-mark { width: min(26vh, 224px); }
+  .sk-coordinates { display: none; }
+  .sk-form-shell { width: min(100%, 392px); }
+  .sk-ticket h1 { font-size: 25px; margin-bottom: 16px; }
+}
+
+/* ==================== 4. 3D Campus HUD (Pine Ink Translucent & Brass) ==================== */
+:root[data-ui-theme="sakura"] .fp-crosshair {
+  width: 14px !important;
+  height: 14px !important;
+  margin: -7px 0 0 -7px !important;
+  background:
+    linear-gradient(#ffffff, #ffffff) center / 100% 1.8px no-repeat,
+    linear-gradient(#ffffff, #ffffff) center / 1.8px 100% no-repeat !important;
+  border: none !important;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.7));
+}
+
+:root[data-ui-theme="sakura"] .hud-tl-btn,
+:root[data-ui-theme="sakura"] .hud-phone-icon-btn {
+  border-radius: 10px !important;
+  background: rgba(17, 42, 39, 0.8) !important;
+  color: #f8f8ed !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  box-shadow: 0 4px 12px rgba(12, 23, 20, 0.18) !important;
+}
+
+:root[data-ui-theme="sakura"] .hud-tl-btn:hover,
+:root[data-ui-theme="sakura"] .hud-phone-icon-btn:hover {
+  background: rgba(60, 107, 93, 0.92) !important;
+  border-color: rgba(210, 189, 142, 0.6) !important;
+}
+
+:root[data-ui-theme="sakura"] .hud-key-cap {
+  border-radius: 5px !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #f8f8ed !important;
+}
+
+:root[data-ui-theme="sakura"] .phone-skeuo {
+  background: #1a332e;
+  border-color: rgba(210, 189, 142, 0.6);
+}
+
+:root[data-ui-theme="sakura"] .phone-skeuo-screen {
+  background: linear-gradient(180deg, #e5efe6 0%, #c8dbd0 100%);
+}
+
+:root[data-ui-theme="sakura"] .phone-skeuo-dot {
+  background: #235749;
+}
+
+:root[data-ui-theme="sakura"] .hud-jst-clock {
+  border-radius: 10px !important;
+  background: rgba(17, 42, 39, 0.82) !important;
+  color: #f8f8ed !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  border-left: 3px solid #d2bd8e !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  box-shadow: 0 4px 12px rgba(12, 23, 20, 0.18) !important;
+  font-family: var(--sk-display);
+  letter-spacing: 0.04em;
+}
+
+:root[data-ui-theme="sakura"] .hud-minimap-wrap {
+  border-radius: 11px !important;
+  background: rgba(17, 42, 39, 0.82) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  border-top: 2px solid #d2bd8e !important;
+  backdrop-filter: blur(9px) !important;
+  -webkit-backdrop-filter: blur(9px) !important;
+  box-shadow: 0 6px 18px rgba(12, 23, 20, 0.24) !important;
+}
+
+:root[data-ui-theme="sakura"] .hud-minimap-key {
+  border-radius: 5px !important;
+  background: #d2bd8e !important;
+  color: #1a342e !important;
+  border: none !important;
+}
+
+/* Emote Wheel */
+:root[data-ui-theme="sakura"] .emote-orb {
+  border-radius: 12px !important;
+  background: #d2bd8e !important;
+  color: #1a342e !important;
+  border: 1px solid rgba(255, 255, 255, 0.35) !important;
+  box-shadow: 0 5px 14px rgba(12, 23, 20, 0.24) !important;
+}
+
+:root[data-ui-theme="sakura"] .emote-orb.open {
+  background: #e2cfa2 !important;
+  border-color: #fffefa !important;
+}
+
+:root[data-ui-theme="sakura"] .ew-orb-key {
+  border-radius: 5px !important;
+  background: #193a34 !important;
+  color: #f8f8ed !important;
+  border: 1px solid rgba(210, 189, 142, 0.6) !important;
+}
+
+:root[data-ui-theme="sakura"] .emote-mode-bar {
+  border-radius: 10px !important;
+  background: rgba(16, 39, 35, 0.86) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+
+:root[data-ui-theme="sakura"] .ew-tab {
+  border-radius: 7px !important;
+  color: rgba(248, 248, 237, 0.8);
+}
+
+:root[data-ui-theme="sakura"] .ew-tab.active {
+  background: #d2bd8e !important;
+  color: #1a342e !important;
+}
+
+:root[data-ui-theme="sakura"] .ew-shift-cap {
+  border-radius: 5px !important;
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 1px solid rgba(255, 255, 255, 0.18) !important;
+  color: #f8f8ed !important;
+}
+
+:root[data-ui-theme="sakura"] .ew-item {
+  border-radius: 10px !important;
+  background: rgba(17, 42, 39, 0.84) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  color: #f8f8ed !important;
+  backdrop-filter: blur(9px) !important;
+  -webkit-backdrop-filter: blur(9px) !important;
+}
+
+:root[data-ui-theme="sakura"] .ew-item.selected,
+:root[data-ui-theme="sakura"] .ew-item:hover {
+  background: #d2bd8e !important;
+  border-color: #e8d8b2 !important;
+  color: #1a342e !important;
+}
+
+:root[data-ui-theme="sakura"] .ew-item-key {
+  border-radius: 5px !important;
+  background: rgba(25, 58, 52, 0.9) !important;
+  color: #e1c79c !important;
+}
+
+/* Chat HUD */
+:root[data-ui-theme="sakura"] .chat-channel,
+:root[data-ui-theme="sakura"] .chat-input-bar,
+:root[data-ui-theme="sakura"] .chat-full-panel {
+  border-radius: 11px !important;
+  background: rgba(17, 42, 39, 0.82) !important;
+  border: 1px solid rgba(255, 255, 255, 0.2) !important;
+  color: #f8f8ed !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  box-shadow: 0 6px 18px rgba(12, 23, 20, 0.22) !important;
+}
+
+:root[data-ui-theme="sakura"] .chat-line .who {
+  color: #e1c79c;
+}
+
+:root[data-ui-theme="sakura"] .chat-input-bar .input,
+:root[data-ui-theme="sakura"] .chat-full-form .input {
+  background: rgba(255, 255, 255, 0.08) !important;
+  border-color: rgba(255, 255, 255, 0.14) !important;
+  color: #f8f8ed !important;
+}
+
+:root[data-ui-theme="sakura"] .chat-input-bar .input::placeholder,
+:root[data-ui-theme="sakura"] .chat-full-form .input::placeholder {
+  color: rgba(218, 228, 217, 0.72);
+}
+
+:root[data-ui-theme="sakura"] .chat-expand-btn,
+:root[data-ui-theme="sakura"] .chat-full-close {
+  border-radius: 7px !important;
+  color: #d7e3dc;
+}
+
+:root[data-ui-theme="sakura"] .chat-expand-btn:hover,
+:root[data-ui-theme="sakura"] .chat-full-close:hover {
+  background: rgba(72, 100, 89, 0.7);
+  color: #ffffff;
+}
+
+/* Interact Prompts, Toasts, Nameplates & Exit Dialog */
+:root[data-ui-theme="sakura"] .interact-pill {
+  border-radius: 10px !important;
+  background: rgba(17, 42, 39, 0.84) !important;
+  border: 1px solid rgba(255, 255, 255, 0.22) !important;
+  color: #f8f8ed !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+  box-shadow: 0 4px 14px rgba(12, 23, 20, 0.2) !important;
+}
+
+:root[data-ui-theme="sakura"] .interact-pill:hover {
+  background: rgba(52, 98, 81, 0.92) !important;
+  border-color: #d2bd8e !important;
+}
+
+:root[data-ui-theme="sakura"] .interact-key {
+  border-radius: 5px !important;
+  background: #d2bd8e !important;
+  color: #1a342e !important;
+  border: none !important;
+}
+
+:root[data-ui-theme="sakura"] .pair-invite-banner {
+  border-radius: 12px !important;
+  background: rgba(17, 42, 39, 0.9) !important;
+  border: 1px solid rgba(210, 189, 142, 0.5) !important;
+  color: #f8f8ed !important;
+  backdrop-filter: blur(10px) !important;
+}
+
+:root[data-ui-theme="sakura"] .toast-banner {
+  border-radius: 10px !important;
+  background: #183c34 !important;
+  color: #fffefa !important;
+  border: 1px solid rgba(210, 189, 142, 0.55) !important;
+  box-shadow: 0 8px 24px rgba(10, 34, 31, 0.26) !important;
+}
+
+:root[data-ui-theme="sakura"] .avatar-sticker,
+:root[data-ui-theme="sakura"] .avatar-bubble,
+:root[data-ui-theme="sakura"] .avatar-name {
+  border-radius: 8px !important;
+  border: 1px solid rgba(210, 189, 142, 0.48) !important;
+  box-shadow: 0 4px 12px rgba(12, 23, 20, 0.2) !important;
+}
+
+:root[data-ui-theme="sakura"] .exit-dialog {
+  border-radius: 17px !important;
+  background: var(--sk-paper) !important;
+  color: var(--sk-ink) !important;
+  border: 1px solid var(--sk-line) !important;
+  box-shadow: var(--sk-glow-lg) !important;
+}
+
+:root[data-ui-theme="sakura"] .exit-dialog-title {
+  font-family: var(--sk-display);
+  letter-spacing: 0.05em;
+  color: var(--sk-pine);
+}
+
+/* ==================== 5. Full Campus Map Overlay (Collegium Cartography) ==================== */
+:root[data-ui-theme="sakura"] .fullmap-overlay.mode-2d {
+  background: #dfe6da;
+}
+
+:root[data-ui-theme="sakura"].dark .fullmap-overlay.mode-2d {
+  background: #14241f;
+}
+
+:root[data-ui-theme="sakura"] .cmap-title-pill,
+:root[data-ui-theme="sakura"] .cmap-capsule,
+:root[data-ui-theme="sakura"] .cmap-sheet {
+  background: color-mix(in srgb, var(--sk-paper) 94%, transparent);
+  border-color: var(--sk-line);
+  color: var(--sk-ink);
+  box-shadow: var(--sk-glow-lg);
+}
+
+:root[data-ui-theme="sakura"] .cmap-live-dot {
+  background: var(--sk-forest);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--sk-forest) 25%, transparent);
+}
+
+:root[data-ui-theme="sakura"] .cmap-cap-btn.accent {
+  color: var(--sk-accent);
+}
+
+:root[data-ui-theme="sakura"] .cmap-cap-btn.active,
+:root[data-ui-theme="sakura"] .cmap-floor-pill,
+:root[data-ui-theme="sakura"] .fullmap-overlay .map3d-pin.is-selected {
+  background: var(--sk-forest);
+  color: #fffefa;
+}
+
+:root[data-ui-theme="sakura"] .cmap-place-card {
+  background: color-mix(in srgb, var(--sk-tint) 65%, var(--sk-paper));
+  border-color: color-mix(in srgb, var(--sk-brass) 35%, var(--sk-line));
+}
+
+:root[data-ui-theme="sakura"] .fullmap-overlay .map3d-pin {
+  background: color-mix(in srgb, var(--sk-paper) 94%, transparent);
+  border-color: var(--sk-line);
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .fullmap-overlay .map3d-pin:hover {
+  color: var(--sk-accent);
+  border-color: var(--sk-brass);
+}
+
+:root[data-ui-theme="sakura"] .fullmap-overlay .map3d-pin .pin-dot {
+  color: var(--sk-gold);
+}
+
+/* ==================== 6. Virtual Smartphone & Camera (Sakura Collegium) ==================== */
+:root[data-ui-theme="sakura"] .phone-backdrop.shown {
+  background: rgba(17, 47, 41, 0.44);
+  backdrop-filter: blur(5px);
+  -webkit-backdrop-filter: blur(5px);
+}
+
+:root[data-ui-theme="sakura"] .phone-device {
+  width: min(352px, 92vw);
+  height: min(736px, 92vh);
+  background: var(--sk-paper);
+  color: var(--sk-ink);
+  border: 7px solid #283532;
+  outline: 1px solid #a4b0a8;
+  border-radius: 36px;
+  box-shadow: 0 24px 56px -16px rgba(21, 39, 29, 0.34), 0 0 0 3px #89978e, 0 0 0 4px #374841;
+}
+
+:root[data-ui-theme="sakura"] .phone-device.home-wall {
+  background: var(--sk-paper);
+}
+
+:root[data-ui-theme="sakura"] .phone-device.home-wall .phone-status-bar,
+:root[data-ui-theme="sakura"] .phone-device.home-wall .phone-bottom-bar {
+  display: flex;
+}
+
+:root[data-ui-theme="sakura"] .phone-status-bar {
+  height: 34px;
+  padding: 0 20px;
+  color: var(--sk-ink);
+}
+
+:root[data-ui-theme="sakura"] .phone-sb-notch {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #17241f;
+}
+
+:root[data-ui-theme="sakura"] .phone-app-nav {
+  background: var(--sk-paper);
+  color: var(--sk-pine);
+  border-bottom: 1px solid var(--sk-line);
+  height: 46px;
+}
+
+:root[data-ui-theme="sakura"] .phone-nav-title {
+  color: var(--sk-pine);
+  font-family: var(--sk-display);
+  letter-spacing: 0.05em;
+}
+
+:root[data-ui-theme="sakura"] .phone-nav-back {
+  color: var(--sk-pine);
+  border-radius: 8px;
+}
+
+:root[data-ui-theme="sakura"] .phone-nav-back:hover {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+}
+
+/* Sakura Collegium Phone Home Screen */
+.sk-phone-home {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 16px 12px;
+  gap: 16px;
+  overflow-y: auto;
+  background: var(--sk-paper);
+}
+
+.sk-phone-clock-block {
+  position: relative;
+  overflow: hidden;
+  border-radius: 15px;
+  background: linear-gradient(125deg, #275849, #1b443b);
+  color: #fffefa;
+  padding: 20px 18px 18px;
+  box-shadow: 0 8px 20px rgba(21, 63, 54, 0.16);
+}
+
+.sk-phone-clock-mark {
+  position: absolute;
+  right: -42px;
+  top: -22px;
+  width: 164px;
+  height: 164px;
+  color: rgba(255, 253, 238, 0.14);
+  pointer-events: none;
+}
+
+.sk-phone-clock-mark .sk-sakura-mask {
+  width: 100%;
+  height: 100%;
+}
+
+.sk-phone-clock-top {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: rgba(240, 236, 221, 0.85);
+  margin-bottom: 6px;
+}
+
+.sk-phone-clock-time {
+  position: relative;
+  font: 500 52px/1.08 var(--sk-display);
+  letter-spacing: -0.02em;
+  color: #fffefa;
+}
+
+.sk-phone-clock-date {
+  position: relative;
+  margin-top: 8px;
+  font-size: 13.5px;
+  color: rgba(255, 254, 250, 0.9);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.sk-phone-telemetry {
+  position: relative;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: #e6d8b8;
+}
+
+.sk-phone-telemetry-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sk-phone-apps {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.sk-phone-app-btn {
+  position: relative;
+  height: 94px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  background: var(--sk-mist);
+  color: var(--sk-ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.16s ease, transform 0.2s var(--sk-spring), border-color 0.18s ease;
+}
+
+.sk-phone-app-btn:hover {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+  border-color: rgba(115, 153, 133, 0.35);
+  transform: translateY(-2px);
+}
+
+.sk-phone-app-btn:active {
+  transform: scale(0.97);
+}
+
+.sk-phone-app-key {
+  position: absolute;
+  top: 6px;
+  left: 8px;
+  font: 600 11px var(--font-mono);
+  color: var(--sk-muted);
+  opacity: 0.72;
+}
+
+.sk-phone-footer-card {
+  margin-top: auto;
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--sk-forest) 92%, #11241f);
+  color: #fffefa;
+  padding: 12px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.sk-phone-footer-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.sk-phone-footer-meta small {
+  font: 11px var(--font-mono);
+  color: #dfd2b2;
+}
+
+.sk-phone-wave {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  height: 22px;
+}
+
+.sk-phone-wave i {
+  display: block;
+  width: 2px;
+  height: 75%;
+  background: #ead7ad;
+  border-radius: 2px;
+}
+
+.sk-phone-wave i:nth-child(2) { height: 48%; }
+.sk-phone-wave i:nth-child(3) { height: 92%; }
+.sk-phone-wave i:nth-child(4) { height: 60%; }
+
+/* Phone Settings Overrides in Sakura Theme */
+:root[data-ui-theme="sakura"] .ps-key-list {
+  border-radius: 12px;
+  border: 1px solid var(--sk-line);
+  background: var(--sk-paper);
+  box-shadow: var(--sk-glow);
+}
+
+:root[data-ui-theme="sakura"] .ps-inst-tabs {
+  background: color-mix(in srgb, var(--sk-ink) 6%, var(--sk-paper));
+  padding: 3px;
+  border-radius: 10px;
+  gap: 3px;
+}
+
+:root[data-ui-theme="sakura"] .ps-inst-tab {
+  border-radius: 7px;
+  border-color: transparent;
+  background: transparent;
+  color: var(--sk-muted);
+}
+
+:root[data-ui-theme="sakura"] .ps-inst-tab.active {
+  background: var(--sk-paper);
+  color: var(--sk-accent);
+  border-color: transparent;
+  box-shadow: 0 1px 5px rgba(28, 66, 41, 0.14);
+}
+
+:root[data-ui-theme="sakura"] .ps-key-cap,
+:root[data-ui-theme="sakura"] .ps-key-cap-btn {
+  border-radius: 6px;
+  background: var(--sk-mist);
+  border: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .ps-switch.on {
+  background: var(--sk-forest);
+  border-color: var(--sk-forest);
+}
+
+/* Camera Overlay Overrides */
+:root[data-ui-theme="sakura"] .cam-icon-btn {
+  border-radius: 10px;
+  background: rgba(13, 37, 33, 0.85);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+
+:root[data-ui-theme="sakura"] .cam-icon-btn:hover,
+:root[data-ui-theme="sakura"] .cam-icon-btn.active {
+  background: #d9bc82;
+  color: #17241f;
+  border-color: #d9bc82;
+}
+
+:root[data-ui-theme="sakura"] .cam-badge {
+  border-radius: 5px;
+  background: #d9bc82;
+  color: #17241f;
+}
+
+:root[data-ui-theme="sakura"] .cam-drawer,
+:root[data-ui-theme="sakura"] .cam-modes {
+  border-radius: 12px;
+  background: rgba(13, 37, 33, 0.86);
+  border-color: rgba(255, 255, 255, 0.18);
+  backdrop-filter: blur(10px);
+}
+
+:root[data-ui-theme="sakura"] .cam-chip {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+:root[data-ui-theme="sakura"] .cam-chip.active,
+:root[data-ui-theme="sakura"] .cam-chip:hover,
+:root[data-ui-theme="sakura"] .cam-mode-pill.active {
+  background: #d9bc82;
+  color: #17241f;
+  border-color: #d9bc82;
+  border-radius: 8px;
+}
+
+/* ==================== 7. Room Decor Editor ==================== */
+:root[data-ui-theme="sakura"] .decor-topbar,
+:root[data-ui-theme="sakura"] .decor-bottom-dock {
+  border-radius: 14px !important;
+  background: color-mix(in srgb, var(--sk-paper) 95%, transparent) !important;
+  border: 1px solid var(--sk-line) !important;
+  box-shadow: var(--sk-glow-lg) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+}
+
+:root[data-ui-theme="sakura"] .decor-topbar {
+  border-left: 3px solid var(--sk-brass) !important;
+}
+
+:root[data-ui-theme="sakura"] .decor-room-title {
+  font-family: var(--sk-display);
+  letter-spacing: 0.04em;
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .decor-btn,
+:root[data-ui-theme="sakura"] .decor-cat-tab,
+:root[data-ui-theme="sakura"] .decor-status-pill {
+  border-radius: 8px !important;
+}
+
+:root[data-ui-theme="sakura"] .decor-status-pill.dirty {
+  background: color-mix(in srgb, var(--sk-brass) 24%, var(--sk-paper)) !important;
+  color: var(--sk-pine) !important;
+  border-color: var(--sk-brass) !important;
+}
+
+:root[data-ui-theme="sakura"] .decor-asset-card {
+  border-radius: 10px !important;
+  background: var(--sk-mist) !important;
+  border: 1px solid var(--sk-line) !important;
+}
+
+:root[data-ui-theme="sakura"] .decor-asset-card.selected {
+  background: var(--sk-tint) !important;
+  color: var(--sk-accent) !important;
+  border-color: color-mix(in srgb, var(--sk-accent) 40%, var(--sk-line)) !important;
+  border-top: 1px solid color-mix(in srgb, var(--sk-accent) 40%, var(--sk-line)) !important;
+  box-shadow: inset 0 -2px 0 var(--sk-brass) !important;
+}
+
+:root[data-ui-theme="sakura"] .decor-asset-card.selected .decor-asset-size {
+  color: var(--sk-accent) !important;
+}
+
+/* ==================== 8. Interactive Modals (Guestbook, Gomoku, Observatory, Blackboard, Radio, Instruments) ==================== */
+:root[data-ui-theme="sakura"] .gb-book-shell,
+:root[data-ui-theme="sakura"] .gomoku-shell,
+:root[data-ui-theme="sakura"] .obs-term-shell {
+  border-radius: 17px !important;
+  background: var(--sk-paper) !important;
+  border: 1px solid var(--sk-line) !important;
+  box-shadow: var(--sk-glow-lg) !important;
+}
+
+:root[data-ui-theme="sakura"] .gb-book-header,
+:root[data-ui-theme="sakura"] .gomoku-header,
+:root[data-ui-theme="sakura"] .obs-term-header {
+  background: #193a34 !important;
+  color: #fffefa !important;
+  border-bottom: 2px solid var(--sk-brass) !important;
+  border-radius: 12px 12px 0 0;
+  padding: 12px 16px;
+}
+
+:root[data-ui-theme="sakura"] .gb-book-header .gb-book-title,
+:root[data-ui-theme="sakura"] .gomoku-header .gb-book-title,
+:root[data-ui-theme="sakura"] .obs-term-header .gb-book-title {
+  font-family: var(--sk-display);
+  letter-spacing: 0.05em;
+}
+
+:root[data-ui-theme="sakura"] .gb-book-header .gb-book-kicker,
+:root[data-ui-theme="sakura"] .gomoku-header .gb-book-kicker,
+:root[data-ui-theme="sakura"] .obs-term-header .gb-book-kicker {
+  color: #dfc793 !important;
+}
+
+:root[data-ui-theme="sakura"] .gb-book-header .btn-ghost,
+:root[data-ui-theme="sakura"] .gomoku-header .btn-ghost,
+:root[data-ui-theme="sakura"] .obs-term-header .btn-ghost {
+  background: rgba(255, 255, 255, 0.12) !important;
+  border-color: rgba(255, 255, 255, 0.2) !important;
+  color: #fffefa !important;
+}
+
+:root[data-ui-theme="sakura"] .gb-book-header .btn-ghost:hover,
+:root[data-ui-theme="sakura"] .gomoku-header .btn-ghost:hover,
+:root[data-ui-theme="sakura"] .obs-term-header .btn-ghost:hover {
+  background: var(--sk-blush) !important;
+  border-color: var(--sk-blush) !important;
+}
+
+:root[data-ui-theme="sakura"] .gb-tab-btn {
+  border-radius: 7px !important;
+}
+
+:root[data-ui-theme="sakura"] .gb-spread {
+  background: #426556;
+  border-radius: 12px;
+  box-shadow: 0 10px 25px -12px rgba(33, 46, 36, 0.25);
+}
+
+:root[data-ui-theme="sakura"] .gb-page {
+  background: #fffdf7;
+  color: #263e33;
+}
+
+:root[data-ui-theme="sakura"] .bb-draw-canvas {
+  border-radius: 8px;
+  border: 6px solid #997f5e;
+  box-shadow: inset 0 6px 20px rgba(9, 16, 16, 0.22);
+}
+
+:root[data-ui-theme="sakura"] .bb-color-btn {
+  border-radius: 50%;
+  border: 1.5px solid rgba(20, 20, 25, 0.2);
+}
+
+/* Observatory Terminal */
+:root[data-ui-theme="sakura"] .obs-now-card,
+:root[data-ui-theme="sakura"] .obs-astro-card {
+  border-radius: 13px !important;
+  background: #183b36 !important;
+  color: #fcfcf2 !important;
+  border: 1px solid rgba(173, 200, 174, 0.24) !important;
+  border-left: 3px solid #dfc793 !important;
+}
+
+:root[data-ui-theme="sakura"] .obs-day-card {
+  border-radius: 11px !important;
+  background: var(--sk-paper) !important;
+  border: 1px solid var(--sk-line) !important;
+  box-shadow: var(--sk-glow) !important;
+}
+
+:root[data-ui-theme="sakura"] .obs-day-card.today {
+  background: linear-gradient(145deg, #346958, #245245) !important;
+  color: #fffefa !important;
+  border-color: transparent !important;
+  border-top: 2px solid #f0dbaf !important;
+}
+
+/* Radio Console */
+:root[data-ui-theme="sakura"] .radio-now-card {
+  border-radius: 13px;
+  background: radial-gradient(ellipse at 50% 30%, #3d5d51, #22443a 58%, #193b33);
+  color: #fffefa;
+  border: 1px solid rgba(209, 195, 149, 0.28);
+}
+
+:root[data-ui-theme="sakura"] .radio-track-item {
+  border-radius: 10px;
+}
+
+:root[data-ui-theme="sakura"] .radio-track-item.active {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+  border-color: var(--sk-line);
+  border-left: 3px solid var(--sk-brass);
+}
+
+/* Instrument Stage Console */
+:root[data-ui-theme="sakura"] .inst-stage-dock {
+  border-radius: 15px !important;
+  background: linear-gradient(110deg, #2d4f44, #1b3e36) !important;
+  color: #fffefa !important;
+  border: 1px solid rgba(209, 195, 149, 0.26) !important;
+  border-bottom: 3px solid var(--sk-brass) !important;
+  box-shadow: var(--sk-glow-lg) !important;
+}
+
+:root[data-ui-theme="sakura"] .inst-piano-key.white {
+  border-radius: 0 0 5px 5px !important;
+  background: #fffefa !important;
+  border: 1px solid #c8cfc3 !important;
+  box-shadow: inset 0 -6px #d7d6cf !important;
+}
+
+:root[data-ui-theme="sakura"] .inst-piano-key.white.pressed {
+  background: #e6d0a0 !important;
+  color: #382e17 !important;
+}
+
+:root[data-ui-theme="sakura"] .inst-piano-key.black {
+  border-radius: 0 0 4px 4px !important;
+  background: #17241f !important;
+  box-shadow: inset 0 -6px #38453e, 0 4px 10px rgba(0, 0, 0, 0.3) !important;
+}
+
+:root[data-ui-theme="sakura"] .inst-piano-key.black.pressed {
+  background: #b99f69 !important;
+  color: #17241f !important;
+}
+
+/* ==================== 9. Web Portal Shell & Navigation ==================== */
+:root[data-ui-theme="sakura"] .portal-shell {
+  background: var(--sk-mist);
+}
+
+:root[data-ui-theme="sakura"] .portal-nav {
+  height: 62px;
+  background: var(--sk-paper);
+  border-bottom: 1px solid var(--sk-line);
+  box-shadow: 0 2px 12px rgba(21, 63, 54, 0.04);
+}
+
+:root[data-ui-theme="sakura"] .portal-logo-mondrian {
+  display: none;
+}
+
+:root[data-ui-theme="sakura"] .portal-logo-sakura {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .portal-logo-sakura .sk-sakura-mask {
+  width: 32px;
+}
+
+:root[data-ui-theme="sakura"] .portal-logo-sakura .sk-wordmark-mask {
+  width: 148px;
+}
+
+:root[data-ui-theme="sakura"] .portal-tabs {
+  height: 62px;
+}
+
+:root[data-ui-theme="sakura"] .portal-tab {
+  font-weight: 500;
+  color: var(--sk-muted);
+}
+
+:root[data-ui-theme="sakura"] .portal-tab:hover {
+  background: color-mix(in srgb, var(--sk-tint) 60%, transparent);
+  color: var(--sk-accent);
+}
+
+:root[data-ui-theme="sakura"] .portal-tab.active {
+  color: var(--sk-accent);
+  font-weight: 600;
+  background: transparent;
+}
+
+:root[data-ui-theme="sakura"] .portal-tab.active::after {
+  height: 2.5px;
+  background: var(--sk-brass);
+}
+
+/* ==================== 10. BBS Forum (Archival Collegium Surface) ==================== */
+:root[data-ui-theme="sakura"] .nga-page-head,
+:root[data-ui-theme="sakura"] .nga-toolbar,
+:root[data-ui-theme="sakura"] .nga-detail-breadcrumb {
+  border-bottom: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .nga-page-title {
+  font-family: var(--sk-display);
+  letter-spacing: 0.04em;
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .nga-page-title::before {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--sk-brass);
+}
+
+:root[data-ui-theme="sakura"] .nga-icon-btn,
+:root[data-ui-theme="sakura"] .nga-primary-btn,
+:root[data-ui-theme="sakura"] .nga-ghost-btn,
+:root[data-ui-theme="sakura"] .nga-back-btn,
+:root[data-ui-theme="sakura"] .nga-mod-btn,
+:root[data-ui-theme="sakura"] .nga-danger-btn,
+:root[data-ui-theme="sakura"] .nga-clear-btn,
+:root[data-ui-theme="sakura"] .nga-tab,
+:root[data-ui-theme="sakura"] .nga-search-input,
+:root[data-ui-theme="sakura"] .nga-like-btn,
+:root[data-ui-theme="sakura"] .nga-rep-pill,
+:root[data-ui-theme="sakura"] .nga-detail-count {
+  border-radius: 8px;
+  border-width: 1px;
+}
+
+:root[data-ui-theme="sakura"] .nga-tab.active {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+  border-color: color-mix(in srgb, var(--sk-accent) 28%, var(--sk-line));
+}
+
+:root[data-ui-theme="sakura"] .nga-table-card,
+:root[data-ui-theme="sakura"] .nga-floors-card,
+:root[data-ui-theme="sakura"] .nga-empty-card,
+:root[data-ui-theme="sakura"] .nga-reply-card {
+  border-radius: 14px;
+  border: 1px solid var(--sk-line);
+  border-top: 2px solid var(--sk-brass);
+  box-shadow: var(--sk-glow);
+}
+
+:root[data-ui-theme="sakura"] .nga-thead {
+  border-bottom: 1px solid var(--sk-line);
+  background: var(--sk-mist);
+}
+
+:root[data-ui-theme="sakura"] .nga-row:hover {
+  background: color-mix(in srgb, var(--sk-mist) 68%, transparent);
+}
+
+:root[data-ui-theme="sakura"] .nga-rep-pill.is-pinned,
+:root[data-ui-theme="sakura"] .nga-tag.feat {
+  border-radius: 6px;
+  background: #f5ecda;
+  color: #765729;
+  border-color: rgba(158, 123, 62, 0.35);
+}
+
+:root[data-ui-theme="sakura"].dark .nga-rep-pill.is-pinned,
+:root[data-ui-theme="sakura"].dark .nga-tag.feat {
+  background: rgba(203, 173, 118, 0.2);
+  color: #e4cc9a;
+  border-color: rgba(203, 173, 118, 0.38);
+}
+
+:root[data-ui-theme="sakura"] .nga-tag.pin {
+  border-radius: 6px;
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+}
+
+:root[data-ui-theme="sakura"] .nga-floor-avatar {
+  border-radius: 50%;
+  border: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .bbs-compose-dialog::backdrop {
+  background: rgba(17, 47, 41, 0.42);
+  backdrop-filter: blur(5px);
+}
+
+:root[data-ui-theme="sakura"] .bbs-modal-panel {
+  border-radius: 17px;
+  border: 1px solid var(--sk-line);
+  border-top: 3px solid var(--sk-brass);
+  box-shadow: var(--sk-glow-lg);
+}
+
+:root[data-ui-theme="sakura"] .bbs-modal-head {
+  background: var(--sk-paper);
+  border-bottom: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .bbs-modal-title {
+  font-family: var(--sk-display);
+  letter-spacing: 0.04em;
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .bbs-modal-close {
+  border-radius: 8px;
+  border-width: 1px;
+}
+
+/* ==================== 11. Contacts & DM Workspace ==================== */
+:root[data-ui-theme="sakura"] .contacts-page-head {
+  border-bottom: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .contacts-page-title {
+  font-family: var(--sk-display);
+  letter-spacing: 0.04em;
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .contacts-page-title::before {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--sk-brass);
+}
+
+:root[data-ui-theme="sakura"] .contacts-online-pill {
+  border-radius: 999px;
+  background: var(--sk-tint);
+  border: 1px solid var(--sk-line);
+  color: var(--sk-accent);
+}
+
+:root[data-ui-theme="sakura"] .contacts-online-dot {
+  border-radius: 50%;
+  background: #52946e;
+}
+
+:root[data-ui-theme="sakura"] .contacts-list-pane {
+  border-right: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .contacts-search-input,
+:root[data-ui-theme="sakura"] .contacts-filter-pill {
+  border-radius: 8px;
+  border-width: 1px;
+}
+
+:root[data-ui-theme="sakura"] .contacts-filter-pill.active {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+  border-color: color-mix(in srgb, var(--sk-accent) 28%, var(--sk-line));
+}
+
+:root[data-ui-theme="sakura"] .contact-row.active {
+  background: var(--sk-tint);
+  box-shadow: inset 3px 0 0 var(--sk-brass);
+}
+
+:root[data-ui-theme="sakura"] .contact-avatar,
+:root[data-ui-theme="sakura"] .cd-avatar {
+  border-radius: 50%;
+}
+
+:root[data-ui-theme="sakura"] .dm-bubble {
+  border-radius: 12px 12px 12px 3px;
+  border: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .dm-bubble.mine,
+:root[data-ui-theme="sakura"] .dm-row.mine .dm-bubble {
+  border-radius: 12px 12px 3px 12px;
+  background: var(--sk-forest);
+  color: #fffefa;
+  border-color: transparent;
+}
+
+/* ==================== 12. Profile Dossier (Brass Filigree Frame) ==================== */
+:root[data-ui-theme="sakura"] .dossier-card {
+  border-radius: 15px;
+  border: 1px solid var(--sk-line);
+  border-top: 2px solid var(--sk-brass);
+  box-shadow: var(--sk-glow);
+}
+
+:root[data-ui-theme="sakura"] .dossier-card.portrait-card {
+  border-top-color: var(--sk-forest);
+}
+
+:root[data-ui-theme="sakura"] .dossier-name {
+  font-family: var(--sk-display);
+  font-size: 22px;
+  letter-spacing: 0.08em;
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .dossier-tag {
+  border-radius: 6px;
+  background: var(--sk-mist);
+  border: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .status-pill {
+  border-radius: 999px;
+  border-width: 1px;
+}
+
+:root[data-ui-theme="sakura"] .status-pill.online {
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+  border-color: color-mix(in srgb, var(--sk-accent) 30%, var(--sk-line));
+}
+
+:root[data-ui-theme="sakura"] .status-dot {
+  border-radius: 50%;
+}
+
+:root[data-ui-theme="sakura"] .status-pill.online .status-dot {
+  background: #52946e;
+}
+
+:root[data-ui-theme="sakura"] .dossier-portrait-wrap {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 28px 22px;
+  background: linear-gradient(135deg, #dbe3d5, #eae9dc 64%, #e5dbc6);
+}
+
+:root[data-ui-theme="sakura"].dark .dossier-portrait-wrap {
+  background: linear-gradient(135deg, #243f36, #395046 64%, #4d5544);
+}
+
+:root[data-ui-theme="sakura"] .dossier-portrait-wrap::before {
+  content: "";
+  position: absolute;
+  inset: 14px;
+  border: 1px solid rgba(156, 129, 71, 0.42);
+  pointer-events: none;
+  z-index: 0;
+}
+
+:root[data-ui-theme="sakura"] .dossier-portrait-wrap::after {
+  content: "";
+  position: absolute;
+  inset: 18px;
+  border: 1px solid rgba(156, 129, 71, 0.18);
+  pointer-events: none;
+  z-index: 0;
+}
+
+:root[data-ui-theme="sakura"] .dossier-portrait-img {
+  position: relative;
+  z-index: 1;
+  border: 7px solid #fffdf6;
+  outline: 1px solid rgba(173, 157, 113, 0.45);
+  outline-offset: 4px;
+  box-shadow: 0 14px 25px rgba(55, 55, 34, 0.14);
+}
+
+/* ==================== 13. VR Campus Resources & Admin Console ==================== */
+:root[data-ui-theme="sakura"] .res-title {
+  font-family: var(--sk-display);
+  font-size: 24px;
+  letter-spacing: 0.05em;
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .res-card {
+  border-radius: 15px;
+  border: 1px solid var(--sk-line);
+  border-top: 3px solid var(--sk-forest);
+  box-shadow: var(--sk-glow);
+}
+
+:root[data-ui-theme="sakura"] .res-icon {
+  border-radius: 11px;
+  background: linear-gradient(140deg, #305849, #1c4338);
+}
+
+:root[data-ui-theme="sakura"] .res-icon.android {
+  background: linear-gradient(145deg, #546862, #3b524c);
+  color: #fffefa;
+}
+
+:root[data-ui-theme="sakura"] .res-filename {
+  border-radius: 7px;
+  background: var(--sk-mist);
+  border: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .admin-sidebar {
+  border-right: 1px solid var(--sk-line);
+}
+
+:root[data-ui-theme="sakura"] .admin-role-tag {
+  border-radius: 6px;
+}
+
+:root[data-ui-theme="sakura"] .admin-user-row.active {
+  background: var(--sk-tint);
+  border-left-color: var(--sk-brass);
+}
+
+/* ==================== 14. Portal Settings View (Sakura Enhancements) ==================== */
+:root[data-ui-theme="sakura"] .pset-title {
+  font-family: var(--sk-display);
+  letter-spacing: 0.05em;
+  color: var(--sk-pine);
+}
+
+:root[data-ui-theme="sakura"] .pset-card,
+:root[data-ui-theme="sakura"] .pset-theme-card {
+  border-radius: 15px;
+  border: 1px solid var(--sk-line);
+  box-shadow: var(--sk-glow);
+}
+
+:root[data-ui-theme="sakura"] .pset-theme-card.active {
+  border-color: var(--sk-forest);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sk-brass) 45%, transparent), var(--sk-glow);
+}
+
+:root[data-ui-theme="sakura"] .pset-badge {
+  border-radius: 999px;
+  background: var(--sk-tint);
+  color: var(--sk-accent);
+  border-color: transparent;
+}
+
+:root[data-ui-theme="sakura"] .pset-swatch {
+  border-radius: 50%;
+}
+
+:root[data-ui-theme="sakura"] .pset-seg {
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--sk-ink) 6%, var(--sk-paper));
+  border-color: transparent;
+}
+
+:root[data-ui-theme="sakura"] .pset-seg-btn {
+  border-radius: 7px;
+}
+
+:root[data-ui-theme="sakura"] .pset-seg-btn.active {
+  background: var(--sk-paper);
+  color: var(--sk-accent);
+  box-shadow: 0 1px 5px rgba(28, 66, 41, 0.16);
+}
+
+
+/* ==================== Sakura Login Footer Actions & Subpages ==================== */
+.sk-footer-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--sk-line);
+}
+
+.sk-footer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--sk-line);
+  background: transparent;
+  color: var(--sk-muted);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.sk-footer-btn:hover {
+  color: var(--sk-accent);
+  border-color: var(--sk-accent);
+  background: color-mix(in srgb, var(--sk-accent) 7%, transparent);
+}
+
+.ml-subpage.is-sakura .ml-sub-back,
+.ml-subpage.is-sakura .ml-sub-btn-ghost,
+.ml-subpage.is-sakura .ml-sub-btn-primary,
+.ml-subpage.is-sakura .ml-theme-option,
+.ml-subpage.is-sakura .ml-mode-row,
+.ml-subpage.is-sakura .ml-mode-seg {
+  border-radius: 10px;
+}
+
+:root[data-ui-theme="sakura"] .portal-theme-popover,
+:root[data-ui-theme="sakura"] .ptp-theme-card,
+:root[data-ui-theme="sakura"] .ptp-seg,
+:root[data-ui-theme="sakura"] .ps-menu-row,
+:root[data-ui-theme="sakura"] .ps-menu-icon,
+:root[data-ui-theme="sakura"] .ps-theme-card,
+:root[data-ui-theme="sakura"] .band-tab-btn,
+:root[data-ui-theme="sakura"] .band-room-card,
+:root[data-ui-theme="sakura"] .band-slot-card,
+:root[data-ui-theme="sakura"] .band-chart-card,
+:root[data-ui-theme="sakura"] .band-upload-box,
+:root[data-ui-theme="sakura"] .band-upload-preview,
+:root[data-ui-theme="sakura"] .cassette-deck-window,
+:root[data-ui-theme="sakura"] .cassette-item,
+:root[data-ui-theme="sakura"] .radio-album-shelf,
+:root[data-ui-theme="sakura"] .radio-queue-panel,
+:root[data-ui-theme="sakura"] .radio-player-footer,
+:root[data-ui-theme="sakura"] .emoji-inline-drawer {
+  border-radius: 10px;
+}
+
+
+/* ==================== Sakura Landscape Mobile Login ==================== */
+@media (orientation: landscape) and (max-height: 540px) {
+  .sk-login-page {
+    padding: 10px 18px 14px !important;
+    min-height: 100vh;
+    overflow-y: auto;
+  }
+
+  .sk-login-header {
+    margin-bottom: 6px;
+  }
+
+  .sk-lockup .sk-sakura-mask {
+    width: 26px;
+    height: 26px;
+  }
+
+  .sk-wordmark-mask {
+    width: 145px;
+  }
+
+  .sk-login-grid {
+    grid-template-columns: 0.78fr 1.22fr !important;
+    gap: 18px !important;
+    align-items: center;
+  }
+
+  .sk-mark-box {
+    width: min(176px, 44vh) !important;
+    height: min(176px, 44vh) !important;
+  }
+
+  .sk-coordinates {
+    margin-top: 8px;
+    font-size: 10.5px;
+  }
+
+  .sk-form-shell {
+    width: 100% !important;
+    max-width: 410px;
+  }
+
+  .sk-ticket {
+    padding: 16px 20px 14px !important;
+  }
+
+  .sk-ticket h1 {
+    font-size: 20px !important;
+    margin: 2px 0 10px !important;
+  }
+
+  .sk-field {
+    margin-bottom: 8px !important;
+    font-size: 12px !important;
+  }
+
+  .sk-entry input {
+    padding: 7px 0 !important;
+    font-size: 13px !important;
+  }
+
+  .sk-admit-btn {
+    padding: 9px 14px !important;
+    margin-top: 6px !important;
+  }
+
+  .sk-footer-actions {
+    margin-top: 10px;
+    padding-top: 10px;
+  }
+}

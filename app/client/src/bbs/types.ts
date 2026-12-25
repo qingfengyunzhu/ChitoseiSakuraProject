@@ -9,6 +9,7 @@ export interface BbsPost {
   isAnonymous: boolean;
   authorName: string;
   authorCharName: string;
+  authorAvatarUrl?: string;
   isMine: boolean;
   canDelete: boolean;
   canModerate: boolean;
@@ -29,6 +30,7 @@ export interface BbsReply {
   isAnonymous: boolean;
   authorName: string;
   authorCharName: string;
+  authorAvatarUrl?: string;
   isMine: boolean;
   canDelete: boolean;
   createdAt: number;

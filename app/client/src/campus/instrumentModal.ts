@@ -1,5 +1,15 @@
-import type { InstrumentKind } from "../types";
+import { fetchBandChartDetail, fetchBandCharts, saveCassetteTape } from "../api";
+import type {
+  BandChartData,
+  BandChartNote,
+  BandChartSummary,
+  BandChartTrack,
+  CassetteColor,
+  InstrumentKind,
+  RecordedNoteEvent,
+} from "../types";
 import { flatIcon, instrumentFlatIcon } from "../ui/flatIcons";
+import { buildBuiltinStarterChart, remapChartTrackInstrument } from "./midiChart";
 
 function escapeHtml(s: string): string {
   return s
@@ -547,6 +557,106 @@ export function resetInstrumentBindings(instrument?: InstrumentKind): void {
   saveStoredKeybinds(all);
 }
 
+/**
+ * Renders the exact visual instrument keyboard/fretboard/drum-kit HTML
+ * for interactive keybinding customization (Phone Settings -> 演奏).
+ */
+export function renderInstrumentKeybindBoardHtml(
+  instrument: InstrumentKind,
+  listeningActionId: string | null = null,
+): string {
+  const capFor = (actionId: string) =>
+    listeningActionId === actionId ? "请按键" : getInstrumentBindingLabel(instrument, actionId);
+  const listenCls = (actionId: string) => (listeningActionId === actionId ? " listening" : "");
+
+  if (instrument === "piano") {
+    const whites = PIANO_KEYS.filter((k) => !k.isBlack);
+    const blacks = PIANO_KEYS.filter((k) => k.isBlack);
+    const whitePct = 100 / whites.length;
+    return `
+      <div class="inst-piano-wrap inst-rebind-piano">
+        <div class="inst-piano-whites">
+          ${whites
+            .map(
+              (k) => `
+            <button class="inst-white-key${listenCls(k.id)}" data-rebind-id="${k.id}" data-rebind-label="${escapeHtml(k.displayName)}" type="button">
+              <span class="inst-k-note">${k.noteBase}</span>
+              <span class="inst-k-cap">${escapeHtml(capFor(k.id))}</span>
+            </button>
+          `,
+            )
+            .join("")}
+        </div>
+        <div class="inst-piano-blacks">
+          ${blacks
+            .map((k) => {
+              const leftPct = (k.whiteIndex + 0.67) * whitePct;
+              return `
+                <button class="inst-black-key${listenCls(k.id)}" data-rebind-id="${k.id}" data-rebind-label="${escapeHtml(k.displayName)}" style="left:${leftPct.toFixed(3)}%; width:${(whitePct * 0.66).toFixed(3)}%;" type="button">
+                  <span class="inst-k-cap">${escapeHtml(capFor(k.id))}</span>
+                </button>
+              `;
+            })
+            .join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  if (instrument === "guitar") {
+    return `
+      <div class="inst-guitar-wrap">
+        <div class="inst-guitar-chords">
+          <span class="inst-section-tag">和弦扫弦</span>
+          ${GUITAR_CHORDS.map(
+            (c) => `
+            <button class="inst-chord-btn${listenCls(c.id)}" data-rebind-id="${c.id}" data-rebind-label="和弦 ${escapeHtml(c.name)}" type="button">
+              <span class="inst-chord-name">${c.name}</span>
+              <span class="inst-k-cap">${escapeHtml(capFor(c.id))}</span>
+            </button>
+          `,
+          ).join("")}
+          <button class="inst-chord-btn strum${listenCls("gc_strum")}" data-rebind-id="gc_strum" data-rebind-label="再次扫弦" type="button">
+            <span class="inst-chord-name">扫弦</span>
+            <span class="inst-k-cap">${escapeHtml(capFor("gc_strum"))}</span>
+          </button>
+        </div>
+        <div class="inst-guitar-strings" aria-hidden="true">
+          ${[0, 1, 2, 3, 4, 5]
+            .map((i) => `<div class="inst-gstring" style="height:${1 + i * 0.35}px;"></div>`)
+            .join("")}
+        </div>
+        <div class="inst-guitar-notes">
+          ${GUITAR_SINGLE_NOTES.map(
+            (n) => `
+            <button class="inst-gnote-btn${listenCls(n.id)}" data-rebind-id="${n.id}" data-rebind-label="单音 ${escapeHtml(n.label)}" type="button">
+              <span class="inst-gnote-lbl">${n.label}</span>
+              <span class="inst-k-cap">${escapeHtml(capFor(n.id))}</span>
+            </button>
+          `,
+          ).join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  const topRow = DRUM_PADS.filter((p) => p.row === "top");
+  const bottomRow = DRUM_PADS.filter((p) => p.row === "bottom");
+  const renderPad = (p: DrumPadSpec) => `
+    <button class="inst-drum-pad accent-${p.accent}${listenCls(p.id)}" data-rebind-id="${p.id}" data-rebind-label="${escapeHtml(p.name)} (${escapeHtml(p.sub)})" type="button">
+      <span class="inst-drum-name">${p.name}</span>
+      <span class="inst-drum-sub">${p.sub}</span>
+      <span class="inst-k-cap">${escapeHtml(capFor(p.id))}</span>
+    </button>
+  `;
+  return `
+    <div class="inst-drum-wrap">
+      <div class="inst-drum-row">${topRow.map(renderPad).join("")}</div>
+      <div class="inst-drum-row">${bottomRow.map(renderPad).join("")}</div>
+    </div>
+  `;
+}
+
 // ============================================================================
 // Floating Bottom-Docked Instrument Performance Console
 // ============================================================================
@@ -554,19 +664,97 @@ export interface InstrumentModalController {
   close: () => void;
 }
 
+export interface BandPerformanceSession {
+  chart: BandChartData;
+  trackIndex: number;
+  speed: number;
+  startAt: number;
+  backingAutoPlay: boolean;
+  claimedTrackIndices: number[];
+  onFinish?: () => void;
+}
+
 export function openInstrumentModal(opts: {
   rootEl: HTMLElement;
   instrument: InstrumentKind;
   roomName: string;
+  roomKey?: string;
+  bandSession?: BandPerformanceSession;
   onPlayNote: (instrument: InstrumentKind, noteId: string, freq: number) => void;
+  onToast?: (msg: string, ms?: number) => void;
   onClose: () => void;
 }): InstrumentModalController {
-  const { rootEl, instrument, roomName, onPlayNote, onClose } = opts;
+  const {
+    rootEl,
+    instrument,
+    roomName,
+    roomKey = "",
+    bandSession,
+    onPlayNote,
+    onToast,
+    onClose,
+  } = opts;
 
   let closed = false;
   let octaveOffset = 0; // -1, 0, +1
   let lastChord: GuitarChordSpec = GUITAR_CHORDS[0];
   let recentNotes: string[] = [];
+
+  // ==================== Discussion 04: Event-Stream Recording State ====================
+  let isRecording = false;
+  let recordAnchorPerf = 0;
+  let recordedEvents: RecordedNoteEvent[] = [];
+  let pendingTapeEvents: RecordedNoteEvent[] | null = null;
+  let pendingTapeDurationMs = 0;
+  let selectedTapeColor: CassetteColor = "classic_blue";
+  let savingTape = false;
+
+  // ==================== Discussion 03 & 04: Falling-Note Rhythm & Follow-Wait State ====================
+  interface RuntimeChartNote extends BandChartNote {
+    hit: boolean;
+    missed: boolean;
+  }
+  interface RuntimeBackingEvent {
+    tMs: number;
+    instrument: InstrumentKind;
+    noteId: string;
+    freq: number;
+    played: boolean;
+  }
+  interface RhythmRuntime {
+    chart: BandChartData;
+    track: BandChartTrack;
+    notes: RuntimeChartNote[];
+    backing: RuntimeBackingEvent[];
+    speed: number;
+    waitMode: boolean;
+    backingAutoPlay: boolean;
+    songMs: number;
+    lastPerf: number;
+    pausedForWait: boolean;
+    finished: boolean;
+    perfect: number;
+    good: number;
+    miss: number;
+    combo: number;
+    maxCombo: number;
+    lastJudge: { text: string; color: string; at: number } | null;
+    isBand: boolean;
+    finishReported: boolean;
+  }
+
+  let rhythm: RhythmRuntime | null = null;
+  let rhythmRafId: number | null = null;
+  let chartPickerOpen = false;
+  let chartListLoaded = false;
+  let chartSummaries: BandChartSummary[] = [];
+  let pickerSelectedChartId = "";
+  let pickerLoadedChart: BandChartData | null = null;
+  let pickerTrackIndex = 0;
+  let pickerSpeed = 1.0;
+  let pickerWaitMode = false;
+  let pickerBacking = true;
+  let highlightedWaitIds = new Set<string>();
 
   const titleMeta =
     instrument === "piano"
@@ -599,6 +787,90 @@ export function openInstrumentModal(opts: {
     }
   };
 
+  const getPadDomId = (inst: InstrumentKind, noteId: string): string => {
+    if (inst === "piano") return `inst-pk-${noteId}`;
+    if (inst === "guitar") {
+      return noteId.startsWith("ch_") ? `inst-gc-${noteId}` : `inst-gn-${noteId}`;
+    }
+    return `inst-dp-${noteId}`;
+  };
+
+  const updateWaitHighlights = (nextIds: Set<string>) => {
+    for (const oldId of highlightedWaitIds) {
+      if (!nextIds.has(oldId)) {
+        document.getElementById(getPadDomId(instrument, oldId))?.classList.remove("inst-wait-hint");
+      }
+    }
+    for (const id of nextIds) {
+      if (!highlightedWaitIds.has(id)) {
+        document.getElementById(getPadDomId(instrument, id))?.classList.add("inst-wait-hint");
+      }
+    }
+    highlightedWaitIds = nextIds;
+  };
+
+  const clearWaitHighlights = () => {
+    updateWaitHighlights(new Set());
+  };
+
+  const recordAndJudgeNote = (inst: InstrumentKind, noteId: string, freq: number) => {
+    // 1) Event-stream recording
+    if (isRecording) {
+      const nowPerf = performance.now();
+      if (recordedEvents.length === 0) recordAnchorPerf = nowPerf;
+      const tMs = Math.max(0, Math.round(nowPerf - recordAnchorPerf));
+      if (recordedEvents.length < 3000) {
+        recordedEvents.push({ tMs, instrument: inst, noteId, freq });
+        const cntEl = document.getElementById("inst-rec-count");
+        if (cntEl) cntEl.textContent = `${recordedEvents.length} 音`;
+      }
+    }
+
+    // 2) Rhythm / Follow-Chart hit evaluation
+    if (!rhythm || rhythm.finished || inst !== instrument) return;
+    const nowSong = rhythm.songMs;
+
+    if (rhythm.waitMode) {
+      // In Follow-Wait mode, accept any unhit note within [-120ms, +380ms] of current frozen/active songMs
+      const target = rhythm.notes.find(
+        (n) => !n.hit && !n.missed && n.noteId === noteId && n.tMs >= nowSong - 180 && n.tMs <= nowSong + 380,
+      );
+      if (target) {
+        target.hit = true;
+        rhythm.perfect += 1;
+        rhythm.combo += 1;
+        if (rhythm.combo > rhythm.maxCombo) rhythm.maxCombo = rhythm.combo;
+        rhythm.lastJudge = { text: "GREAT", color: "#4ade80", at: performance.now() };
+      }
+      return;
+    }
+
+    // Standard / Band rhythm timing window
+    let best: RuntimeChartNote | null = null;
+    let bestAbs = 9999;
+    for (const n of rhythm.notes) {
+      if (n.hit || n.missed) continue;
+      if (n.noteId !== noteId) continue;
+      const diff = Math.abs(n.tMs - nowSong);
+      if (diff <= 240 && diff < bestAbs) {
+        bestAbs = diff;
+        best = n;
+      }
+    }
+    if (best) {
+      best.hit = true;
+      rhythm.combo += 1;
+      if (rhythm.combo > rhythm.maxCombo) rhythm.maxCombo = rhythm.combo;
+      if (bestAbs <= 105) {
+        rhythm.perfect += 1;
+        rhythm.lastJudge = { text: "PERFECT", color: "#facc15", at: performance.now() };
+      } else {
+        rhythm.good += 1;
+        rhythm.lastJudge = { text: "GOOD", color: "#38bdf8", at: performance.now() };
+      }
+    }
+  };
+
   const triggerPianoKey = (k: PianoKeySpec) => {
     const baseMidi = 60 + octaveOffset * 12; // C4 default
     const midi = baseMidi + k.semitone;
@@ -608,6 +880,7 @@ export function openInstrumentModal(opts: {
     onPlayNote("piano", k.id, freq);
     flashPad(`inst-pk-${k.id}`, 190);
     pushTicker(`${k.noteBase}${oct}`);
+    recordAndJudgeNote("piano", k.id, freq);
   };
 
   const triggerGuitarChord = (ch: GuitarChordSpec) => {
@@ -619,6 +892,7 @@ export function openInstrumentModal(opts: {
     flashPad(`inst-gc-${ch.id}`, 220);
     vibrateGuitarStrings([0, 1, 2, 3, 4, 5]);
     pushTicker(`${ch.name}和弦`);
+    recordAndJudgeNote("guitar", ch.id, shifted[0]);
   };
 
   const triggerGuitarNote = (n: GuitarNoteSpec) => {
@@ -629,6 +903,7 @@ export function openInstrumentModal(opts: {
     flashPad(`inst-gn-${n.id}`, 180);
     vibrateGuitarStrings([n.stringIdx]);
     pushTicker(n.label);
+    recordAndJudgeNote("guitar", n.id, freq);
   };
 
   const triggerDrumPad = (pad: DrumPadSpec) => {
@@ -636,11 +911,371 @@ export function openInstrumentModal(opts: {
     onPlayNote("drum", pad.id, 0);
     flashPad(`inst-dp-${pad.id}`, 150);
     pushTicker(pad.name);
+    recordAndJudgeNote("drum", pad.id, 0);
+  };
+
+  const stopRhythm = () => {
+    if (rhythmRafId !== null) {
+      window.cancelAnimationFrame(rhythmRafId);
+      rhythmRafId = null;
+    }
+    rhythm = null;
+    clearWaitHighlights();
+    const wrap = document.getElementById("inst-rhythm-stage");
+    if (wrap) wrap.style.display = "none";
+  };
+
+  const getLaneXAndWidth = (
+    noteId: string,
+    width: number,
+  ): { x: number; w: number; color: string; cap: string } => {
+    if (instrument === "piano") {
+      const k = PIANO_KEYS.find((p) => p.id === noteId) || PIANO_KEYS[0];
+      const whiteW = width / 15;
+      if (k.isBlack) {
+        return {
+          x: (k.whiteIndex + 0.67) * whiteW,
+          w: whiteW * 0.66,
+          color: "#f59e0b",
+          cap: getInstrumentBindingLabel("piano", k.id),
+        };
+      }
+      return {
+        x: k.whiteIndex * whiteW + 2,
+        w: whiteW - 4,
+        color: "#60a5fa",
+        cap: getInstrumentBindingLabel("piano", k.id),
+      };
+    }
+    if (instrument === "guitar") {
+      const idx = Math.max(0, GUITAR_SINGLE_NOTES.findIndex((n) => n.id === noteId));
+      const laneW = width / GUITAR_SINGLE_NOTES.length;
+      return {
+        x: idx * laneW + 2,
+        w: laneW - 4,
+        color: "#fb923c",
+        cap: getInstrumentBindingLabel("guitar", GUITAR_SINGLE_NOTES[idx]?.id || "gn0"),
+      };
+    }
+    const dIdx = Math.max(0, DRUM_PADS.findIndex((p) => p.id === noteId));
+    const laneW = width / DRUM_PADS.length;
+    const pad = DRUM_PADS[dIdx] || DRUM_PADS[0];
+    const col =
+      pad.accent === "kick"
+        ? "#ef4444"
+        : pad.accent === "cymbal"
+          ? "#eab308"
+          : pad.accent === "snare"
+            ? "#38bdf8"
+            : "#a78bfa";
+    return {
+      x: dIdx * laneW + 4,
+      w: laneW - 8,
+      color: col,
+      cap: getInstrumentBindingLabel("drum", pad.id),
+    };
+  };
+
+  const renderRhythmCanvas = (r: RhythmRuntime, nowPerf: number) => {
+    const canvas = document.getElementById("inst-chart-canvas") as HTMLCanvasElement | null;
+    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const rect = canvas.getBoundingClientRect();
+    const cssW = Math.max(320, Math.round(rect.width || 720));
+    const cssH = Math.max(120, Math.round(rect.height || 156));
+    if (canvas.width !== Math.round(cssW * dpr) || canvas.height !== Math.round(cssH * dpr)) {
+      canvas.width = Math.round(cssW * dpr);
+      canvas.height = Math.round(cssH * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+
+    ctx.save();
+    ctx.scale(dpr, dpr);
+
+    // Dark stage background
+    ctx.fillStyle = "#111622";
+    ctx.fillRect(0, 0, cssW, cssH);
+
+    // Subtle vertical lane dividers
+    const laneCount = instrument === "piano" ? 15 : instrument === "guitar" ? 15 : DRUM_PADS.length;
+    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.lineWidth = 1;
+    for (let i = 1; i < laneCount; i++) {
+      const lx = (i / laneCount) * cssW;
+      ctx.beginPath();
+      ctx.moveTo(lx, 0);
+      ctx.lineTo(lx, cssH);
+      ctx.stroke();
+    }
+
+    const hitY = cssH - 24;
+    const lookAheadMs = 2200 / Math.max(0.5, r.speed);
+
+    // Hit line glow
+    ctx.fillStyle = r.pausedForWait ? "rgba(250, 204, 21, 0.25)" : "rgba(96, 165, 250, 0.16)";
+    ctx.fillRect(0, hitY - 5, cssW, 10);
+    ctx.strokeStyle = r.pausedForWait ? "#facc15" : "#60a5fa";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, hitY);
+    ctx.lineTo(cssW, hitY);
+    ctx.stroke();
+
+    // Draw approaching notes
+    for (const n of r.notes) {
+      if (n.hit) continue;
+      const dt = n.tMs - r.songMs;
+      if (dt > lookAheadMs + 200 || dt < -280) continue;
+      const yBottom = hitY - (dt / lookAheadMs) * (hitY - 10);
+      const barH = Math.max(16, Math.min(54, (n.durMs / lookAheadMs) * (hitY - 10)));
+      const yTop = yBottom - barH;
+      const lane = getLaneXAndWidth(n.noteId, cssW);
+
+      ctx.globalAlpha = n.missed ? 0.35 : 0.95;
+      ctx.fillStyle = n.missed ? "#64748b" : lane.color;
+      ctx.beginPath();
+      ctx.roundRect(lane.x, yTop, lane.w, barH, 4);
+      ctx.fill();
+
+      // Keycap hint inside note bar
+      ctx.fillStyle = "#0b101a";
+      ctx.font = "700 11px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(lane.cap, lane.x + lane.w * 0.5, yBottom - 8);
+    }
+    ctx.globalAlpha = 1;
+
+    // 3-2-1 Countdown overlay before songMs reaches 0
+    if (r.songMs < 0) {
+      const secLeft = Math.ceil(-r.songMs / (1000 * r.speed));
+      ctx.fillStyle = "rgba(10, 14, 24, 0.55)";
+      ctx.fillRect(0, 0, cssW, cssH);
+      ctx.fillStyle = "#facc15";
+      ctx.font = "800 44px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(secLeft > 0 ? String(secLeft) : "GO!", cssW * 0.5, cssH * 0.45);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "600 13px system-ui, sans-serif";
+      ctx.fillText(
+        r.isBand ? "乐队合奏倒计时 · 准备按对应键位" : "跟弹准备中...",
+        cssW * 0.5,
+        cssH * 0.76,
+      );
+    } else if (r.pausedForWait) {
+      ctx.fillStyle = "#fde047";
+      ctx.font = "700 12px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText("⏸ 跟弹等待：请按下高亮键位继续", cssW * 0.5, 16);
+    } else if (r.finished) {
+      const total = r.notes.length || 1;
+      const acc = Math.round(((r.perfect + r.good * 0.7) / total) * 100);
+      ctx.fillStyle = "rgba(10, 14, 24, 0.78)";
+      ctx.fillRect(0, 0, cssW, cssH);
+      ctx.fillStyle = "#4ade80";
+      ctx.font = "800 22px system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(`演奏完成！准确率 ${acc}% · 最大连击 ${r.maxCombo}`, cssW * 0.5, cssH * 0.44);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "500 12.5px system-ui, sans-serif";
+      ctx.fillText(
+        `PERFECT ${r.perfect}  ·  GOOD ${r.good}  ·  MISS ${r.miss}`,
+        cssW * 0.5,
+        cssH * 0.68,
+      );
+    }
+
+    // Floating judgement badge
+    if (r.lastJudge && nowPerf - r.lastJudge.at < 650) {
+      const prog = (nowPerf - r.lastJudge.at) / 650;
+      ctx.globalAlpha = 1 - prog;
+      ctx.fillStyle = r.lastJudge.color;
+      ctx.font = "800 16px system-ui, sans-serif";
+      ctx.textAlign = "right";
+      ctx.fillText(
+        r.combo >= 2 ? `${r.lastJudge.text}  ${r.combo} COMBO` : r.lastJudge.text,
+        cssW - 14,
+        22 - prog * 8,
+      );
+      ctx.globalAlpha = 1;
+    }
+
+    // Top-left status text
+    const pct = r.chart.durationMs > 0 ? Math.max(0, Math.min(100, Math.round((r.songMs / r.chart.durationMs) * 100))) : 0;
+    ctx.fillStyle = "rgba(226, 232, 240, 0.86)";
+    ctx.font = "600 11.5px system-ui, sans-serif";
+    ctx.textAlign = "left";
+    ctx.fillText(
+      `${r.chart.title} · ${r.track.name} (${r.speed}x) · ${pct}%`,
+      10,
+      16,
+    );
+
+    ctx.restore();
+  };
+
+  const startRhythmRuntime = (params: {
+    chart: BandChartData;
+    trackIndex: number;
+    speed: number;
+    waitMode: boolean;
+    backingAutoPlay: boolean;
+    startDelayMs: number;
+    isBand: boolean;
+    claimedTrackIndices?: number[];
+  }) => {
+    stopRhythm();
+    const {
+      chart,
+      trackIndex,
+      speed,
+      waitMode,
+      backingAutoPlay,
+      startDelayMs,
+      isBand,
+      claimedTrackIndices = [trackIndex],
+    } = params;
+
+    const rawTrack =
+      chart.tracks.find((t) => t.trackIndex === trackIndex) || chart.tracks[0];
+    if (!rawTrack) return;
+
+    const mappedTrack =
+      rawTrack.instrument === instrument
+        ? rawTrack
+        : remapChartTrackInstrument(rawTrack, instrument);
+
+    const runtimeNotes: RuntimeChartNote[] = mappedTrack.notes.map((n) => ({
+      ...n,
+      hit: false,
+      missed: false,
+    }));
+
+    const backing: RuntimeBackingEvent[] = [];
+    if (backingAutoPlay) {
+      const claimedSet = new Set(claimedTrackIndices);
+      for (const tr of chart.tracks) {
+        if (claimedSet.has(tr.trackIndex)) continue;
+        for (const n of tr.notes) {
+          backing.push({
+            tMs: n.tMs,
+            instrument: tr.instrument,
+            noteId: n.noteId,
+            freq: n.freq,
+            played: false,
+          });
+        }
+      }
+      backing.sort((a, b) => a.tMs - b.tMs);
+    }
+
+    const nowPerf = performance.now();
+    rhythm = {
+      chart,
+      track: mappedTrack,
+      notes: runtimeNotes,
+      backing,
+      speed,
+      waitMode,
+      backingAutoPlay,
+      songMs: -startDelayMs * speed,
+      lastPerf: nowPerf,
+      pausedForWait: false,
+      finished: false,
+      perfect: 0,
+      good: 0,
+      miss: 0,
+      combo: 0,
+      maxCombo: 0,
+      lastJudge: null,
+      isBand,
+      finishReported: false,
+    };
+
+    const wrap = document.getElementById("inst-rhythm-stage");
+    if (wrap) wrap.style.display = "block";
+
+    const tick = (now: number) => {
+      if (closed || !rhythm) return;
+      const dtMs = Math.min(80, Math.max(0, now - rhythm.lastPerf));
+      rhythm.lastPerf = now;
+
+      if (!rhythm.finished) {
+        let nextSongMs = rhythm.songMs + dtMs * rhythm.speed;
+        rhythm.pausedForWait = false;
+
+        if (rhythm.waitMode) {
+          const nextUnhit = rhythm.notes.find((n) => !n.hit && !n.missed);
+          if (nextUnhit && nextSongMs >= nextUnhit.tMs) {
+            nextSongMs = nextUnhit.tMs;
+            rhythm.pausedForWait = true;
+            const hintSet = new Set<string>();
+            for (const n of rhythm.notes) {
+              if (!n.hit && !n.missed && Math.abs(n.tMs - nextUnhit.tMs) <= 40) {
+                hintSet.add(n.noteId);
+              }
+            }
+            updateWaitHighlights(hintSet);
+          } else {
+            clearWaitHighlights();
+          }
+        } else {
+          // Mark missed notes in non-wait mode
+          for (const n of rhythm.notes) {
+            if (!n.hit && !n.missed && nextSongMs - n.tMs > 240) {
+              n.missed = true;
+              rhythm.miss += 1;
+              rhythm.combo = 0;
+              rhythm.lastJudge = { text: "MISS", color: "#f87171", at: now };
+            }
+          }
+        }
+
+        rhythm.songMs = nextSongMs;
+
+        // Trigger auto-backing notes softly
+        if (rhythm.backingAutoPlay && rhythm.songMs >= 0) {
+          for (const ev of rhythm.backing) {
+            if (ev.played) continue;
+            if (ev.tMs <= rhythm.songMs) {
+              ev.played = true;
+              if (ev.instrument === "piano") sharedInstrumentSynth.playPiano(ev.freq, 0.36);
+              else if (ev.instrument === "guitar") sharedInstrumentSynth.playGuitarPluck(ev.freq, 0.36);
+              else sharedInstrumentSynth.playDrum(ev.noteId, 0.36);
+            } else {
+              break;
+            }
+          }
+        }
+
+        const endTime = Math.max(
+          rhythm.chart.durationMs,
+          (rhythm.notes[rhythm.notes.length - 1]?.tMs ?? 0) + 600,
+        );
+        const allHandled = rhythm.notes.every((n) => n.hit || n.missed);
+        if (rhythm.songMs >= endTime + 450 && (allHandled || !rhythm.waitMode)) {
+          rhythm.finished = true;
+          clearWaitHighlights();
+          if (rhythm.isBand && !rhythm.finishReported) {
+            rhythm.finishReported = true;
+            bandSession?.onFinish?.();
+          }
+        }
+      }
+
+      renderRhythmCanvas(rhythm, now);
+      rhythmRafId = window.requestAnimationFrame(tick);
+    };
+
+    rhythmRafId = window.requestAnimationFrame(tick);
   };
 
   const cleanup = () => {
     if (closed) return;
     closed = true;
+    stopRhythm();
     window.removeEventListener("keydown", onKeyDown, true);
     rootEl.innerHTML = "";
     onClose();
@@ -648,6 +1283,21 @@ export function openInstrumentModal(opts: {
 
   const onKeyDown = (e: KeyboardEvent) => {
     if (closed) return;
+    const target = e.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === "INPUT" ||
+        target.tagName === "SELECT" ||
+        target.tagName === "TEXTAREA")
+    ) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        target.blur();
+      }
+      return;
+    }
+
     if (e.key === "Escape") {
       e.preventDefault();
       e.stopPropagation();
@@ -838,6 +1488,14 @@ export function openInstrumentModal(opts: {
           <div class="inst-head-right">
             <span id="inst-note-ticker" class="inst-note-ticker">按键开始演奏...</span>
             ${
+              !bandSession
+                ? `
+              <button id="inst-btn-chart-picker" class="decor-btn" type="button">选谱跟弹</button>
+              <button id="inst-btn-record" class="decor-btn" type="button">● 录音 <span id="inst-rec-count" style="opacity:0.75;"></span></button>
+            `
+                : `<span class="inst-band-badge">乐队合奏中</span>`
+            }
+            ${
               instrument !== "drum"
                 ? `
               <div class="inst-oct-ctrl">
@@ -856,6 +1514,18 @@ export function openInstrumentModal(opts: {
           </div>
         </div>
 
+        <div id="inst-chart-picker-bar" class="inst-subbar" style="display:none;"></div>
+        <div id="inst-rec-save-bar" class="inst-subbar" style="display:none;"></div>
+
+        <div id="inst-rhythm-stage" class="inst-rhythm-stage" style="display:none;">
+          <canvas id="inst-chart-canvas" class="inst-chart-canvas"></canvas>
+          ${
+            !bandSession
+              ? `<button id="inst-rhythm-stop" class="decor-btn inst-rhythm-stop-btn" type="button">■ 停止跟弹</button>`
+              : ""
+          }
+        </div>
+
         ${renderInstrumentBody()}
       </div>
     </div>
@@ -868,6 +1538,316 @@ export function openInstrumentModal(opts: {
   volSlider.oninput = () => {
     sharedInstrumentSynth.setVolume(Number(volSlider.value) / 100);
   };
+
+  const stopRhythmBtn = document.getElementById("inst-rhythm-stop");
+  if (stopRhythmBtn) {
+    stopRhythmBtn.onclick = () => stopRhythm();
+  }
+
+  // ==================== Solo Chart Picker Drawer ====================
+  const renderChartPickerBar = () => {
+    const bar = document.getElementById("inst-chart-picker-bar");
+    if (!bar) return;
+    if (!chartPickerOpen) {
+      bar.style.display = "none";
+      return;
+    }
+    bar.style.display = "flex";
+
+    const tracks = pickerLoadedChart?.tracks || [];
+    const instLabel: Record<InstrumentKind, string> = {
+      piano: "钢琴",
+      guitar: "吉他",
+      drum: "架子鼓",
+    };
+
+    bar.innerHTML = `
+      <div class="inst-subbar-group">
+        <label class="inst-subbar-label">曲谱</label>
+        <select id="inst-pick-chart" class="inst-subbar-select">
+          ${
+            chartSummaries.length === 0
+              ? `<option value="">加载中...</option>`
+              : chartSummaries
+                  .map(
+                    (c) =>
+                      `<option value="${escapeHtml(c.id)}" ${c.id === pickerSelectedChartId ? "selected" : ""}>${escapeHtml(c.title)} (${c.bpm} BPM)</option>`,
+                  )
+                  .join("")
+          }
+        </select>
+      </div>
+      <div class="inst-subbar-group">
+        <label class="inst-subbar-label">声部</label>
+        <select id="inst-pick-track" class="inst-subbar-select">
+          ${
+            tracks.length === 0
+              ? `<option value="0">默认主轨</option>`
+              : tracks
+                  .map(
+                    (t) =>
+                      `<option value="${t.trackIndex}" ${t.trackIndex === pickerTrackIndex ? "selected" : ""}>${escapeHtml(t.name)} (${instLabel[t.instrument]}${t.instrument !== instrument ? "→自动适配" : ""})</option>`,
+                  )
+                  .join("")
+          }
+        </select>
+      </div>
+      <div class="inst-subbar-group">
+        <label class="inst-subbar-label">速度</label>
+        <select id="inst-pick-speed" class="inst-subbar-select" style="min-width:74px;">
+          ${[0.5, 0.75, 1.0, 1.25]
+            .map(
+              (sp) =>
+                `<option value="${sp}" ${pickerSpeed === sp ? "selected" : ""}>${sp}x</option>`,
+            )
+            .join("")}
+        </select>
+      </div>
+      <label class="inst-subbar-check" title="开启后音符到达判定线会暂停等待，直到你按下高亮键位">
+        <input id="inst-pick-wait" type="checkbox" ${pickerWaitMode ? "checked" : ""} />
+        <span>跟弹等待</span>
+      </label>
+      <label class="inst-subbar-check" title="由系统自动柔和演奏其他声部作为伴奏">
+        <input id="inst-pick-backing" type="checkbox" ${pickerBacking ? "checked" : ""} />
+        <span>自动伴奏</span>
+      </label>
+      <button id="inst-pick-start" class="decor-btn primary" type="button">▶ 开始跟弹</button>
+    `;
+
+    const selChart = document.getElementById("inst-pick-chart") as HTMLSelectElement | null;
+    if (selChart) {
+      selChart.onchange = () => {
+        pickerSelectedChartId = selChart.value;
+        void loadPickerChartDetail(pickerSelectedChartId);
+      };
+    }
+    const selTrack = document.getElementById("inst-pick-track") as HTMLSelectElement | null;
+    if (selTrack) {
+      selTrack.onchange = () => {
+        pickerTrackIndex = Number(selTrack.value) || 0;
+      };
+    }
+    const selSpeed = document.getElementById("inst-pick-speed") as HTMLSelectElement | null;
+    if (selSpeed) {
+      selSpeed.onchange = () => {
+        pickerSpeed = Number(selSpeed.value) || 1.0;
+      };
+    }
+    const waitChk = document.getElementById("inst-pick-wait") as HTMLInputElement | null;
+    if (waitChk) {
+      waitChk.onchange = () => {
+        pickerWaitMode = waitChk.checked;
+      };
+    }
+    const backChk = document.getElementById("inst-pick-backing") as HTMLInputElement | null;
+    if (backChk) {
+      backChk.onchange = () => {
+        pickerBacking = backChk.checked;
+      };
+    }
+    const startBtn = document.getElementById("inst-pick-start");
+    if (startBtn) {
+      startBtn.onclick = () => {
+        const chartToUse = pickerLoadedChart || buildBuiltinStarterChart();
+        chartPickerOpen = false;
+        renderChartPickerBar();
+        startRhythmRuntime({
+          chart: chartToUse,
+          trackIndex: pickerTrackIndex,
+          speed: pickerSpeed,
+          waitMode: pickerWaitMode,
+          backingAutoPlay: pickerBacking,
+          startDelayMs: 2200,
+          isBand: false,
+          claimedTrackIndices: [pickerTrackIndex],
+        });
+      };
+    }
+  };
+
+  const loadPickerChartDetail = async (chartId: string) => {
+    if (!chartId) return;
+    if (chartId === "builtin_twinkle_band_local") {
+      pickerLoadedChart = buildBuiltinStarterChart();
+    } else {
+      try {
+        const res = await fetchBandChartDetail(chartId);
+        if (closed) return;
+        pickerLoadedChart = res.chart;
+      } catch {
+        pickerLoadedChart = buildBuiltinStarterChart();
+      }
+    }
+    // Prefer a track matching the current instrument
+    const matched = pickerLoadedChart.tracks.find((t) => t.instrument === instrument);
+    pickerTrackIndex = matched ? matched.trackIndex : pickerLoadedChart.tracks[0]?.trackIndex ?? 0;
+    renderChartPickerBar();
+  };
+
+  const chartPickerBtn = document.getElementById("inst-btn-chart-picker");
+  if (chartPickerBtn) {
+    chartPickerBtn.onclick = async () => {
+      chartPickerOpen = !chartPickerOpen;
+      renderChartPickerBar();
+      if (chartPickerOpen && !chartListLoaded) {
+        chartListLoaded = true;
+        try {
+          const res = await fetchBandCharts();
+          if (closed) return;
+          chartSummaries = res.charts || [];
+        } catch {
+          chartSummaries = [];
+        }
+        if (chartSummaries.length === 0) {
+          const starter = buildBuiltinStarterChart();
+          chartSummaries = [
+            {
+              id: "builtin_twinkle_band_local",
+              title: starter.title,
+              bpm: starter.bpm,
+              durationMs: starter.durationMs,
+              trackSummary: starter.tracks.map((t) => ({
+                trackIndex: t.trackIndex,
+                name: t.name,
+                instrument: t.instrument,
+                noteCount: t.notes.length,
+              })),
+              uploaderQq: "system",
+              uploaderNickname: "轻音部",
+              createdAt: Date.now(),
+            },
+          ];
+        }
+        pickerSelectedChartId = chartSummaries[0].id;
+        await loadPickerChartDetail(pickerSelectedChartId);
+      }
+    };
+  }
+
+  // ==================== Event-Stream Cassette Recorder Bar ====================
+  const TAPE_SWATCHES: Array<{ id: CassetteColor; hex: string; name: string }> = [
+    { id: "classic_blue", hex: "#2f5f8f", name: "海蓝" },
+    { id: "sakura_pink", hex: "#c96a84", name: "樱粉" },
+    { id: "retro_black", hex: "#2b2b30", name: "黑胶" },
+    { id: "mustard_yellow", hex: "#b88928", name: "芥黄" },
+    { id: "mint_green", hex: "#358873", name: "薄荷" },
+  ];
+
+  const renderRecSaveBar = () => {
+    const bar = document.getElementById("inst-rec-save-bar");
+    if (!bar) return;
+    if (!pendingTapeEvents || pendingTapeEvents.length === 0) {
+      bar.style.display = "none";
+      return;
+    }
+    bar.style.display = "flex";
+    const defaultTitle = rhythm?.chart?.title
+      ? `${rhythm.chart.title}（${titleMeta.name}）`
+      : `${roomName} · ${titleMeta.name}录音`;
+    bar.innerHTML = `
+      <span class="inst-subbar-label" style="font-weight:700; color:var(--primary);">灌录磁带（${pendingTapeEvents.length} 音符）</span>
+      <input id="inst-rec-title-input" class="inst-subbar-input" type="text" maxlength="48" value="${escapeHtml(defaultTitle)}" placeholder="输入磁带标题..." />
+      <div class="inst-tape-swatches">
+        ${TAPE_SWATCHES.map(
+          (sw) => `
+          <button type="button" class="inst-tape-swatch ${selectedTapeColor === sw.id ? "active" : ""}" data-swatch="${sw.id}" style="background:${sw.hex};" title="${sw.name}"></button>
+        `,
+        ).join("")}
+      </div>
+      <button id="inst-rec-save-btn" class="decor-btn primary" type="button" ${savingTape ? "disabled" : ""}>${savingTape ? "灌录中..." : "保存磁带"}</button>
+      <button id="inst-rec-cancel-btn" class="decor-btn" type="button">丢弃</button>
+    `;
+
+    bar.querySelectorAll<HTMLButtonElement>("[data-swatch]").forEach((btn) => {
+      btn.onclick = () => {
+        selectedTapeColor = (btn.dataset.swatch as CassetteColor) || "classic_blue";
+        bar.querySelectorAll(".inst-tape-swatch").forEach((el) => el.classList.remove("active"));
+        btn.classList.add("active");
+      };
+    });
+    const cancelBtn = document.getElementById("inst-rec-cancel-btn");
+    if (cancelBtn) {
+      cancelBtn.onclick = () => {
+        pendingTapeEvents = null;
+        renderRecSaveBar();
+      };
+    }
+    const saveBtn = document.getElementById("inst-rec-save-btn");
+    if (saveBtn) {
+      saveBtn.onclick = async () => {
+        const titleInput = document.getElementById("inst-rec-title-input") as HTMLInputElement | null;
+        const title = (titleInput?.value || "").trim() || defaultTitle;
+        if (!pendingTapeEvents || pendingTapeEvents.length === 0 || savingTape) return;
+        savingTape = true;
+        renderRecSaveBar();
+        try {
+          await saveCassetteTape({
+            title,
+            color: selectedTapeColor,
+            instrument,
+            durationMs: pendingTapeDurationMs,
+            events: pendingTapeEvents,
+            roomKey,
+            roomName,
+            chartId: rhythm?.chart?.id || "",
+            speed: rhythm?.speed || 1.0,
+          });
+          pendingTapeEvents = null;
+          onToast?.(`磁带「${title}」已灌录！可前往桌面复古卡带录音机放入播放`, 3000);
+        } catch (err: any) {
+          onToast?.(err?.message || "保存磁带失败", 2400);
+        } finally {
+          savingTape = false;
+          if (!closed) renderRecSaveBar();
+        }
+      };
+    }
+  };
+
+  const recBtn = document.getElementById("inst-btn-record");
+  if (recBtn) {
+    recBtn.onclick = () => {
+      if (!isRecording) {
+        isRecording = true;
+        recordAnchorPerf = performance.now();
+        recordedEvents = [];
+        pendingTapeEvents = null;
+        renderRecSaveBar();
+        recBtn.classList.add("recording");
+        recBtn.innerHTML = `■ 停止灌录 <span id="inst-rec-count" style="opacity:0.85;">0 音</span>`;
+        onToast?.("开始录制演奏事件流，演奏完成后点击「■ 停止灌录」即可保存为卡带！", 2400);
+      } else {
+        isRecording = false;
+        recBtn.classList.remove("recording");
+        recBtn.innerHTML = `● 录音 <span id="inst-rec-count" style="opacity:0.75;"></span>`;
+        if (recordedEvents.length === 0) {
+          onToast?.("未录制到任何音符，已取消", 1800);
+          return;
+        }
+        pendingTapeEvents = [...recordedEvents];
+        pendingTapeDurationMs = Math.max(
+          1000,
+          (recordedEvents[recordedEvents.length - 1]?.tMs ?? 0) + 500,
+        );
+        renderRecSaveBar();
+      }
+    };
+  }
+
+  // Auto-launch Band Performance session if opened from 「组乐队吧！」
+  if (bandSession) {
+    const remainMs = Math.max(500, bandSession.startAt - Date.now());
+    startRhythmRuntime({
+      chart: bandSession.chart,
+      trackIndex: bandSession.trackIndex,
+      speed: bandSession.speed,
+      waitMode: false,
+      backingAutoPlay: bandSession.backingAutoPlay,
+      startDelayMs: remainMs,
+      isBand: true,
+      claimedTrackIndices: bandSession.claimedTrackIndices,
+    });
+  }
 
   const octDown = document.getElementById("inst-oct-down");
   const octUp = document.getElementById("inst-oct-up");

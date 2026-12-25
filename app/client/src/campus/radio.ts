@@ -2,25 +2,43 @@ import type { RadioState, RadioTrackInfo } from "../types";
 
 /**
  * Cloudflare R2 Campus Radio Player (2F 放送室).
- * - Streams real album tracks hosted on Cloudflare R2 (`audioUrl`) synced across all online players via `startedAt`
- * - Supports live dynamic tracklist updates when admins add/remove/sync R2 tracks
+ * - Streams real album tracks hosted on Cloudflare R2 (`audioUrl`)
+ * - Supports shared sequential looping playlist, exact resume-from-pause position,
+ *   real-time progress readout, duration reporting, and automatic track-end handoff.
  */
 export class CampusRadioEngine {
   private streamAudio: HTMLAudioElement | null = null;
   private currentStreamUrl = "";
   private tracks: RadioTrackInfo[] = [];
   private state: RadioState = {
+    queue: [],
+    currentIndex: 0,
     trackId: "",
     playing: false,
+    positionSec: 0,
+    updatedAt: Date.now(),
     startedAt: Date.now(),
     djNickname: "2F 放送室",
   };
   private volume = 0.45;
   private muted = false;
-  private onTrackListChange?: () => void;
+  private onStateChange?: () => void;
+  private onTrackEnded?: (index: number, trackId: string) => void;
+  private onDurationDiscovered?: (trackId: string, durationSec: number) => void;
+  private lastReportedEndedKey = "";
+
+  setListeners(opts: {
+    onStateChange?: () => void;
+    onTrackEnded?: (index: number, trackId: string) => void;
+    onDurationDiscovered?: (trackId: string, durationSec: number) => void;
+  }): void {
+    this.onStateChange = opts.onStateChange;
+    this.onTrackEnded = opts.onTrackEnded;
+    this.onDurationDiscovered = opts.onDurationDiscovered;
+  }
 
   setOnTrackListChange(cb?: () => void): void {
-    this.onTrackListChange = cb;
+    this.onStateChange = cb;
   }
 
   setCustomTracks(tracks: RadioTrackInfo[]): void {
@@ -29,13 +47,13 @@ export class CampusRadioEngine {
           .filter((t) => Boolean(t?.audioUrl))
           .map((t) => ({ ...t, source: "r2" as const }))
       : [];
-    this.onTrackListChange?.();
+    this.onStateChange?.();
     if (this.state.playing) {
       const active = this.getTrackInfo(this.state.trackId);
       if (active?.audioUrl && this.currentStreamUrl !== active.audioUrl) {
-        this.startR2Stream(active.audioUrl);
+        this.syncAudioToState(active.audioUrl, true);
       } else if (!active) {
-        this.stopR2Stream();
+        this.pauseStream();
       }
     }
   }
@@ -57,8 +75,37 @@ export class CampusRadioEngine {
   }
 
   getTrackInfo(trackId = this.state.trackId): RadioTrackInfo | null {
-    if (this.tracks.length === 0) return null;
-    return this.tracks.find((t) => t.id === trackId) || this.tracks[0];
+    if (!trackId || this.tracks.length === 0) return null;
+    return this.tracks.find((t) => t.id === trackId) || null;
+  }
+
+  /** Returns live playback progress (currentSec & durationSec) for the progress bar UI */
+  getPlaybackProgress(): { currentSec: number; durationSec: number } {
+    const track = this.getTrackInfo(this.state.trackId);
+    const metaDur =
+      this.streamAudio &&
+      Number.isFinite(this.streamAudio.duration) &&
+      this.streamAudio.duration > 1
+        ? this.streamAudio.duration
+        : track?.durationSec || 0;
+
+    let currentSec = this.state.positionSec || 0;
+    if (this.state.playing) {
+      if (
+        this.streamAudio &&
+        !this.streamAudio.paused &&
+        this.currentStreamUrl === (track?.audioUrl || "") &&
+        Number.isFinite(this.streamAudio.currentTime)
+      ) {
+        currentSec = this.streamAudio.currentTime;
+      } else {
+        currentSec += Math.max(0, (Date.now() - this.state.updatedAt) / 1000);
+      }
+    }
+    if (metaDur > 0) {
+      currentSec = Math.max(0, Math.min(metaDur, currentSec));
+    }
+    return { currentSec, durationSec: metaDur };
   }
 
   setVolume(v: number): void {
@@ -79,13 +126,30 @@ export class CampusRadioEngine {
   }
 
   applyServerState(next: RadioState): void {
-    this.state = next;
-    const track = this.getTrackInfo(next.trackId);
-    if (next.playing && track?.audioUrl) {
-      this.startR2Stream(track.audioUrl);
-    } else {
-      this.stopR2Stream();
+    const prevTrack = this.state.trackId;
+    const prevIdx = this.state.currentIndex;
+    this.state = {
+      queue: Array.isArray(next.queue) ? next.queue : [],
+      currentIndex: Number(next.currentIndex) || 0,
+      trackId: next.trackId || "",
+      playing: Boolean(next.playing),
+      positionSec: Math.max(0, Number(next.positionSec) || 0),
+      updatedAt: Number(next.updatedAt) || Date.now(),
+      startedAt: Number(next.startedAt) || Date.now(),
+      djNickname: next.djNickname || "2F 放送室",
+    };
+
+    if (prevTrack !== this.state.trackId || prevIdx !== this.state.currentIndex) {
+      this.lastReportedEndedKey = "";
     }
+
+    const track = this.getTrackInfo(this.state.trackId);
+    if (track?.audioUrl) {
+      this.syncAudioToState(track.audioUrl, this.state.playing);
+    } else {
+      this.pauseStream();
+    }
+    this.onStateChange?.();
   }
 
   /** Call inside a user click gesture if browser autoplay blocked HTMLAudio initially. */
@@ -94,33 +158,60 @@ export class CampusRadioEngine {
     const track = this.getTrackInfo(this.state.trackId);
     if (!track?.audioUrl) return;
     if (this.streamAudio && this.streamAudio.paused) {
-      this.streamAudio.play().catch(() => {});
+      this.syncAudioToState(track.audioUrl, true);
     } else if (!this.streamAudio) {
-      this.startR2Stream(track.audioUrl);
+      this.syncAudioToState(track.audioUrl, true);
     }
   }
 
-  private startR2Stream(url: string): void {
-    if (!this.streamAudio) {
-      const el = new Audio();
-      el.crossOrigin = "anonymous";
-      el.loop = true;
-      el.preload = "auto";
-      this.streamAudio = el;
-    }
-    const audio = this.streamAudio;
+  private computeTargetPositionSec(): number {
+    const base = Math.max(0, this.state.positionSec || 0);
+    if (!this.state.playing) return base;
+    return base + Math.max(0, (Date.now() - this.state.updatedAt) / 1000);
+  }
+
+  private ensureAudioElement(): HTMLAudioElement {
+    if (this.streamAudio) return this.streamAudio;
+    const el = new Audio();
+    el.crossOrigin = "anonymous";
+    el.loop = false; // Sequential playlist loop is managed by queue state!
+    el.preload = "auto";
+    el.onended = () => {
+      if (!this.state.playing || !this.state.trackId) return;
+      const key = `${this.state.currentIndex}:${this.state.trackId}:${this.state.updatedAt}`;
+      if (this.lastReportedEndedKey === key) return;
+      this.lastReportedEndedKey = key;
+      this.onTrackEnded?.(this.state.currentIndex, this.state.trackId);
+    };
+    this.streamAudio = el;
+    return el;
+  }
+
+  private syncAudioToState(url: string, shouldPlay: boolean): void {
+    const audio = this.ensureAudioElement();
     audio.volume = this.muted ? 0 : this.volume;
     audio.muted = this.muted;
 
-    const syncSeek = () => {
-      if (!audio.duration || !Number.isFinite(audio.duration) || audio.duration <= 1) return;
-      const elapsedSec = Math.max(0, (Date.now() - this.state.startedAt) / 1000);
-      const target = elapsedSec % audio.duration;
-      if (Math.abs(audio.currentTime - target) > 1.8) {
+    const applySeek = () => {
+      if (!Number.isFinite(audio.duration) || audio.duration <= 1) return;
+      const activeTrack = this.getTrackInfo(this.state.trackId);
+      if (
+        activeTrack &&
+        (!activeTrack.durationSec || Math.abs(activeTrack.durationSec - audio.duration) > 2)
+      ) {
+        const rounded = Math.round(audio.duration);
+        activeTrack.durationSec = rounded;
+        this.onDurationDiscovered?.(activeTrack.id, rounded);
+      }
+
+      const rawTarget = this.computeTargetPositionSec();
+      const target = Math.max(0, Math.min(Math.max(0, audio.duration - 0.25), rawTarget));
+      const driftTolerance = shouldPlay ? 1.4 : 0.35;
+      if (Math.abs(audio.currentTime - target) > driftTolerance) {
         try {
           audio.currentTime = target;
         } catch {
-          // ignore seek errors before buffered
+          // ignore seek before buffered
         }
       }
     };
@@ -129,27 +220,37 @@ export class CampusRadioEngine {
       this.currentStreamUrl = url;
       audio.src = url;
       audio.onloadedmetadata = () => {
-        syncSeek();
+        applySeek();
         if (this.state.playing) {
           audio.play().catch(() => {});
+        } else {
+          audio.pause();
         }
+        this.onStateChange?.();
       };
       audio.load();
     } else {
-      syncSeek();
+      applySeek();
     }
-    audio.play().catch(() => {});
+
+    if (shouldPlay) {
+      audio.play().catch(() => {});
+    } else {
+      audio.pause();
+    }
   }
 
-  private stopR2Stream(): void {
+  private pauseStream(): void {
     if (this.streamAudio) {
       this.streamAudio.pause();
     }
   }
 
   dispose(): void {
-    this.stopR2Stream();
+    this.pauseStream();
     if (this.streamAudio) {
+      this.streamAudio.onended = null;
+      this.streamAudio.onloadedmetadata = null;
       this.streamAudio.src = "";
       this.streamAudio = null;
       this.currentStreamUrl = "";

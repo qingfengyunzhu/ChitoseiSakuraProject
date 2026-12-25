@@ -1,12 +1,24 @@
 import type {
   AdminUserRecord,
+  BandChartData,
+  BandChartSummary,
+  BandChartTrack,
+  CampusNpcConfig,
+  CassetteColor,
+  CassetteTapeFull,
+  CassetteTapeSummary,
   CharacterCatalogItem,
   ClientResourcesInfo,
   ContactSummary,
   DirectMessage,
   DrawingStroke,
+  ExpressionName,
+  GuestbookArchiveSummary,
   GuestbookEntry,
+  InstrumentKind,
+  NpcSpotPreset,
   RadioTrackInfo,
+  RecordedNoteEvent,
   UserDossierProfile,
   UserProfile,
 } from "./types";
@@ -49,6 +61,8 @@ export function clearSavedCredentials(): void {
   localStorage.removeItem(SAVED_CREDS_KEY);
 }
 
+export const DEFAULT_CAMPUS_SERVER_URL = "https://chitoseicampus.qingfengyunzhu.date";
+
 const DEFAULT_REMOTE_SERVER_URL = String(
   (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_DEFAULT_SERVER_URL || "",
 )
@@ -57,14 +71,14 @@ const DEFAULT_REMOTE_SERVER_URL = String(
 
 /**
  * Empty string means same-origin (Vite dev proxy -> 127.0.0.1:3100, or web portal served by Node).
- * In Tauri desktop/mobile builds, uses VITE_DEFAULT_SERVER_URL if configured at build time
- * (e.g. https://campus.example.com), otherwise falls back to http://127.0.0.1:3100.
+ * In Tauri desktop/mobile builds, uses VITE_DEFAULT_SERVER_URL if configured at build time,
+ * otherwise defaults to https://chitoseicampus.qingfengyunzhu.date.
  */
 export function getServerBaseUrl(): string {
   const saved = localStorage.getItem(SERVER_URL_KEY);
   if (saved !== null) return saved.replace(/\/+$/, "");
   if (window.location.protocol === "tauri:" || window.location.hostname === "tauri.localhost") {
-    return DEFAULT_REMOTE_SERVER_URL || "http://127.0.0.1:3100";
+    return DEFAULT_REMOTE_SERVER_URL || DEFAULT_CAMPUS_SERVER_URL;
   }
   return "";
 }
@@ -177,10 +191,33 @@ export async function fetchDirectMessages(peerQq: string): Promise<{
 export async function sendDirectMessage(
   peerQq: string,
   content: string,
+  images: string[] = [],
 ): Promise<{ ok: boolean; message: DirectMessage }> {
   return apiRequest(`/api/dm/${encodeURIComponent(peerQq)}`, {
     method: "POST",
-    body: JSON.stringify({ content }),
+    body: JSON.stringify({ content, images }),
+  });
+}
+
+export async function updateMyProfile(payload: {
+  nickname?: string;
+  portraitUrl?: string;
+  characterOverride?: {
+    name?: string;
+    alias?: string;
+    className?: string;
+    club?: string;
+    heightCm?: number;
+    birthday?: string;
+    hairColor?: string;
+    eyeColor?: string;
+    traits?: string[];
+    bio?: string;
+  };
+}): Promise<{ ok: boolean; user: UserProfile; character: CharacterCatalogItem | null }> {
+  return apiRequest("/api/me/profile", {
+    method: "PUT",
+    body: JSON.stringify(payload),
   });
 }
 
@@ -265,6 +302,133 @@ export async function saveGuestbookEntry(
   return apiRequest(`/api/guestbooks/${encodeURIComponent(bookKey)}`, {
     method: "POST",
     body: JSON.stringify(payload),
+  });
+}
+
+// ==================== Discussion 05: Guestbook Archive & Restore APIs ====================
+export async function fetchArchivedGuestbooks(opts?: {
+  roomKey?: string;
+  activeOnly?: boolean;
+}): Promise<{ archives: GuestbookArchiveSummary[] }> {
+  const sp = new URLSearchParams();
+  if (opts?.roomKey) sp.set("roomKey", opts.roomKey);
+  if (opts?.activeOnly) sp.set("activeOnly", "1");
+  const qs = sp.toString();
+  return apiRequest(`/api/archives/guestbooks${qs ? `?${qs}` : ""}`);
+}
+
+export async function fetchRoomBookEntryCounts(
+  roomKey: string,
+): Promise<{ roomKey: string; counts: Record<string, number> }> {
+  return apiRequest(`/api/rooms/${encodeURIComponent(roomKey)}/book-entry-counts`);
+}
+
+// ==================== Discussion 01: Admin Campus NPC Management APIs ====================
+export async function fetchAdminNpcs(): Promise<{
+  npcs: CampusNpcConfig[];
+  spots: NpcSpotPreset[];
+  characters: Array<CharacterCatalogItem & { boundByNickname?: string | null }>;
+}> {
+  return apiRequest("/api/admin/npcs");
+}
+
+export async function saveAdminNpc(payload: {
+  charId: string;
+  displayName: string;
+  enabled: boolean;
+  schedule: [string, string, string, string];
+  dialogues: string[];
+  defaultExpr: ExpressionName;
+}): Promise<{ ok: boolean; charId: string }> {
+  return apiRequest("/api/admin/npcs", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteAdminNpc(charId: string): Promise<{ ok: boolean; charId: string }> {
+  return apiRequest(`/api/admin/npcs/${encodeURIComponent(charId)}`, {
+    method: "DELETE",
+  });
+}
+
+// ==================== Discussion 03 & 04: MIDI Band Charts & Cassette Tapes ====================
+export async function fetchBandCharts(): Promise<{ charts: BandChartSummary[] }> {
+  return apiRequest("/api/band/charts");
+}
+
+export async function fetchBandChartDetail(chartId: string): Promise<{ chart: BandChartData }> {
+  return apiRequest(`/api/band/charts/${encodeURIComponent(chartId)}`);
+}
+
+export async function uploadBandChart(payload: {
+  title: string;
+  bpm: number;
+  durationMs: number;
+  tracks: BandChartTrack[];
+}): Promise<{ ok: boolean; chart: BandChartSummary }> {
+  return apiRequest("/api/band/charts", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function deleteBandChart(chartId: string): Promise<{ ok: boolean }> {
+  return apiRequest(`/api/band/charts/${encodeURIComponent(chartId)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchCassetteTapes(opts?: {
+  recorderKey?: string;
+  mine?: boolean;
+  archived?: boolean;
+}): Promise<{ tapes: CassetteTapeSummary[] }> {
+  const sp = new URLSearchParams();
+  if (opts?.recorderKey) sp.set("recorderKey", opts.recorderKey);
+  if (opts?.mine) sp.set("mine", "1");
+  if (opts?.archived) sp.set("archived", "1");
+  const qs = sp.toString();
+  return apiRequest(`/api/tapes${qs ? `?${qs}` : ""}`);
+}
+
+export async function fetchCassetteTapeDetail(tapeId: string): Promise<{ tape: CassetteTapeFull }> {
+  return apiRequest(`/api/tapes/${encodeURIComponent(tapeId)}`);
+}
+
+export async function saveCassetteTape(payload: {
+  title: string;
+  color: CassetteColor;
+  instrument: InstrumentKind;
+  durationMs: number;
+  events: RecordedNoteEvent[];
+  roomKey?: string;
+  roomName?: string;
+  recorderKey?: string;
+  chartId?: string;
+  speed?: number;
+}): Promise<{ ok: boolean; tape: CassetteTapeSummary }> {
+  return apiRequest("/api/tapes", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function assignTapeToRecorder(
+  tapeId: string,
+  recorderKey: string,
+  roomKey = "",
+  roomName = "",
+): Promise<{ ok: boolean }> {
+  return apiRequest(`/api/tapes/${encodeURIComponent(tapeId)}/slot`, {
+    method: "PUT",
+    body: JSON.stringify({ recorderKey, roomKey, roomName }),
+  });
+}
+
+export async function deleteCassetteTape(tapeId: string): Promise<{ ok: boolean }> {
+  return apiRequest(`/api/tapes/${encodeURIComponent(tapeId)}`, {
+    method: "DELETE",
   });
 }
 

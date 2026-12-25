@@ -1,6 +1,7 @@
 import "./style.css";
 import "./bbs/bbs.css";
 import "./portal/portal.css";
+import "./themes/sakuraCollegium.css";
 
 import {
   fetchMe,
@@ -15,23 +16,43 @@ import { ProfileDossierView } from "./portal/profileView";
 import { renderResourcesView } from "./portal/resourcesView";
 import type { CharacterCatalogItem, UserProfile } from "./types";
 import { renderMinimalLogin } from "./ui/loginView";
+import {
+  getUiTheme,
+  initThemeSystem,
+  isDarkMode,
+  isMotionReduced,
+  isSystemMotionReduced,
+  setDarkMode,
+  setMotionReduced,
+  setUiTheme,
+  UI_THEME_PRESETS,
+  type UiThemeId,
+} from "./ui/themeManager";
 
 type PortalTab = "bbs" | "profile" | "contacts" | "resources" | "admin";
 
 const rootEl = document.getElementById("bbs-app")!;
-const THEME_KEY = "chitosei_jb_theme_v1";
-const savedTheme = localStorage.getItem(THEME_KEY);
-document.documentElement.classList.toggle("dark", savedTheme === "dark");
+initThemeSystem();
 
 let currentUser: UserProfile | null = null;
 let currentChar: CharacterCatalogItem | null = null;
 let currentOnline = false;
 let activeTab: PortalTab = "bbs";
 let activeDisposable: { dispose: () => void } | null = null;
+let themePopoverOpen = false;
+let popoverOutsideCleanup: (() => void) | null = null;
 
 function disposeCurrentTab(): void {
   activeDisposable?.dispose();
   activeDisposable = null;
+}
+
+function closeThemePopover(): void {
+  themePopoverOpen = false;
+  popoverOutsideCleanup?.();
+  popoverOutsideCleanup = null;
+  const pop = document.getElementById("portal-theme-popover");
+  if (pop) pop.hidden = true;
 }
 
 function escapeHtml(s: string): string {
@@ -43,6 +64,7 @@ function escapeHtml(s: string): string {
 }
 
 function showLogin(initialError = ""): void {
+  closeThemePopover();
   disposeCurrentTab();
   renderMinimalLogin({
     container: rootEl,
@@ -58,7 +80,95 @@ function showLogin(initialError = ""): void {
   });
 }
 
+function renderThemePopoverContents(): void {
+  const pop = document.getElementById("portal-theme-popover");
+  if (!pop) return;
+  const curTheme = getUiTheme();
+  const dark = isDarkMode();
+  const reduced = isMotionReduced();
+  const sysReduced = isSystemMotionReduced();
+
+  pop.innerHTML = `
+    <div class="ptp-head">界面主题</div>
+    <div class="ptp-themes">
+      ${UI_THEME_PRESETS.map((preset) => {
+        const active = preset.id === curTheme;
+        const palette = dark ? preset.darkSwatches : preset.swatches;
+        return `
+          <button
+            type="button"
+            class="ptp-theme-card ${active ? "active" : ""}"
+            data-ptp-theme="${preset.id}"
+            aria-pressed="${active}"
+          >
+            <div class="ptp-theme-row">
+              <span class="ptp-theme-name">${escapeHtml(preset.name)}</span>
+              ${active ? `<span class="ptp-badge">使用中</span>` : ""}
+            </div>
+            <div class="ptp-swatches" aria-hidden="true">
+              ${palette.map((hex) => `<span style="background:${hex};"></span>`).join("")}
+            </div>
+          </button>
+        `;
+      }).join("")}
+    </div>
+
+    <div class="ptp-divider"></div>
+
+    <div class="ptp-row">
+      <span class="ptp-label">深浅色模式</span>
+      <div class="ptp-seg" role="group" aria-label="深浅色模式">
+        <button type="button" class="ptp-seg-btn ${!dark ? "active" : ""}" data-ptp-dark="light">浅色</button>
+        <button type="button" class="ptp-seg-btn ${dark ? "active" : ""}" data-ptp-dark="dark">深色</button>
+      </div>
+    </div>
+
+    ${
+      curTheme === "sakura"
+        ? `
+      <div class="ptp-row">
+        <span class="ptp-label">动态效果</span>
+        <div class="ptp-seg" role="group" aria-label="动态效果">
+          <button type="button" class="ptp-seg-btn ${!reduced ? "active" : ""}" data-ptp-motion="normal" ${sysReduced ? "disabled" : ""}>开启</button>
+          <button type="button" class="ptp-seg-btn ${reduced ? "active" : ""}" data-ptp-motion="reduced" ${sysReduced ? "disabled" : ""}>减弱</button>
+        </div>
+      </div>
+    `
+        : ""
+    }
+  `;
+
+  pop.querySelectorAll<HTMLButtonElement>("[data-ptp-theme]").forEach((btn) => {
+    btn.onclick = () => {
+      const next = btn.dataset.ptpTheme as UiThemeId;
+      if (!next || next === getUiTheme()) return;
+      setUiTheme(next);
+      renderThemePopoverContents();
+    };
+  });
+
+  pop.querySelectorAll<HTMLButtonElement>("[data-ptp-dark]").forEach((btn) => {
+    btn.onclick = () => {
+      const nextDark = btn.dataset.ptpDark === "dark";
+      if (nextDark === isDarkMode()) return;
+      setDarkMode(nextDark);
+      renderThemePopoverContents();
+    };
+  });
+
+  pop.querySelectorAll<HTMLButtonElement>("[data-ptp-motion]").forEach((btn) => {
+    btn.onclick = () => {
+      if (isSystemMotionReduced()) return;
+      const nextReduced = btn.dataset.ptpMotion === "reduced";
+      if (nextReduced === isMotionReduced()) return;
+      setMotionReduced(nextReduced);
+      renderThemePopoverContents();
+    };
+  });
+}
+
 function renderPortalShell(): void {
+  closeThemePopover();
   if (!currentUser) {
     showLogin();
     return;
@@ -73,9 +183,15 @@ function renderPortalShell(): void {
       <header class="portal-nav">
         <div class="portal-nav-left">
           <div class="portal-logo">
-            <img class="portal-logo-crest" src="/assets/ui/school_crest_blue.png" alt="千岁樱学园校徽" />
-            <img class="portal-logo-name jb-wordmark-light" src="/assets/ui/school_name_blue.png" alt="千岁樱学园" />
-            <img class="portal-logo-name jb-wordmark-dark" src="/assets/ui/school_name_white.png" alt="千岁樱学园" />
+            <div class="portal-logo-mondrian">
+              <img class="portal-logo-crest" src="/assets/ui/school_crest_blue.png" alt="千岁樱学园校徽" />
+              <img class="portal-logo-name jb-wordmark-light" src="/assets/ui/school_name_blue.png" alt="千岁樱学园" />
+              <img class="portal-logo-name jb-wordmark-dark" src="/assets/ui/school_name_white.png" alt="千岁樱学园" />
+            </div>
+            <div class="portal-logo-sakura">
+              <span class="sk-sakura-mask" aria-hidden="true"></span>
+              <span class="sk-wordmark-mask" role="img" aria-label="千岁樱学园"></span>
+            </div>
           </div>
           <nav class="portal-tabs">
             <button class="portal-tab ${activeTab === "bbs" ? "active" : ""}" data-tab="bbs">BBS</button>
@@ -92,8 +208,11 @@ function renderPortalShell(): void {
 
         <div class="portal-nav-right">
           <span class="portal-user-tag">${escapeHtml(currentUser.nickname)}</span>
-          <button id="portal-theme-btn" class="btn btn-ghost btn-sm" title="切换主题">◐</button>
-          <button id="portal-logout" class="btn btn-ghost btn-sm">退出</button>
+          <div class="portal-theme-anchor">
+            <button id="portal-theme-btn" class="btn btn-ghost btn-sm" type="button" title="切换主题与深浅色">主题</button>
+            <div id="portal-theme-popover" class="portal-theme-popover" hidden></div>
+          </div>
+          <button id="portal-logout" class="btn btn-ghost btn-sm" type="button">退出</button>
         </div>
       </header>
 
@@ -103,6 +222,7 @@ function renderPortalShell(): void {
 
   rootEl.querySelectorAll<HTMLButtonElement>(".portal-tab").forEach((btn) => {
     btn.onclick = () => {
+      closeThemePopover();
       const next = btn.dataset.tab as PortalTab;
       if (next === activeTab) return;
       activeTab = next;
@@ -113,12 +233,37 @@ function renderPortalShell(): void {
     };
   });
 
-  document.getElementById("portal-theme-btn")!.onclick = () => {
-    const isDark = document.documentElement.classList.toggle("dark");
-    localStorage.setItem(THEME_KEY, isDark ? "dark" : "light");
+  const themeBtn = document.getElementById("portal-theme-btn")!;
+  const themePop = document.getElementById("portal-theme-popover")!;
+  themeBtn.onclick = (e) => {
+    e.stopPropagation();
+    if (themePopoverOpen) {
+      closeThemePopover();
+      return;
+    }
+    themePopoverOpen = true;
+    renderThemePopoverContents();
+    themePop.hidden = false;
+
+    const onOutside = (ev: MouseEvent) => {
+      const target = ev.target as HTMLElement | null;
+      if (!target?.closest(".portal-theme-anchor")) {
+        closeThemePopover();
+      }
+    };
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") closeThemePopover();
+    };
+    window.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onEsc);
+    popoverOutsideCleanup = () => {
+      window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onEsc);
+    };
   };
 
   document.getElementById("portal-logout")!.onclick = async () => {
+    closeThemePopover();
     await logoutSession();
     currentUser = null;
     currentChar = null;
@@ -162,6 +307,18 @@ async function mountActiveTab(): Promise<void> {
         character: currentChar,
       },
       compact: false,
+      onProfileUpdated: async () => {
+        try {
+          const me = await fetchMe();
+          currentUser = me.user;
+          currentChar = me.character;
+          currentOnline = me.online;
+          const tag = rootEl.querySelector(".portal-user-tag");
+          if (tag && currentUser) tag.textContent = currentUser.nickname;
+        } catch {
+          // ignore
+        }
+      },
     });
   } else if (activeTab === "contacts") {
     activeDisposable = new ContactsView({

@@ -12,6 +12,12 @@ import {
   uploadImageToHost,
 } from "./api";
 import { BOARD_LABELS, type BbsBoard, type BbsPost, type BbsReply } from "./types";
+import {
+  bindMdToolbar,
+  buildEmojiDrawerHtml,
+  buildMdToolbarHtml,
+  renderSafeMarkdown,
+} from "../ui/richText";
 
 export interface BbsViewOptions {
   container: HTMLElement;
@@ -61,51 +67,13 @@ function getInitialChar(name: string): string {
   return t ? t.slice(0, 1) : "匿";
 }
 
-/**
- * Safely renders floor text with `> ` quoted lines styled into editorial left-bordered callouts.
- * All text is HTML-escaped first to prevent XSS.
- */
+function resolveAuthorAvatar(raw?: string): string {
+  if (!raw) return "";
+  return raw.startsWith("/api/images/") ? resolveAuthImageUrl(raw) : raw;
+}
+
 function renderFloorBodyHtml(rawText: string): string {
-  const lines = rawText.replace(/\r\n/g, "\n").split("\n");
-  const blocks: Array<{ type: "quote" | "text"; lines: string[] }> = [];
-
-  for (const line of lines) {
-    const isQuote = line.startsWith("> ") || line === ">";
-    const content = isQuote ? line.replace(/^>\s?/, "") : line;
-    const last = blocks[blocks.length - 1];
-    if (last && last.type === (isQuote ? "quote" : "text")) {
-      last.lines.push(content);
-    } else {
-      blocks.push({ type: isQuote ? "quote" : "text", lines: [content] });
-    }
-  }
-
-  return blocks
-    .map((block) => {
-      if (block.type === "quote") {
-        const joined = block.lines.join("\n").trim();
-        if (!joined) return "";
-        const match = joined.match(/^(引用\s*#\d+[^：:]*[：:])\s*([\s\S]*)$/);
-        if (match) {
-          const head = escapeHtml(match[1]);
-          const body = escapeHtml(match[2].trim());
-          return `
-            <blockquote class="nga-quote-block">
-              <div class="nga-quote-head">${head}</div>
-              ${body ? `<p class="nga-quote-excerpt">${body}</p>` : ""}
-            </blockquote>
-          `;
-        }
-        return `<blockquote class="nga-quote-block"><p class="nga-quote-excerpt">${escapeHtml(
-          joined,
-        )}</p></blockquote>`;
-      }
-
-      const text = block.lines.join("\n").replace(/^\n+/, "");
-      if (!text) return "";
-      return `<div class="nga-floor-paragraph">${escapeHtml(text)}</div>`;
-    })
-    .join("");
+  return renderSafeMarkdown(rawText);
 }
 
 /** Light-dismiss helper for `<dialog>` on browsers without native `closedby="any"` */
@@ -644,6 +612,7 @@ export class CampusBbsView {
       floorNum: number;
       authorName: string;
       authorCharName: string;
+      authorAvatarUrl?: string;
       isAnonymous: boolean;
       isOp: boolean;
       createdAt: number;
@@ -657,6 +626,7 @@ export class CampusBbsView {
         ? "匿名发帖"
         : opts.authorCharName || "千歳桜学園成员";
       const avatarBg = opts.isAnonymous ? "#5c6878" : getAvatarColor(displayName);
+      const avatarSrc = opts.isAnonymous ? "" : resolveAuthorAvatar(opts.authorAvatarUrl);
       const quoteExcerpt = opts.content
         .replace(/^>.*$/gm, "")
         .replace(/\s+/g, " ")
@@ -667,9 +637,14 @@ export class CampusBbsView {
         <article class="nga-floor ${opts.zebraAlt ? "alt" : ""}" id="bbs-floor-${opts.floorNum}">
           <aside class="nga-floor-author">
             <div class="nga-floor-author-head">
-              <span class="nga-floor-avatar" style="background:${avatarBg};">${escapeHtml(
-                getInitialChar(displayName),
-              )}</span>
+              <span class="nga-floor-avatar" style="background:${avatarBg};">
+                ${
+                  avatarSrc
+                    ? `<img class="avatar-photo-img" src="${escapeHtml(avatarSrc)}" alt="${escapeHtml(displayName)}" onerror="this.remove()" />`
+                    : ""
+                }
+                <span class="avatar-letter-fallback">${escapeHtml(getInitialChar(displayName))}</span>
+              </span>
               <div class="nga-floor-author-info">
                 <div class="nga-floor-name-row">
                   <span class="nga-floor-name">${escapeHtml(displayName)}</span>
@@ -721,6 +696,7 @@ export class CampusBbsView {
       floorNum: 0,
       authorName: post.authorName,
       authorCharName: post.authorCharName,
+      authorAvatarUrl: post.authorAvatarUrl,
       isAnonymous: post.isAnonymous,
       isOp: true,
       createdAt: post.createdAt,
@@ -754,6 +730,7 @@ export class CampusBbsView {
           floorNum: idx + 1,
           authorName: rep.authorName,
           authorCharName: rep.authorCharName,
+          authorAvatarUrl: rep.authorAvatarUrl,
           isAnonymous: rep.isAnonymous,
           isOp: isOpReply,
           createdAt: rep.createdAt,
@@ -773,10 +750,11 @@ export class CampusBbsView {
         ${repliesHtml}
       </div>
 
-      <!-- Quick Reply Card -->
+      <!-- Quick Reply Card (Markdown + Emoji + Images) -->
       <section class="nga-reply-card">
         <div class="nga-reply-head">
           <h2 class="nga-reply-title">发表回复</h2>
+          ${buildMdToolbarHtml("bbs-reply", true)}
         </div>
 
         <form id="reply-form" class="nga-reply-form">
@@ -785,17 +763,42 @@ export class CampusBbsView {
             class="bbs-textarea"
             rows="4"
             maxlength="2000"
-            placeholder="输入你的回复内容…"
+            placeholder="输入你的回复内容（支持 Markdown 语法、Emoji 与粘贴图片）…"
             required
           ></textarea>
 
-          <div id="reply-error" class="ml-error-banner"></div>
+          ${buildEmojiDrawerHtml("bbs-reply")}
 
-          <div class="nga-reply-footer">
+          <div class="bbs-upload-grid" id="reply-images"></div>
+
+          <div class="bbs-compose-tools">
+            <div class="bbs-compose-tool-btns">
+              <label class="nga-ghost-btn bbs-file-label">
+                ${ICON_IMAGE}
+                <span>插入图片</span>
+                <input
+                  id="reply-file"
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,image/gif"
+                  multiple
+                  hidden
+                />
+              </label>
+              <button type="button" id="reply-from-album" class="nga-ghost-btn">相册选图</button>
+              <span id="reply-upload-status" class="bbs-upload-status"></span>
+            </div>
+
             <label class="bbs-check-label">
               <input id="reply-anon" type="checkbox" />
               <span>匿名回复</span>
             </label>
+          </div>
+
+          <div id="reply-album-drawer" class="bbs-album-drawer" hidden></div>
+          <div id="reply-error" class="ml-error-banner"></div>
+
+          <div class="nga-reply-footer">
+            <span></span>
             <button type="submit" id="reply-submit" class="nga-primary-btn">发表回复</button>
           </div>
         </form>
@@ -811,6 +814,106 @@ export class CampusBbsView {
       ?.addEventListener("click", () => this.handleToggleLike(post));
 
     const replyTa = bodyEl.querySelector<HTMLTextAreaElement>("#reply-content")!;
+    bindMdToolbar(bodyEl, "bbs-reply", replyTa);
+
+    const replyImages: string[] = [];
+    const replyImagesEl = bodyEl.querySelector<HTMLElement>("#reply-images")!;
+    const replyFileEl = bodyEl.querySelector<HTMLInputElement>("#reply-file")!;
+    const replyStatusEl = bodyEl.querySelector<HTMLElement>("#reply-upload-status")!;
+    const replyAlbumDrawer = bodyEl.querySelector<HTMLElement>("#reply-album-drawer")!;
+    const replyErr = bodyEl.querySelector<HTMLElement>("#reply-error")!;
+
+    const renderReplyUploadedTiles = () => {
+      replyImagesEl.innerHTML = "";
+      replyImages.forEach((url, idx) => {
+        const tile = document.createElement("div");
+        tile.className = "bbs-upload-tile";
+        tile.innerHTML = `
+          <img src="${escapeHtml(resolveAuthImageUrl(url))}" alt="回复附图" />
+          <button type="button" class="bbs-upload-remove" title="移除" aria-label="移除图片">×</button>
+        `;
+        tile.querySelector("button")!.addEventListener("click", () => {
+          replyImages.splice(idx, 1);
+          renderReplyUploadedTiles();
+        });
+        replyImagesEl.appendChild(tile);
+      });
+    };
+
+    const uploadReplySources = async (sources: Array<File | string>) => {
+      const remain = 4 - replyImages.length;
+      if (remain <= 0) {
+        this.notify("单条回复最多上传 4 张图片");
+        return;
+      }
+      const batch = sources.slice(0, remain);
+      replyStatusEl.textContent = `上传中 (0/${batch.length})`;
+      let done = 0;
+      for (const src of batch) {
+        try {
+          const uploaded = await uploadImageToHost(src);
+          replyImages.push(uploaded.url);
+          done += 1;
+          replyStatusEl.textContent = `已上传 (${done}/${batch.length})`;
+          renderReplyUploadedTiles();
+        } catch (err: any) {
+          replyErr.textContent = err?.message || "图片上传失败";
+          replyErr.classList.add("show");
+        }
+      }
+      replyStatusEl.textContent = done > 0 ? `已上传 ${done} 张` : "";
+    };
+
+    replyFileEl.addEventListener("change", () => {
+      if (replyFileEl.files && replyFileEl.files.length > 0) {
+        void uploadReplySources(Array.from(replyFileEl.files));
+        replyFileEl.value = "";
+      }
+    });
+
+    replyTa.addEventListener("paste", (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const files: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.type.startsWith("image/")) {
+          const f = item.getAsFile();
+          if (f) files.push(f);
+        }
+      }
+      if (files.length > 0) {
+        e.preventDefault();
+        void uploadReplySources(files);
+      }
+    });
+
+    bodyEl.querySelector("#reply-from-album")!.addEventListener("click", async () => {
+      if (!replyAlbumDrawer.hidden) {
+        replyAlbumDrawer.hidden = true;
+        return;
+      }
+      replyAlbumDrawer.hidden = false;
+      replyAlbumDrawer.innerHTML = `<div class="bbs-album-msg">读取本地相册中…</div>`;
+      const photos = await listAlbumPhotos();
+      if (photos.length === 0) {
+        replyAlbumDrawer.innerHTML = `<div class="bbs-album-msg">相册为空</div>`;
+        return;
+      }
+      replyAlbumDrawer.innerHTML = `<div class="bbs-upload-grid" id="reply-album-pick-grid"></div>`;
+      const pickGrid = replyAlbumDrawer.querySelector<HTMLElement>("#reply-album-pick-grid")!;
+      for (const p of photos.slice(0, 18)) {
+        const tile = document.createElement("button");
+        tile.type = "button";
+        tile.className = "bbs-upload-tile bbs-album-pick-tile";
+        tile.innerHTML = `<img src="${p.thumbUrl}" alt="选择相册照片" />`;
+        tile.addEventListener("click", async () => {
+          await uploadReplySources([p.dataUrl]);
+          replyAlbumDrawer.hidden = true;
+        });
+        pickGrid.appendChild(tile);
+      }
+    });
+
     bodyEl.querySelectorAll<HTMLButtonElement>("[data-quote-floor]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const floor = btn.dataset.quoteFloor || "0";
@@ -838,7 +941,6 @@ export class CampusBbsView {
     });
 
     const replyForm = bodyEl.querySelector<HTMLFormElement>("#reply-form")!;
-    const replyErr = bodyEl.querySelector<HTMLElement>("#reply-error")!;
     replyForm.addEventListener("submit", async (e) => {
       e.preventDefault();
       replyErr.classList.remove("show");
@@ -853,7 +955,11 @@ export class CampusBbsView {
       submitBtn.disabled = true;
       submitBtn.textContent = "发送中…";
       try {
-        await createBbsReply(post.id, { content: text, isAnonymous: anon });
+        await createBbsReply(post.id, {
+          content: text,
+          isAnonymous: anon,
+          images: [...replyImages],
+        });
         await this.openDetail(post.id);
       } catch (err: any) {
         replyErr.textContent = err?.message || "回复失败";
@@ -910,16 +1016,21 @@ export class CampusBbsView {
           </div>
 
           <div class="bbs-field">
-            <label for="compose-content">正文内容</label>
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+              <label for="compose-content" style="margin:0;">正文内容</label>
+              ${buildMdToolbarHtml("bbs-compose", true)}
+            </div>
             <textarea
               id="compose-content"
               class="bbs-textarea bbs-compose-textarea"
               rows="6"
               maxlength="5000"
-              placeholder="输入主楼正文内容（支持直接粘贴剪贴板图片）…"
+              placeholder="支持 Markdown 语法、Emoji 与直接粘贴剪贴板图片…"
               required
             >${escapeHtml(this.draftContent)}</textarea>
           </div>
+
+          ${buildEmojiDrawerHtml("bbs-compose")}
 
           <div class="bbs-upload-grid" id="compose-images"></div>
 
@@ -968,6 +1079,8 @@ export class CampusBbsView {
     const imagesEl = dialog.querySelector<HTMLElement>("#compose-images")!;
     const errEl = dialog.querySelector<HTMLElement>("#compose-error")!;
     const albumDrawer = dialog.querySelector<HTMLElement>("#album-picker-drawer")!;
+
+    bindMdToolbar(dialog, "bbs-compose", contentEl);
 
     const syncDraft = () => {
       this.draftBoard = boardEl.value as BbsBoard;

@@ -21,9 +21,9 @@ on:
           - aarch64
           - all
       server_url:
-        description: "客户端默认连接的服务端域名（如 https://campus.example.com，留空则读取仓库变量 VITE_DEFAULT_SERVER_URL）"
+        description: "客户端默认连接的服务端域名（默认 https://chitoseicampus.qingfengyunzhu.date）"
         required: false
-        default: ""
+        default: "https://chitoseicampus.qingfengyunzhu.date"
         type: string
   push:
     tags:
@@ -63,13 +63,13 @@ jobs:
       - name: Build standalone Windows executable (.exe)
         working-directory: app/client
         env:
-          VITE_DEFAULT_SERVER_URL: ${{ inputs.server_url || vars.VITE_DEFAULT_SERVER_URL }}
+          VITE_DEFAULT_SERVER_URL: ${{ inputs.server_url || vars.VITE_DEFAULT_SERVER_URL || 'https://chitoseicampus.qingfengyunzhu.date' }}
         run: npm run tauri:build:exe
 
       - name: Build Windows installer bundle (NSIS / MSI)
         working-directory: app/client
         env:
-          VITE_DEFAULT_SERVER_URL: ${{ inputs.server_url || vars.VITE_DEFAULT_SERVER_URL }}
+          VITE_DEFAULT_SERVER_URL: ${{ inputs.server_url || vars.VITE_DEFAULT_SERVER_URL || 'https://chitoseicampus.qingfengyunzhu.date' }}
         run: npm run tauri:build
 
       - name: Upload Windows artifacts
@@ -133,6 +133,7 @@ jobs:
         working-directory: app/client
         run: |
           npx tauri android init --ci
+          node scripts/patch-android-manifest.mjs
           if [ -d src-tauri/icons/android ]; then
             cp -r src-tauri/icons/android/* src-tauri/gen/android/app/src/main/res/
           fi
@@ -140,7 +141,7 @@ jobs:
       - name: Build Android APK
         working-directory: app/client
         env:
-          VITE_DEFAULT_SERVER_URL: ${{ inputs.server_url || vars.VITE_DEFAULT_SERVER_URL }}
+          VITE_DEFAULT_SERVER_URL: ${{ inputs.server_url || vars.VITE_DEFAULT_SERVER_URL || 'https://chitoseicampus.qingfengyunzhu.date' }}
         run: |
           if [ "${{ inputs.android_abi || 'aarch64' }}" = "all" ]; then
             npx tauri android build --apk

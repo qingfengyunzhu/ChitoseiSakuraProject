@@ -234,10 +234,8 @@ export class CampusLightmapSystem {
 
   private isGlassMaterial(mat: THREE.MeshStandardMaterial): boolean {
     const n = (mat.name || "").toLowerCase();
-    return (
-      (n.includes("glass_window") || n.includes("door_glass")) &&
-      !n.includes("lamp_milk_glass")
-    );
+    if (n.includes("frosted") || n.includes("lamp_milk_glass")) return false;
+    return n.includes("glass_window") || n.includes("door_glass");
   }
 
   private shouldAttachVolume(mat: THREE.Material | null | undefined): mat is THREE.MeshStandardMaterial {

@@ -127,5 +127,7 @@ export function decorFlatIcon(id: DecorAssetId, size = 24): string {
       return flatIcon("guitar", s);
     case "drum_kit":
       return flatIcon("drum", s);
+    case "cassette_recorder":
+      return `<svg width="${s}" height="${s}" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="9" width="26" height="16"/><line x1="9" y1="9" x2="9" y2="5"/><line x1="23" y1="9" x2="23" y2="5"/><line x1="9" y1="5" x2="23" y2="5"/><circle cx="8" cy="17" r="3"/><circle cx="24" cy="17" r="3"/><rect x="12.5" y="13.5" width="7" height="7"/><circle cx="14.6" cy="17" r="1" fill="currentColor" stroke="none"/><circle cx="17.4" cy="17" r="1" fill="currentColor" stroke="none"/></svg>`;
   }
 }

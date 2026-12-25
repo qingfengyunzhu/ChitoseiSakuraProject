@@ -167,6 +167,32 @@ export class CampusNavigation {
       const f = furn.floor || 1;
       this.furnitureByFloor.get(f)?.push(furn);
     }
+
+    // Ensure 2F 校史馆 center office desk & chair colliders are always registered
+    if (meta.open_standalone_bounds?.museum) {
+      const f2Furn = this.furnitureByFloor.get(2);
+      if (f2Furn && !f2Furn.some((x) => x.name === "校史馆2F办公桌")) {
+        f2Furn.push(
+          {
+            floor: 2,
+            minX: 25.12,
+            maxX: 26.48,
+            minZ: -58.88,
+            maxZ: -58.12,
+            name: "校史馆2F办公桌",
+          },
+          {
+            floor: 2,
+            minX: 25.54,
+            maxX: 26.06,
+            minZ: -59.48,
+            maxZ: -58.96,
+            name: "校史馆2F办公椅",
+            chairId: "chair_2f_museum_desk",
+          },
+        );
+      }
+    }
   }
 
   setDoorOpen(doorId: string, open: boolean): void {

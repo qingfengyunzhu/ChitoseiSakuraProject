@@ -507,6 +507,7 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
             "kind": "door_double",
             "isDouble": True,
             "isGlass": False,
+            "isFrosted": True,
             "roomId": 0,
             "roomName": "操场器材仓库",
             "openable": True,
@@ -554,6 +555,7 @@ def extract_all_floors_walls_doors_stairs(layout: dict) -> tuple[list[dict], lis
             "kind": "door_double",
             "isDouble": True,
             "isGlass": False,
+            "isFrosted": True,
             "roomId": 0,
             "roomName": "校史馆正门",
             "openable": True,
@@ -1586,9 +1588,9 @@ def extract_all_floors_furniture_chairs_and_lamps(
     mz0 = campus_cfg.GROUND_PLINTH_H + 0.20
     mz2 = mz0 + 3.60
     mwt = 0.34
-    # 1F display cases, pedestal, west wall cabinets & benches
+    # 1F archive bookshelves (replaces old glass display cases), pedestal, west wall cabinets & benches
     for dcx, dcy in ((23.2, 55.2), (23.2, 61.8), (29.6, 55.2), (29.6, 61.8)):
-        colliders.append({"floor": 1, "minX": round(dcx - 1.12, 3), "maxX": round(dcx + 1.12, 3), "minZ": round(-(dcy + 0.57), 3), "maxZ": round(-(dcy - 0.57), 3), "name": "校史馆玻璃展柜"})
+        colliders.append({"floor": 1, "minX": round(dcx - 1.14, 3), "maxX": round(dcx + 1.14, 3), "minZ": round(-(dcy + 0.36), 3), "maxZ": round(-(dcy - 0.36), 3), "name": "校史馆1F档案书架"})
     colliders.append({"floor": 1, "minX": round(mcx - 0.58, 3), "maxX": round(mcx + 0.58, 3), "minZ": round(-(my1 - mwt - 0.72), 3), "maxZ": round(-(my1 - mwt - 1.68), 3), "name": "校史馆纪念底座"})
     for wy in (54.5, 62.5):
         colliders.append({"floor": 1, "minX": round(mx0 + mwt, 3), "maxX": round(mx0 + mwt + 0.65, 3), "minZ": round(-(wy + 1.62), 3), "maxZ": round(-(wy - 1.62), 3), "name": "校史馆档案柜"})
@@ -1597,8 +1599,9 @@ def extract_all_floors_furniture_chairs_and_lamps(
         cid_mb = f"chair_1f_museum_bench_{chair_idx}"
         colliders.append({"floor": 1, "minX": round(bx - 1.06, 3), "maxX": round(bx + 1.06, 3), "minZ": round(-(my0 + 2.68), 3), "maxZ": round(-(my0 + 2.02), 3), "name": "校史馆休息长椅", "chairId": cid_mb})
         chairs.append({"id": cid_mb, "floor": 1, "roomName": "校史馆", "label": "坐在「校史馆」绒面长椅上", "pos": [round(bx, 3), round(mz0, 3), round(-(my0 + 2.35), 3)], "standPos": [round(bx, 3), round(mz0, 3), round(-(my0 + 3.15), 3)], "rotY": round(math.pi, 3), "seatAction": "Act_Sit"})
-    # 2F miniature diorama table, solid-wall bookshelves, low west cabinets & bench
-    colliders.append({"floor": 2, "minX": round(25.8 - 1.88, 3), "maxX": round(25.8 + 1.88, 3), "minZ": round(-(58.5 + 1.08), 3), "maxZ": round(-(58.5 - 1.08), 3), "name": "校史馆校园微缩模型台"})
+    # 2F center single office desk + chair (replaces old miniature diorama table), solid-wall bookshelves, low west cabinets & bench
+    colliders.append({"floor": 2, "minX": round(25.8 - 0.68, 3), "maxX": round(25.8 + 0.68, 3), "minZ": round(-(58.5 + 0.38), 3), "maxZ": round(-(58.5 - 0.38), 3), "name": "校史馆2F办公桌"})
+    colliders.append({"floor": 2, "minX": round(25.8 - 0.26, 3), "maxX": round(25.8 + 0.26, 3), "minZ": round(-(59.22 + 0.26), 3), "maxZ": round(-(59.22 - 0.26), 3), "name": "校史馆2F办公椅", "chairId": "chair_2f_museum_desk"})
     for sx in (mcx - 2.0, mcx + 2.0):
         colliders.append({"floor": 2, "minX": round(sx - 1.68, 3), "maxX": round(sx + 1.68, 3), "minZ": round(-(my1 - mwt), 3), "maxZ": round(-(my1 - mwt - 0.58), 3), "name": "校史馆档案书架"})
     for wy in (54.8, 62.2):

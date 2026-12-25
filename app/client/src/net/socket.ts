@@ -1,7 +1,9 @@
 import { buildWsUrl } from "../api";
 import type {
   ActionName,
+  BandLobbyState,
   BlackboardData,
+  CampusNpcSnapshot,
   ChatMessage,
   DirectMessage,
   EnvironmentState,
@@ -13,11 +15,13 @@ import type {
   PairEmoteType,
   PlayerInstrumentState,
   PlayerSnapshot,
+  RadioActionPayload,
   RadioState,
   RadioTrackInfo,
   RoomDecorLock,
   RoomDecorationData,
   DecorItem,
+  TapePlaybackState,
   TimePreset,
   WeatherType,
 } from "../types";
@@ -31,6 +35,8 @@ export interface WelcomeExtras {
   decorations: RoomDecorationData[];
   decorLocks: Record<string, RoomDecorLock>;
   instrumentStates: PlayerInstrumentState[];
+  npcs?: CampusNpcSnapshot[];
+  tapeStates?: TapePlaybackState[];
 }
 
 export interface PairTriggerEvent {
@@ -60,6 +66,7 @@ export interface SocketHandlers {
   onBlackboardUpdate: (board: BlackboardData) => void;
   onRadioState: (radio: RadioState) => void;
   onRadioTracksUpdated?: (tracks: RadioTrackInfo[]) => void;
+  onRadioError?: (error: string) => void;
   onEnvironmentState: (env: EnvironmentState) => void;
   onPairInvite: (invite: PairEmoteInvite) => void;
   onPairTrigger: (ev: PairTriggerEvent) => void;
@@ -75,6 +82,10 @@ export interface SocketHandlers {
   onGomokuState?: (boardKey: string, state: GomokuRoomState) => void;
   onInstrumentState?: (ev: { qq: string; instrument: InstrumentKind | null; roomKey: string; itemId: string }) => void;
   onInstrumentNote?: (ev: { qq: string; nickname: string; instrument: InstrumentKind; noteId: string; freq: number }) => void;
+  onNpcsUpdated?: (npcs: CampusNpcSnapshot[]) => void;
+  onBandState?: (lobby: BandLobbyState | null, roomKey: string) => void;
+  onBandError?: (error: string) => void;
+  onTapeState?: (state: TapePlaybackState) => void;
   onKicked: (reason: string) => void;
   onStatusChange: (connected: boolean) => void;
 }
@@ -118,6 +129,8 @@ export class CampusSocket {
           decorations: msg.decorations || [],
           decorLocks: msg.decorLocks || {},
           instrumentStates: msg.instrumentStates || [],
+          npcs: msg.npcs || [],
+          tapeStates: msg.tapeStates || [],
         });
       } else if (msg.type === "player_join") {
         this.handlers.onPlayerJoin(msg.player);
@@ -133,6 +146,8 @@ export class CampusSocket {
         this.handlers.onRadioState(msg.radio);
       } else if (msg.type === "radio_tracks_updated") {
         this.handlers.onRadioTracksUpdated?.(msg.tracks || []);
+      } else if (msg.type === "radio_error" && msg.error) {
+        this.handlers.onRadioError?.(String(msg.error));
       } else if (msg.type === "environment_state") {
         this.handlers.onEnvironmentState(msg.environment);
       } else if (msg.type === "pair_invite") {
@@ -178,6 +193,14 @@ export class CampusSocket {
           noteId: msg.noteId || "",
           freq: Number(msg.freq) || 0,
         });
+      } else if (msg.type === "npcs_updated") {
+        this.handlers.onNpcsUpdated?.(msg.npcs || []);
+      } else if (msg.type === "band_state") {
+        this.handlers.onBandState?.(msg.lobby || null, msg.roomKey || "");
+      } else if (msg.type === "band_error" && msg.error) {
+        this.handlers.onBandError?.(String(msg.error));
+      } else if (msg.type === "tape_state" && msg.state) {
+        this.handlers.onTapeState?.(msg.state);
       } else if (msg.type === "kicked") {
         this.closedByUser = true;
         this.handlers.onKicked(msg.reason || "连接被断开");
@@ -221,6 +244,14 @@ export class CampusSocket {
 
   sendRadioControl(trackId: string, playing: boolean): void {
     this.sendRaw({ type: "radio_control", trackId, playing });
+  }
+
+  sendRadioAction(payload: RadioActionPayload): void {
+    this.sendRaw({ type: "radio_action", ...payload });
+  }
+
+  sendRadioDuration(trackId: string, durationSec: number): void {
+    this.sendRaw({ type: "radio_duration", trackId, durationSec });
   }
 
   sendEnvironmentUpdate(timePreset: TimePreset, weather: WeatherType): void {
@@ -289,6 +320,18 @@ export class CampusSocket {
     freq = 0,
   ): void {
     this.sendRaw({ type: "instrument_note", instrument, noteId, freq });
+  }
+
+  sendBandAction(payload: Record<string, unknown>): void {
+    this.sendRaw({ type: "band_action", ...payload });
+  }
+
+  sendTapeControl(payload: {
+    recorderKey: string;
+    tapeId: string;
+    playing: boolean;
+  }): void {
+    this.sendRaw({ type: "tape_control", ...payload });
   }
 
   close(): void {

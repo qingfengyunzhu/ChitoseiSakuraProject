@@ -1,6 +1,7 @@
 import * as THREE from "three";
 
-import type { DecorAssetId, DecorItem } from "../types";
+import { fetchArchivedGuestbooks, fetchRoomBookEntryCounts } from "../api";
+import type { DecorAssetId, DecorItem, GuestbookArchiveSummary } from "../types";
 import { decorFlatIcon } from "../ui/flatIcons";
 import {
   DECOR_ASSET_BY_ID,
@@ -59,6 +60,10 @@ export class CampusDecorEditor {
   private draftItems: DecorItem[] = [];
   private dirty = false;
   private confirmOpen = false;
+  private roomBookCounts: Record<string, number> = {};
+  private roomArchivedBooks: GuestbookArchiveSummary[] = [];
+  private pendingBookSlot: { parentId: string; slotIndex: number } | null = null;
+  private pendingDeleteBookTarget: { itemId: string; totalEntries: number; label: string } | null = null;
 
   private toolMode: EditorToolMode = "place";
   private selectedCategory: "all" | DecorCategory = "all";
@@ -120,6 +125,10 @@ export class CampusDecorEditor {
     this.draftItems = this.decorManager.getSavedItems(roomKey);
     this.dirty = false;
     this.confirmOpen = false;
+    this.roomBookCounts = {};
+    this.roomArchivedBooks = [];
+    this.pendingBookSlot = null;
+    this.pendingDeleteBookTarget = null;
     this.toolMode = "place";
     this.selectedAssetId = null;
     this.selectedRemoveItemId = null;
@@ -138,6 +147,23 @@ export class CampusDecorEditor {
     this.callbacks.enterDecorView(spec);
     this.renderUI();
     this.bindEvents();
+
+    // Load room guestbook entry counts & restorable archived guestbooks in background
+    void fetchRoomBookEntryCounts(roomKey)
+      .then((res) => {
+        if (this.active && this.grid?.roomKey === roomKey) {
+          this.roomBookCounts = res.counts || {};
+        }
+      })
+      .catch(() => {});
+    void fetchArchivedGuestbooks({ roomKey, activeOnly: true })
+      .then((res) => {
+        if (this.active && this.grid?.roomKey === roomKey) {
+          this.roomArchivedBooks = res.archives || [];
+        }
+      })
+      .catch(() => {});
+
     return true;
   }
 
@@ -488,18 +514,45 @@ export class CampusDecorEditor {
     const spec = DECOR_ASSET_BY_ID.get(this.selectedAssetId);
     if (!spec) return;
 
-    const id = `it_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+    // Discussion 05: When placing a book_set in a room with un-restored archived guestbooks,
+    // offer to restore an archived book (preserving its original itemId & history) or use a blank book!
+    if (this.selectedAssetId === "book_set" && this.ghostSlot) {
+      const activeIds = new Set(this.draftItems.map((it) => it.id));
+      const restorable = this.roomArchivedBooks.filter((a) => !activeIds.has(a.itemId));
+      if (restorable.length > 0) {
+        this.pendingBookSlot = {
+          parentId: this.ghostSlot.parentId,
+          slotIndex: this.ghostSlot.slotIndex,
+        };
+        this.renderArchivePromptOverlay(restorable);
+        return;
+      }
+    }
+
+    this.commitPlaceAtGhost();
+  }
+
+  private commitPlaceAtGhost(
+    forcedId?: string,
+    forcedSlot?: { parentId: string; slotIndex: number },
+  ): void {
+    if (!this.active || !this.grid || !this.selectedAssetId) return;
+    const spec = DECOR_ASSET_BY_ID.get(this.selectedAssetId);
+    if (!spec) return;
+
+    const id = forcedId || `it_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     let nextItem: DecorItem;
     if (spec.placement === "any_desk" || spec.placement === "table_only") {
-      if (!this.ghostSlot) return;
+      const slot = forcedSlot || this.ghostSlot;
+      if (!slot) return;
       nextItem = {
         id,
         assetId: this.selectedAssetId,
         gx: 0,
         gz: 0,
         rot: this.currentRot,
-        parentId: this.ghostSlot.parentId,
-        slotIndex: this.ghostSlot.slotIndex,
+        parentId: slot.parentId,
+        slotIndex: slot.slotIndex,
       };
     } else {
       nextItem = {
@@ -516,6 +569,63 @@ export class CampusDecorEditor {
     this.decorManager.previewRoomItems(this.grid.roomKey, this.draftItems);
     this.refreshSlotMarkers();
     this.updateTopStatus();
+  }
+
+  private renderArchivePromptOverlay(restorable: GuestbookArchiveSummary[]): void {
+    this.rootEl.querySelector("#decor-book-restore-modal")?.remove();
+    const wrap = document.createElement("div");
+    wrap.id = "decor-book-restore-modal";
+    wrap.className = "modal-backdrop";
+    wrap.style.zIndex = "90";
+    wrap.innerHTML = `
+      <div class="exit-dialog" style="width:min(440px, 94vw); text-align:left;">
+        <div class="exit-dialog-title" style="margin-bottom:6px;">检测到本教室的归档留言本</div>
+        <div style="font-size:12.5px; color:var(--muted-foreground); margin-bottom:12px; line-height:1.55;">
+          请选择找回旧留言本（保留全部历史文字与涂鸦），或放置一本全新的空白留言本：
+        </div>
+        <div style="display:flex; flex-direction:column; gap:7px; max-height:210px; overflow-y:auto; margin-bottom:14px;">
+          ${restorable
+            .map(
+              (a) => `
+            <button type="button" class="radio-track-item" data-restore-item="${a.itemId}" style="width:100%; text-align:left; padding:9px 11px;">
+              <div style="display:flex; flex-direction:column; gap:2px; min-width:0; flex:1;">
+                <strong style="font-size:13px;">旧留言本（${a.entryCount} 条留言）</strong>
+                <span style="font-size:11.5px; color:var(--muted-foreground); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${a.latestSnippet.replace(/</g, "&lt;")}</span>
+              </div>
+              <span style="font-size:12px; color:var(--primary); font-weight:600; flex-shrink:0;">找回</span>
+            </button>
+          `,
+            )
+            .join("")}
+        </div>
+        <div class="exit-dialog-actions" style="justify-content:flex-end;">
+          <button id="decor-restore-cancel" class="btn btn-ghost" type="button">取消</button>
+          <button id="decor-restore-blank" class="btn btn-primary" style="width:auto;" type="button">使用全新空白本</button>
+        </div>
+      </div>
+    `;
+    const slot = this.pendingBookSlot;
+    wrap.querySelector("#decor-restore-cancel")?.addEventListener("click", () => {
+      this.pendingBookSlot = null;
+      wrap.remove();
+    });
+    wrap.querySelector("#decor-restore-blank")?.addEventListener("click", () => {
+      this.pendingBookSlot = null;
+      wrap.remove();
+      if (slot) this.commitPlaceAtGhost(undefined, slot);
+    });
+    wrap.querySelectorAll<HTMLButtonElement>("[data-restore-item]").forEach((btn) => {
+      btn.onclick = () => {
+        const oldId = btn.dataset.restoreItem!;
+        this.pendingBookSlot = null;
+        wrap.remove();
+        if (slot) {
+          this.commitPlaceAtGhost(oldId, slot);
+          this.callbacks.onToast("已找回旧留言本（保存装修后生效）", 2200);
+        }
+      };
+    });
+    this.rootEl.appendChild(wrap);
   }
 
   private findDecorItemId(obj: THREE.Object3D | null): string | null {
@@ -624,7 +734,7 @@ export class CampusDecorEditor {
     this.renderUI();
   }
 
-  private deleteSelectedRemoveItem(): void {
+  private deleteSelectedRemoveItem(skipBookConfirm = false): void {
     if (!this.active || !this.grid || !this.selectedRemoveItemId) return;
     const targetId = this.selectedRemoveItemId;
     const targetItem = this.draftItems.find((it) => it.id === targetId);
@@ -632,7 +742,36 @@ export class CampusDecorEditor {
       this.clearRemoveSelection();
       return;
     }
+
+    // Discussion 05: Check if target (or any desktop child book_set on it) has guestbook entries
+    if (!skipBookConfirm) {
+      const affectedBooks = this.draftItems.filter(
+        (it) =>
+          it.assetId === "book_set" &&
+          (it.id === targetId || it.parentId === targetId),
+      );
+      const totalEntries = affectedBooks.reduce(
+        (sum, b) => sum + (this.roomBookCounts[b.id] || 0),
+        0,
+      );
+      if (totalEntries > 0) {
+        const spec = DECOR_ASSET_BY_ID.get(targetItem.assetId);
+        this.pendingDeleteBookTarget = {
+          itemId: targetId,
+          totalEntries,
+          label: spec?.name || "书本",
+        };
+        this.renderDeleteBookConfirmOverlay();
+        return;
+      }
+    }
+
     const spec = DECOR_ASSET_BY_ID.get(targetItem.assetId);
+    const removedRecorder = this.draftItems.some(
+      (it) =>
+        it.assetId === "cassette_recorder" &&
+        (it.id === targetId || it.parentId === targetId),
+    );
     const before = this.draftItems.length;
     // Remove only the selected item (and desktop children attached to it if the selected item itself is a parent desk/table)
     this.draftItems = this.draftItems.filter(
@@ -648,9 +787,42 @@ export class CampusDecorEditor {
       this.refreshSlotMarkers();
       this.updateTopStatus();
       const extra = removedCount > 1 ? `（含桌面 ${removedCount - 1} 件物品）` : "";
-      this.callbacks.onToast(`已删除「${spec?.name || "物品"}」${extra}`, 1600);
+      const tapeHint = removedRecorder ? "；机内磁带保存后将自动归档至校史馆 1F" : "";
+      this.callbacks.onToast(`已删除「${spec?.name || "物品"}」${extra}${tapeHint}`, removedRecorder ? 2800 : 1600);
     }
     this.renderUI();
+  }
+
+  private renderDeleteBookConfirmOverlay(): void {
+    this.rootEl.querySelector("#decor-del-book-modal")?.remove();
+    const info = this.pendingDeleteBookTarget;
+    if (!info) return;
+    const wrap = document.createElement("div");
+    wrap.id = "decor-del-book-modal";
+    wrap.className = "modal-backdrop";
+    wrap.style.zIndex = "90";
+    wrap.innerHTML = `
+      <div class="exit-dialog" style="width:min(400px, 92vw);">
+        <div class="exit-dialog-title">书本内已有 ${info.totalEntries} 条留言</div>
+        <div style="font-size:12.5px; color:var(--muted-foreground); margin:6px 0 16px; line-height:1.6;">
+          移除「${info.label}」并保存装修后，留言不会丢失——将自动归档至<strong>「校史馆 1F 档案书架」</strong>供所有人翻阅，且下次在本教室放书时可一键找回。
+        </div>
+        <div class="exit-dialog-actions">
+          <button id="decor-del-book-cancel" class="btn btn-ghost" type="button">取消</button>
+          <button id="decor-del-book-ok" class="btn btn-primary" style="width:auto;" type="button">确认移除并归档</button>
+        </div>
+      </div>
+    `;
+    wrap.querySelector("#decor-del-book-cancel")?.addEventListener("click", () => {
+      this.pendingDeleteBookTarget = null;
+      wrap.remove();
+    });
+    wrap.querySelector("#decor-del-book-ok")?.addEventListener("click", () => {
+      this.pendingDeleteBookTarget = null;
+      wrap.remove();
+      this.deleteSelectedRemoveItem(true);
+    });
+    this.rootEl.appendChild(wrap);
   }
 
   private refreshRemoveHighlight(): void {

@@ -556,17 +556,25 @@ def _build_museum(spec: dict, mats: list, col: bpy.types.Collection) -> None:
     for by in (y0 + 4.5, cy, y1 - 4.5):
         mesh_utils.add_box(bm, x0 + wt, by - 0.12, z0 + eh - 0.36, x1 - wt, by + 0.12, z0 + eh - 0.14, BM["wood_beam"])
 
-    # ---- 1F Exhibition Furnishings (zero window blockage!) ----
+    # ---- 1F Exhibition Furnishings: 4 Taisho Double-Sided Archive Bookshelves (replaces old display cases) ----
     for dcx, dcy in ((23.2, 55.2), (23.2, 61.8), (29.6, 55.2), (29.6, 61.8)):
-        mesh_utils.add_box(bm, dcx - 1.10, dcy - 0.55, z0, dcx + 1.10, dcy + 0.55, z0 + 0.88, BM["furn_dark_wood"])
-        mesh_utils.add_box(bm, dcx - 1.02, dcy - 0.48, z0 + 0.88, dcx + 1.02, dcy + 0.48, z0 + 0.93, BM["furn_fabric_blue"])
-        mesh_utils.add_box(bm, dcx - 1.04, dcy - 0.50, z0 + 0.93, dcx + 1.04, dcy + 0.50, z0 + 1.56, BM["glass_window"])
-        for vx in (dcx - 1.04, dcx + 1.04):
-            for vy in (dcy - 0.50, dcy + 0.50):
-                mesh_utils.add_box(bm, vx - 0.03, vy - 0.03, z0 + 0.88, vx + 0.03, vy + 0.03, z0 + 1.58, BM["metal_steel_light"])
-        mesh_utils.add_box(bm, dcx - 1.06, dcy - 0.52, z0 + 1.55, dcx + 1.06, dcy + 0.52, z0 + 1.60, BM["furn_dark_wood"])
-        mesh_utils.add_box(bm, dcx - 0.65, dcy - 0.22, z0 + 0.93, dcx - 0.15, dcy + 0.22, z0 + 1.08, BM["ext_brick_warm"])
-        mesh_utils.add_cylinder_z(bm, dcx + 0.42, dcy, z0 + 0.93, z0 + 1.32, 0.14, 10, BM["ext_wall_accent"])
+        # Base plinth + tall dark-wood double-sided archival bookcase frame (2.20m W x 0.62m D x 2.15m H)
+        mesh_utils.add_box(bm, dcx - 1.12, dcy - 0.33, z0, dcx + 1.12, dcy + 0.33, z0 + 0.14, BM["furn_dark_wood"])
+        mesh_utils.add_box(bm, dcx - 1.10, dcy - 0.30, z0 + 0.14, dcx - 1.03, dcy + 0.30, z0 + 2.10, BM["furn_dark_wood"])
+        mesh_utils.add_box(bm, dcx + 1.03, dcy - 0.30, z0 + 0.14, dcx + 1.10, dcy + 0.30, z0 + 2.10, BM["furn_dark_wood"])
+        # Center vertical divider + middle spine panel
+        mesh_utils.add_box(bm, dcx - 0.03, dcy - 0.29, z0 + 0.14, dcx + 0.03, dcy + 0.29, z0 + 2.08, BM["furn_dark_wood"])
+        mesh_utils.add_box(bm, dcx - 1.03, dcy - 0.025, z0 + 0.14, dcx + 1.03, dcy + 0.025, z0 + 2.08, BM["wood_wainscot"])
+        # Top cornice cap
+        mesh_utils.add_box(bm, dcx - 1.14, dcy - 0.34, z0 + 2.08, dcx + 1.14, dcy + 0.34, z0 + 2.16, BM["furn_dark_wood"])
+        # 4 shelf decks + archived guestbook volumes & tape archive boxes on both faces
+        for tier_i, sz in enumerate((0.52, 0.98, 1.44, 1.88)):
+            mesh_utils.add_box(bm, dcx - 1.04, dcy - 0.29, z0 + sz - 0.03, dcx + 1.04, dcy + 0.29, z0 + sz, BM["furn_desk_top"])
+            for bay_x in (dcx - 0.54, dcx + 0.54):
+                mat_b1 = BM["ext_brick_warm"] if (tier_i % 2 == 0) else BM["furn_fabric_blue"]
+                mat_b2 = BM["ext_wall_accent"] if (tier_i % 2 == 0) else BM["ext_brick_warm"]
+                mesh_utils.add_box(bm, bay_x - 0.42, dcy - 0.25, z0 + sz, bay_x - 0.04, dcy + 0.25, z0 + sz + 0.28, mat_b1)
+                mesh_utils.add_box(bm, bay_x + 0.02, dcy - 0.23, z0 + sz, bay_x + 0.40, dcy + 0.23, z0 + sz + 0.24, mat_b2)
 
     # 1F North Heritage Timeline Wall (strictly on solid center brick span cx ± 4.0) & Pedestal
     mesh_utils.add_box(bm, cx - 3.9, y1 - wt - 0.18, z0 + 1.15, cx + 3.9, y1 - wt - 0.06, z0 + 2.85, BM["furn_dark_wood"])
@@ -585,14 +593,8 @@ def _build_museum(spec: dict, mats: list, col: bpy.types.Collection) -> None:
         for lx in (bx - 0.90, bx + 0.90):
             mesh_utils.add_box(bm, lx - 0.06, y0 + 2.12, z0, lx + 0.06, y0 + 2.58, z0 + 0.42, BM["furn_dark_wood"])
 
-    # ---- 2F Exhibition Furnishings (zero window blockage!) ----
+    # ---- 2F Exhibition Furnishings (center cleared for interactive Single Office Desk + Chair + Guestbook!) ----
     mcx, mcy = 25.8, 58.5
-    mesh_utils.add_box(bm, mcx - 1.85, mcy - 1.05, z2, mcx + 1.85, mcy + 1.05, z2 + 0.86, BM["furn_dark_wood"])
-    mesh_utils.add_box(bm, mcx - 1.72, mcy - 0.92, z2 + 0.86, mcx + 1.72, mcy + 0.92, z2 + 0.92, BM["floor_terrazzo"])
-    mesh_utils.add_box(bm, mcx - 1.15, mcy - 0.45, z2 + 0.92, mcx + 0.35, mcy + 0.45, z2 + 1.16, BM["ext_wall_cream"])
-    mesh_utils.add_box(bm, mcx - 1.18, mcy - 0.48, z2 + 1.16, mcx + 0.38, mcy + 0.48, z2 + 1.24, BM["roof_tile_terracotta"])
-    mesh_utils.add_box(bm, mcx + 0.60, mcy - 0.35, z2 + 0.92, mcx + 1.35, mcy + 0.40, z2 + 1.14, BM["ext_brick_warm"])
-    mesh_utils.add_box(bm, mcx - 1.76, mcy - 0.96, z2 + 0.92, mcx + 1.76, mcy + 0.96, z2 + 1.52, BM["glass_window"])
 
     # 2F North Archival Bookshelves (strictly inside solid center brick span cx ± 4.0!)
     for sx in (cx - 2.0, cx + 2.0):

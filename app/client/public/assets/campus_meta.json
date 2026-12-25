@@ -11767,6 +11767,7 @@
       "kind": "door_double",
       "isDouble": true,
       "isGlass": false,
+      "isFrosted": true,
       "roomId": 0,
       "roomName": "操场器材仓库",
       "openable": true
@@ -11795,6 +11796,7 @@
       "kind": "door_double",
       "isDouble": true,
       "isGlass": false,
+      "isFrosted": true,
       "roomId": 0,
       "roomName": "校史馆正门",
       "openable": true
@@ -16914,35 +16916,35 @@
     },
     {
       "floor": 1,
-      "minX": 22.08,
-      "maxX": 24.32,
-      "minZ": -55.77,
-      "maxZ": -54.63,
-      "name": "校史馆玻璃展柜"
+      "minX": 22.06,
+      "maxX": 24.34,
+      "minZ": -55.56,
+      "maxZ": -54.84,
+      "name": "校史馆1F档案书架"
     },
     {
       "floor": 1,
-      "minX": 22.08,
-      "maxX": 24.32,
-      "minZ": -62.37,
-      "maxZ": -61.23,
-      "name": "校史馆玻璃展柜"
+      "minX": 22.06,
+      "maxX": 24.34,
+      "minZ": -62.16,
+      "maxZ": -61.44,
+      "name": "校史馆1F档案书架"
     },
     {
       "floor": 1,
-      "minX": 28.48,
-      "maxX": 30.72,
-      "minZ": -55.77,
-      "maxZ": -54.63,
-      "name": "校史馆玻璃展柜"
+      "minX": 28.46,
+      "maxX": 30.74,
+      "minZ": -55.56,
+      "maxZ": -54.84,
+      "name": "校史馆1F档案书架"
     },
     {
       "floor": 1,
-      "minX": 28.48,
-      "maxX": 30.72,
-      "minZ": -62.37,
-      "maxZ": -61.23,
-      "name": "校史馆玻璃展柜"
+      "minX": 28.46,
+      "maxX": 30.74,
+      "minZ": -62.16,
+      "maxZ": -61.44,
+      "name": "校史馆1F档案书架"
     },
     {
       "floor": 1,
@@ -16988,11 +16990,20 @@
     },
     {
       "floor": 2,
-      "minX": 23.92,
-      "maxX": 27.68,
-      "minZ": -59.58,
-      "maxZ": -57.42,
-      "name": "校史馆校园微缩模型台"
+      "minX": 25.12,
+      "maxX": 26.48,
+      "minZ": -58.88,
+      "maxZ": -58.12,
+      "name": "校史馆2F办公桌"
+    },
+    {
+      "floor": 2,
+      "minX": 25.54,
+      "maxX": 26.06,
+      "minZ": -59.48,
+      "maxZ": -58.96,
+      "name": "校史馆2F办公椅",
+      "chairId": "chair_2f_museum_desk"
     },
     {
       "floor": 2,

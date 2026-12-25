@@ -1,144 +1,121 @@
-# 「千岁樱学园」开发者交接指南（Handoff Guide）
+# 「千岁樱学园」参与开发规则与技术交接指南（HANDOFF）
 
-欢迎接手/一起完善「千岁樱学园」熟人联机校园项目！本文档帮你快速理解当前架构、已完成内容、代码入口以及下一阶段的重点改造方向。
+本文档面向参与本项目协作开发的成员（以及接手任务的 AI 助手），明确 **开发规范、架构红线、本地开发流程、源码导览与 3D/光场管线规则**。
+- 想了解项目整体构成与功能列表 → 见 [README.md](./README.md)
+- 想部署服务端或打包发版 → 见 [DEPLOY.md](./DEPLOY.md)
+- 想设计并投稿个性化 UI 主题 → 见 [UI_THEME_GUIDELINES.md](./UI_THEME_GUIDELINES.md)
 
 ---
 
-## 1. 技术栈与核心架构
+## 一、参与开发的核心规则（必须遵守）
 
-```text
-┌──────────────────────────────────────────────────────────────────────┐
-│  客户端 (app/client/)                                                 │
-│  • Vite 6 + TypeScript + Three.js 0.172 (3D 校园、YSM 骨骼/表情动画)  │
-│  • Tauri v2 (app/client/src-tauri/) 打包离线 Windows .exe（约 13MB）  │
-│  • 双页面入口：index.html (3D 校园) + bbs.html (独立网页版 BBS)       │
-└──────────────────┬─────────────────────────────┬─────────────────────┘
-                   │ WebSocket (/ws?token=...)   │ HTTPS REST API
-                   ▼                             ▼
-┌──────────────────────────────────────────────────────────────────────┐
-│  统一轻量后端 (app/server/)                                           │
-│  • Node.js 24+ 原生 http + ws + 内置 node:sqlite（WAL 模式，单进程）  │
-│  • 数据持久化：app/server/data/campus.db + data/uploads/ (私有图床)   │
-│  • 低内存占用（< 150MB），适配 1c2g/2c4g 海外免备案建站机             │
-└──────────────────────────────────────────────────────────────────────┘
+### 1. 极简与零重依赖原则
+- **后端（`app/server/`）**：仅依赖 `ws` + Node.js 24 内置 `node:http` / `node:sqlite` / `node:crypto`。**不要随意引入 Express、ORM、Redis、数据库编译型驱动或大体积包**，保持低配 VPS（1c1g/1c2g）常驻内存 < 120 MB。
+- **客户端（`app/client/`）**：运行时仅依赖 `three`。通用能力（如 MIDI 解析、Markdown 渲染、Web Audio 乐器合成、图片裁剪）优先使用轻量无依赖 TypeScript 实现，不引入重量级前端框架或外部 CDN。
+
+### 2. 线上数据库向后兼容红线（`campus.db` 已上线）
+- 生产环境已有真实用户的 `campus.db` 数据，**严禁破坏或清空现有表结构**。
+- 新增数据表必须使用 `CREATE TABLE IF NOT EXISTS ...`；给已有表加字段必须在 `openDatabase()` 中使用 `PRAGMA table_info(...)` 检查后再执行 `ALTER TABLE ... ADD COLUMN ...`（自带 `DEFAULT` 值）。
+- 所有来自前端的 REST Body 与 WebSocket 消息必须在服务端做类型校验、长度截断与白名单检查（如 `VALID_DECOR_ASSETS`、`VALID_INSTRUMENTS`、`VALID_CASSETTE_COLORS`）。
+
+### 3. 匿名与安全底线
+- **匿名发帖 / 匿名回复**：服务端返回给前端的数据中，`authorName`、`authorCharName`、`authorAvatarUrl` 必须严格脱敏（匿名头像必须为空字符串 `""`），绝不泄露真实 QQ、昵称或角色头像。
+- **富文本零 XSS**：所有用户输入的文本展示（BBS、私聊、黑板、留言本、聊天气泡、曲谱/磁带名）必须先 HTML 转义再渲染，Markdown 统一走 `src/ui/richText.ts` 的 `renderSafeMarkdown`。
+- **隐私文件禁入库**：`app/server/whitelist.json`、`app/server/.env`、`app/server/data/` 以及含真实服务器 IP/密码的本地笔记绝对不得提交到 Git。
+
+### 4. UI、双主题与多端适配规范
+- 所有新增 UI 文案须遵循 [UI_THEME_GUIDELINES.md](./UI_THEME_GUIDELINES.md)（容易识别、按键清晰、减少重复解释、语句简短）。
+- 样式必须使用语义 CSS 变量（`--background` / `--card` / `--primary` / `--border` 等），保证在 **蒙德里安扁平 & 千岁樱书院** × **浅色 & 深色** 4 种组合下均可正常阅读；圆角等书院风格覆盖集中写在 `app/client/src/themes/sakuraCollegium.css`。
+- 移动端横屏（`@media (orientation: landscape) and (max-height: 540px)`）不得裁切按钮或遮挡核心表单；弹窗内禁止使用会溢出截断的悬浮定位，优先使用流内折叠抽屉（参考 `.emoji-inline-drawer`）。
+
+### 5. 修改后必须通过的验证关卡
+每次代码改动完成后，必须至少执行并通过以下检查再提交/交付：
+```powershell
+# 1. 服务端语法检查
+node --check app/server/src/db.mjs
+node --check app/server/src/index.mjs
+node --check app/server/src/bbs.mjs
+
+# 2. 客户端 TypeScript 全量类型检查 + Vite 生产构建
+npm --prefix app/client run build
 ```
-
-### 为什么这么选型？
-1. **零重型依赖**：后端只装了 1 个 npm 包（`ws`），数据库用 Node.js 内置 `node:sqlite`，免去 MySQL/PostgreSQL 运维与原生编译坑。
-2. **资产离线本地化**：校园 Draco GLB 仅 **1.76 MB**，全部 44 名 YSM 角色 GLB 共 **~20 MB**，全部内置在桌面端里，极大降低服务器带宽压力。
-3. **音频零带宽**：校园广播点歌只同步几十字节的 `{ trackId, playing, startedAt }` 信令，音频由客户端本地合成/播放。
+- 涉及服务端接口、数据库迁移或 WebSocket 协议改动时，**必须使用临时 SQLite 路径（`CAMPUS_DB_PATH`）与临时端口做端到端冒烟验证**，不得污染本地或线上正式库。
 
 ---
 
-## 2. 当前已完成功能清单（基线状态）
+## 二、3 分钟本地开发环境搭建
 
-### ✅ Phase 1：基础联机与 1F 校园
-* **白名单登录墙**：仅支持管理员预设的 `QQ 号 + 密码`（`scrypt` 加盐哈希、单 IP 防爆破限流、无注册入口、`robots.txt` 防爬虫）。
-* **一人一角专属绑定**：数据库 `UNIQUE` 约束确保 44 名 YSM 角色不会撞脸。
-* **纯第一人称 FPS 操控**：点击画面 Pointer Lock 鼠标自由转头（ESC 释放），`WASD` 与方向键均以自身朝向为参考前后左右移动。
-* **完整 1F 物理碰撞与开关门**：
-  * 194 段精确墙体碰撞线段 + 44 扇真实门洞（16 扇开放教室与入口大门支持按 `E` 88° 平滑开关动画并全服同步，其余 28 扇空教室锁门提示）。
-  * 438 个 1F 教室家具碰撞盒（讲台、课桌、椅子、钢琴、书架、办公桌、鞋柜），禁止穿模。
-  * 198 把真实椅子专属交互：坐下动作只能靠近椅子按 `E` 触发，按移动键自动起身到椅侧过道。
-* **高清 PBR 校园着色**：45 个建筑/家具材质均已烘焙打包真实 WebP 纹理贴图，解决 glTF 程序化材质发灰问题。
-* **YSM 骨骼动画与表情叠加**：自动将 YSM 16 根表情骨骼从身体动画轨道拆离，实现边走边做 6 种表情 + 自然眨眼，零骨骼冲突。
-
-### ✅ Phase 2：角色手机、相机与 BBS/图床互通
-* **校园 BBS & 私有图床**：`校园日常 / 摄影相册 / 公告与建议` 分区、多图上传（前端 WebP 压缩 + 服务端真实图片魔数校验 + 随机 UUID 鉴权访问）、点赞、楼层回复、**匿名发帖与匿名回复**（严格脱敏不泄露真实 QQ/昵称）、管理员置顶与加精上墙。
-* **角色手机终端（`Tab` / `P` 唤出）**：集成相机、内嵌 BBS（与 `bbs.html` 免二次登录互通）、本地 IndexedDB 相册（拍完存本地，手动选图传图床发帖）、可翻转官方电子学生证、1F 快捷传送、设置。
-* **手机相机**：支持 **后置前拍 ⇄ 前置自拍一键翻转** + **三脚架定时合影（0/3/5/10 秒）** + FOV/曝光/6 款滤镜/柔和暗角 + 实时切换 YSM 动作表情。
-
-### ✅ Phase 3：校园空间联动与氛围
-* **3D 讲台前墙可写黑板**：一年 A/B 班、影研社、轻音部讲台正前方黑板支持按 `E` 书写文字与 4 色粉笔涂鸦，SQLite 持久化 + 全服实时刷新 3D 黑板贴图。
-* **3D 后墙校园照片墙**：影研社与一年 A 班后墙自动拉取 BBS 精选/带图帖子渲染到 3D 画布，按 `E` 放大浏览。
-* **2F 放送室连线校园广播**：内置 5 首零带宽 Web Audio 合成校园 BGM，全服同步切歌/暂停。
-* **全服同步昼夜与天气**：清晨/午后/黄昏/夜晚（自动亮起教室暖光灯）+ 3D 细雨粒子系统。
-* **好友双人互动**：靠近好友按 `F` 发起击掌邀约，对方按 `Y` 接受后面对面同步动作表情。
-
----
-
-## 3. 核心源码导览（改哪里看这里）
-
-### 后端 (`app/server/`)
-| 文件 | 职责 |
-| :--- | :--- |
-| `src/index.mjs` | HTTP 路由、鉴权登录墙、Cookie/Token 管理、WebSocket 实时房间同步（位置/动作/聊天气泡/门/黑板/广播/天气/双人互动）与静态托管 `bbs.html` |
-| `src/db.mjs` | SQLite 表结构（`users`, `sessions`, `bbs_posts`, `bbs_replies`, `bbs_likes`, `uploads`, `blackboards`, `world_kv`）与初始化种子数据 |
-| `src/bbs.mjs` | BBS 帖/回复/点赞/置顶加精、私有图床上传与鉴权读取、照片墙接口 |
-| `src/admin.mjs` | 命令行白名单管理工具（增删改密、解绑角色） |
-| `whitelist.example.json` | 测试白名单模板（正式部署复制为 `whitelist.json` 并修改，已被 `.gitignore` 忽略） |
-
-### 客户端 (`app/client/`)
-| 文件 | 职责 |
-| :--- | :--- |
-| `src/main.ts` | 主流程编排（登录墙 → 选角认领 → 3D 校园主 HUD、快捷键与 WebSocket 事件绑定） |
-| `src/bbs-entry.ts` | 独立网页版 BBS 入口（`bbs.html`，部署到 `chitoseiblog.qingfengyunzhu.date`） |
-| `src/campus/world.ts` | Three.js 场景、光照/夜晚灯/细雨、第一人称 Pointer Lock 操控、手机相机机位 |
-| `src/campus/collision.ts` | 精确墙体线段 + 关闭门板 + 438 家具 AABB 碰撞推离 + 椅子豁免 |
-| `src/campus/avatar.ts` | YSM `.glb` 加载、16 根表情骨骼轨道拆分、自然眨眼、头顶 2D 铭牌与气泡 |
-| `src/campus/interactables.ts` | 16 扇可旋转 3D 木门/玻璃大门、前墙黑板、后墙照片墙、广播台、198 把真实椅子热区 |
-| `src/campus/photoOverlay.ts` | 手机相机取景框 UI（前后置翻转、三脚架倒计时、滤镜与参数调节） |
-| `src/campus/phase3Modals.ts` | 黑板粉笔涂鸦编辑器、照片墙画廊、广播点歌台弹窗 |
-| `src/campus/radio.ts` | 零带宽 Web Audio 校园广播合成播放引擎 |
-| `src/phone/phoneOverlay.ts` | 角色手机终端 UI（6 App 主屏、IndexedDB 相册、内嵌 BBS、翻转学生证） |
-| `src/bbs/bbsView.ts` | 网页版与手机内嵌共用的 BBS 视图组件 |
-| `src/style.css` / `bbs.css` / `phone.css` | Japan Blues 浅/深双主题样式 |
-
-### 工具与资产导出 (`app/tools/` & `app/figma-export/`)
-* `app/tools/export_campus_phase1.py`：Blender 5.3 导出脚本（当你修改了 `blender_campus/` 里的模型后重新运行即可刷新 `campus.glb` 与 `campus_meta.json`）。
-* `app/tools/export_figma_ui.mjs`：重新生成 `app/figma-export/` 下的分层 SVG 与 Design Tokens JSON。
-
----
-
-## 4. 下一阶段待开发需求（重要！）
-
-以下需求综合了原策划案 Phase 4 与产品最新评审意见（原文见 [app/figma-export/opinion.txt](../app/figma-export/opinion.txt)），建议按优先级迭代：
-
-### 🔥 高优：门户网页与极简拟现实 UI 重构（来自 `opinion.txt`）
-1. **极简登录页 & 门户网页（4 大子页面）**：
-   * 登录页保持极简（校名 + 色块装饰 + 账号密码框），客户端记住账密自动填充但保留停留确认页 + 黑屏过渡加载。
-   * 登录后进入 **门户网页**，分为 4 个子页面：
-     1. **BBS**：调整为更经典的传统论坛版式（参考 NGA 列表风格）。
-     2. **个人档案**：表格式展示每个人设设定、3D 预览自己预分配的模型、修改登录密码（**由管理员按账号预先分配角色，取消自由选角界面**）。
-     3. **通讯录**：查看好友列表、点进查看对方个人档案、**私聊功能**、查看对方当前是否在游戏内在线。
-     4. **VR 校园资源**：提供 Windows / Android 客户端下载链接（走外链/网盘/R2 节省服务器带宽）。
-2. **游戏内极简 HUD 重构（少文字说明、模拟现实逻辑）**：
-   * 移除固定文字说明与游戏内在线人数显示（在线状态移至网页/手机通讯录）。
-   * **左上角**：仅放退出（`ESC`）与手机拟物图标（`TAB`）。
-   * **顶部居中**：同步现实 **东九区（UTC+9 / JST）时间**（如 `26/12/20 12:00`）。
-   * **右上角**：校园小地图（按 `M` 打开完整地图，支持 3D/平面切换）。
-   * **左下角**：聊天框；**底端居中**：当前可执行交互提示。
-   * **右侧居中**：悬浮球式动作/表情轮盘（执行一遍后回默认、带冷却时间、切换表情时头顶弹出对应表情包）。
-   * **移动端适配预留**：手机端右下角方向+跳跃虚拟按键、滑屏转视角、点击图标交互。
-3. **仿现实手机界面升级**：
-   * 按 `TAB` 加入「角色拿出手机 → 画面聚焦屏幕」过渡动画。
-   * 纯色桌面 + 当前时间 + 6 个 App（相机 / 相册 / 地图 / BBS / 通讯录 / 设置），支持按数字键 `1–6` 快捷进入；相机与相册去掉文字说明，仿真实手机 App 交互；设置提供键位一览。
-
-### 🌟 后续玩法扩展（Phase 4+）
-* **校园打卡点与资产解锁**（解锁滤镜、动作、学生证皮肤与配饰）。
-* **音乐社团深度乐器互动 + 音游街机**（1F 轻音部 / 音乐教室）。
-* **体育馆 / 操场球类轻量竞技**（篮球、羽毛球、棒球）。
-* **2F / 3F 房间逐步解封**（含真实 2F 放送室、和室、魔法研究社等）。
-* **部署上线**：迁移至德国免备案建站机 + 配置 Cloudflare R2 图床 + 域名 `chitoseiblog.qingfengyunzhu.date` HTTPS 反向代理。
-
----
-
-## 5. 常用开发与运维命令
+**环境要求**：Node.js `>= 22.13`（推荐 **Node.js 24+**）；编译 Windows 桌面端需安装 Rust (`rustup`)；修改 3D 校园模型与烘焙光场需 Blender 5.3。
 
 ```powershell
-# 在 app/ 目录下执行：
-npm run install:all      # 安装 server + client 全部依赖
-npm run dev:server       # 启动后端 (http://127.0.0.1:3100)
-npm run dev:client       # 启动前端开发服 (http://localhost:5173)
-npm run build:client     # TypeScript 检查 + 生产构建 (产出 dist/index.html + dist/bbs.html)
-npm run build:desktop    # 编译 Tauri Windows 桌面端 .exe (需安装 Rust)
-npm run export:figma     # 重新生成 Figma UI 导出资产
+# 1. 在 app/ 目录一键安装前后端依赖
+cd app
+npm run install:all
 
-# 白名单管理（在 app/server/ 目录下执行）：
-npm run admin -- list
-npm run admin -- add <QQ号> <昵称> <初始密码> [admin|member]
-npm run admin -- reset-password <QQ号> <新密码>
-npm run admin -- unbind <QQ号>
+# 2. 终端 1：启动后端（监听 3100，首次启动自动按 whitelist.example.json 建测试库）
+npm run dev:server
+
+# 3. 终端 2：启动前端开发服（监听 5173）
+npm run dev:client
 ```
 
-> ⚠️ **安全提醒**：分享代码或推送到任何 Git 仓库前，请勿提交 `app/server/whitelist.json`、`app/server/data/` 以及包含个人服务器真实 IP 的笔记文件（原稿 `游戏策划案.txt` 中含个人测试机 IP，打包分享脚本已自动排除该文件）。
+- 3D 校园客户端：`http://localhost:5173`
+- 网页门户（BBS / 档案 / 通讯录 / 下载 / 控制台）：`http://localhost:5173/bbs.html`
+- 本地测试账号（仅由 `whitelist.example.json` 初始化）：管理员 `10001` / `chitosei10001`，成员 `10002` / `chitosei10002`、`10003` / `chitosei10003`（可开普通窗口 + 无痕窗口测多人联机）。
+
+---
+
+## 三、核心代码导览
+
+### 服务端（`app/server/src/`）
+| 文件 | 职责 |
+| :--- | :--- |
+| [db.mjs](./app/server/src/db.mjs) | SQLite 表结构（`users`, `sessions`, `bbs_*`, `uploads`, `blackboards`, `world_kv`, `direct_messages`, `character_overrides`, `room_decorations`, `guestbook_entries`, `guestbook_archives`, `campus_npcs`, `band_charts`, `cassette_tapes`）与安全迁移 |
+| [index.mjs](./app/server/src/index.mjs) | HTTP REST API（登录鉴权、个人资料、通讯录私聊、管理员/NPC、广播歌单、归档留言本、MIDI 曲谱、录音磁带）+ WebSocket 实时房间同步（移动、门、黑板、广播排期、装修锁/保存、五子棋、乐器、乐队大厅、卡带机播放同步） |
+| [bbs.mjs](./app/server/src/bbs.mjs) | BBS 发帖/回复/点赞/置顶加精、私有图床魔数校验与鉴权读取、照片墙接口 |
+| [admin.mjs](./app/server/src/admin.mjs) | 命令行白名单运维 CLI（`npm --prefix app/server run admin -- list`） |
+
+### 客户端（`app/client/src/`）
+| 模块 | 核心文件与职责 |
+| :--- | :--- |
+| **入口与网络** | [main.ts](./app/client/src/main.ts)（3D 主流程、快捷键、弹窗与 WS 编排）、[bbs-entry.ts](./app/client/src/bbs-entry.ts)（网页门户入口）、[api.ts](./app/client/src/api.ts)、[socket.ts](./app/client/src/net/socket.ts)、[types.ts](./app/client/src/types.ts) |
+| **3D 校园核心** | [world.ts](./app/client/src/campus/world.ts)（渲染循环、第一人称移动/步频晃动、NPC 交互与合影）、[collision.ts](./app/client/src/campus/collision.ts)、[avatar.ts](./app/client/src/campus/avatar.ts)（YSM 骨骼/表情拆分）、[lightmapSystem.ts](./app/client/src/campus/lightmapSystem.ts)、[skyAndLighting.ts](./app/client/src/campus/skyAndLighting.ts)（女川町天文气象）、[starfield.ts](./app/client/src/campus/starfield.ts) |
+| **场景交互与装修** | [interactables.ts](./app/client/src/campus/interactables.ts)（门/黑板/照片墙/座椅/档案架热区）、[decorAssets.ts](./app/client/src/campus/decorAssets.ts)（家具与卡带机 3D 目录）、[decorManager.ts](./app/client/src/campus/decorManager.ts)、[decorEditor.ts](./app/client/src/campus/decorEditor.ts)、[decorModals.ts](./app/client/src/campus/decorModals.ts)（留言本/五子棋/气象终端/卡带机/校史馆档案书架）、[phase3Modals.ts](./app/client/src/campus/phase3Modals.ts)（黑板/照片墙/2F 放送室排期台）、[radio.ts](./app/client/src/campus/radio.ts) |
+| **乐器与乐队** | [instrumentModal.ts](./app/client/src/campus/instrumentModal.ts)（Web Audio 合成、可视化改键、下落音游跟弹/等待模式、事件流录音）、[midiChart.ts](./app/client/src/campus/midiChart.ts)（纯 TS SMF MIDI 解析器） |
+| **手机、地图与拍照** | [phoneOverlay.ts](./app/client/src/phone/phoneOverlay.ts)（7 应用手机含「组乐队吧！」）、[campusMap.ts](./app/client/src/campus/campusMap.ts)、[photoOverlay.ts](./app/client/src/campus/photoOverlay.ts) |
+| **门户与通用 UI** | [bbsView.ts](./app/client/src/bbs/bbsView.ts)、[contactsView.ts](./app/client/src/portal/contactsView.ts)、[profileView.ts](./app/client/src/portal/profileView.ts)、[adminView.ts](./app/client/src/portal/adminView.ts)、[loginView.ts](./app/client/src/ui/loginView.ts)、[richText.ts](./app/client/src/ui/richText.ts)、[themeManager.ts](./app/client/src/ui/themeManager.ts)、[flatIcons.ts](./app/client/src/ui/flatIcons.ts) |
+| **主题与样式** | [style.css](./app/client/src/style.css)、[phone.css](./app/client/src/phone/phone.css)、[bbs.css](./app/client/src/bbs/bbs.css)、[portal.css](./app/client/src/portal/portal.css)、[sakuraCollegium.css](./app/client/src/themes/sakuraCollegium.css) |
+
+---
+
+## 四、3D 建模、导出与光场烘焙规则（重要避坑）
+
+修改 `模型制作/blender_campus/` 下的校园建筑、门窗或固定家具后，**必须按顺序完整跑完 3 步管线**，否则会出现碰撞错位或旧阴影残留：
+
+```powershell
+# 1. 重建校园 Blender 场景（.blend）
+D:\Blender5.3\blender.exe --background --python-exit-code 1 --python 模型制作\blender_campus\run_in_blender.py
+
+# 2. 导出校园 Draco GLB 与碰撞/交互元数据（campus.glb + campus_meta.json）
+D:\Blender5.3\blender.exe --background --python-exit-code 1 --python app\tools\export_campus_phase1.py
+
+# 3. 使用 Cycles GPU 重新烘焙全校 1F/2F/3F 体积光照贴图（lm_vol_1f/2f/3f.webp + manifest.json）
+D:\Blender5.3\blender.exe --background --python-exit-code 1 --python app\tools\bake_campus_lightmaps.py
+```
+
+### 必知技术约定与踩坑记录
+1. **磨砂玻璃与透明玻璃命名隔离**：`lightmapSystem.ts` 与 `skyAndLighting.ts` 会将名称包含 `"door_glass"` 或 `"glass_window"` 的材质覆盖为高透 Fresnel 玻璃。制作不透明磨砂隐私玻璃时，**严禁在材质名中包含这两个子串**（应使用 `Mat_door_frosted_panel` 等带 `frosted` 的命名）。
+2. **椅子朝向与坐姿一致**：`buildDecorAssetMesh("chair")` 椅背在 `-Z`、坐面朝 `+Z`（`rotY = 0`），与角色 `seatRotY` 的前向向量 `(sin(rotY), cos(rotY))` 保持统一。
+3. **动态黑板 ID 长度**：室内装修放置的动态黑板 ID 格式为 `decor_bb_<roomKey>_<itemId>`，服务端 `blackboard_update` 上限为 128 字符，不可再截断回 32 字符。
+4. **新增装修家具清单**：添加新 `DecorAssetId` 时，须同步更新 5 处：`types.ts`（类型）→ `decorAssets.ts`（目录与 3D 网格）→ `flatIcons.ts`（`decorFlatIcon` 穷举图标）→ `interactables.ts`（若有新交互类型）→ `app/server/src/index.mjs`（`VALID_DECOR_ASSETS` 白名单）。
+5. **缓存版本号**：替换 `campus.glb` 后如需强刷浏览器缓存，同步递增 `world.ts` 中的 `?v=pXX` 查询参数。
+
+---
+
+## 五、接入新 UI 主题的开发步骤
+
+收到朋友按 [UI_THEME_GUIDELINES.md](./UI_THEME_GUIDELINES.md) 投稿的主题后，按以下 4 步合入：
+1. 在 `app/client/src/themes/` 新增 `<themeName>.css`，所有样式严格限定在 `:root[data-ui-theme="<themeId>"]` 与 `.dark` 下。
+2. 在 [main.ts](./app/client/src/main.ts) 与 [bbs-entry.ts](./app/client/src/bbs-entry.ts) 顶部导入该 CSS 文件。
+3. 在 [themeManager.ts](./app/client/src/ui/themeManager.ts) 扩展 `UiThemeId`、`normalizeUiTheme()` 与 `UI_THEME_PRESETS`（填写中英文名、简介与浅/深 4 色色卡）。
+4. 运行 `npm --prefix app/client run build` 并在登录页、门户顶栏主题浮层、手机设置及横屏视口下核对浅/深模式显示效果。

@@ -4,7 +4,15 @@ import {
   fetchUserProfile,
   sendDirectMessage,
 } from "../api";
+import { resolveAuthImageUrl, uploadImageToHost } from "../bbs/api";
 import type { ContactSummary, DirectMessage, UserDossierProfile } from "../types";
+import {
+  bindMdToolbar,
+  buildEmojiDrawerHtml,
+  buildMdToolbarHtml,
+  compareByAliasAlpha,
+  renderSafeMarkdown,
+} from "../ui/richText";
 import { ProfileDossierView } from "./profileView";
 
 function escapeHtml(s: string): string {
@@ -59,7 +67,13 @@ const ICON_BACK = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" s
 const ICON_CHAT = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-8.5 8.5c-1.4 0-2.7-.3-3.9-.9L3 20.5l1.4-4.9A8.4 8.4 0 0 1 3.5 11.5 8.5 8.5 0 0 1 12 3a8.5 8.5 0 0 1 9 8.5z"/></svg>`;
 const ICON_PROFILE = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5"/><circle cx="9" cy="10.5" r="2.2"/><path d="M5.8 16.5a3.5 3.5 0 0 1 6.4 0"/><line x1="14.5" y1="9.5" x2="18.5" y2="9.5"/><line x1="14.5" y1="13.5" x2="18.5" y2="13.5"/></svg>`;
 const ICON_SEND = `<svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6a.9.9 0 0 0-1.26 1.05l2.1 5.85L13 12l-8.76 1.5-2.1 5.85a.9.9 0 0 0 1.26 1.05z"/></svg>`;
+const ICON_IMAGE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>`;
 const ICON_GAME = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="11" rx="4"/><line x1="6" y1="12.5" x2="10" y2="12.5"/><line x1="8" y1="10.5" x2="8" y2="14.5"/><circle cx="15.5" cy="11.5" r="0.9" fill="currentColor"/><circle cx="17.8" cy="13.5" r="0.9" fill="currentColor"/></svg>`;
+
+function resolveAvatarUrl(raw?: string): string {
+  if (!raw) return "";
+  return raw.startsWith("/api/images/") ? resolveAuthImageUrl(raw) : raw;
+}
 
 export interface ContactsViewOptions {
   container: HTMLElement;
@@ -79,10 +93,11 @@ export class ContactsView {
   private readonly opts: ContactsViewOptions;
   private contacts: ContactSummary[] = [];
   private searchQuery = "";
-  private onlineOnly = false;
+  private filterGroup: "all" | "online" | "alumni" = "all";
   private selectedQq: string | null = null;
   private subTab: "chat" | "profile" = "chat";
   private messages: DirectMessage[] = [];
+  private draftDmImages: string[] = [];
   private loadedProfile: UserDossierProfile | null = null;
   private profileWidget: ProfileDossierView | null = null;
   private pollTimer: number | null = null;
@@ -184,7 +199,14 @@ export class ContactsView {
                   role="tab"
                   aria-selected="false"
                   class="contacts-filter-pill"
-                >游戏中在线 (0)</button>
+                >在线 (0)</button>
+                <button
+                  id="contacts-filter-alumni"
+                  type="button"
+                  role="tab"
+                  aria-selected="false"
+                  class="contacts-filter-pill"
+                >校友 (0)</button>
               </div>
             </div>
 
@@ -218,15 +240,22 @@ export class ContactsView {
 
     const allBtn = this.opts.container.querySelector<HTMLButtonElement>("#contacts-filter-all");
     const onlineBtn = this.opts.container.querySelector<HTMLButtonElement>("#contacts-filter-online");
+    const alumniBtn = this.opts.container.querySelector<HTMLButtonElement>("#contacts-filter-alumni");
 
     allBtn?.addEventListener("click", () => {
-      this.onlineOnly = false;
+      this.filterGroup = "all";
       this.syncFilterButtons();
       this.renderContactList();
     });
 
     onlineBtn?.addEventListener("click", () => {
-      this.onlineOnly = true;
+      this.filterGroup = "online";
+      this.syncFilterButtons();
+      this.renderContactList();
+    });
+
+    alumniBtn?.addEventListener("click", () => {
+      this.filterGroup = "alumni";
       this.syncFilterButtons();
       this.renderContactList();
     });
@@ -235,18 +264,27 @@ export class ContactsView {
   private syncFilterButtons(): void {
     const allBtn = this.opts.container.querySelector<HTMLButtonElement>("#contacts-filter-all");
     const onlineBtn = this.opts.container.querySelector<HTMLButtonElement>("#contacts-filter-online");
-    const onlineCount = this.contacts.filter((c) => c.online).length;
+    const alumniBtn = this.opts.container.querySelector<HTMLButtonElement>("#contacts-filter-alumni");
+    const realMembers = this.contacts.filter((c) => !c.isNpc);
+    const alumniList = this.contacts.filter((c) => c.isNpc);
+    const onlineCount = realMembers.filter((c) => c.online).length;
 
     if (allBtn) {
-      allBtn.textContent = `全部成员 (${this.contacts.length})`;
-      allBtn.classList.toggle("active", !this.onlineOnly);
-      allBtn.setAttribute("aria-selected", String(!this.onlineOnly));
+      allBtn.textContent = `全部成员 (${realMembers.length})`;
+      allBtn.classList.toggle("active", this.filterGroup === "all");
+      allBtn.setAttribute("aria-selected", String(this.filterGroup === "all"));
     }
     if (onlineBtn) {
-      onlineBtn.textContent = `游戏中在线 (${onlineCount})`;
-      onlineBtn.classList.toggle("active", this.onlineOnly);
-      onlineBtn.classList.toggle("is-online-filter", this.onlineOnly);
-      onlineBtn.setAttribute("aria-selected", String(this.onlineOnly));
+      onlineBtn.textContent = `在线 (${onlineCount})`;
+      onlineBtn.classList.toggle("active", this.filterGroup === "online");
+      onlineBtn.classList.toggle("is-online-filter", this.filterGroup === "online");
+      onlineBtn.setAttribute("aria-selected", String(this.filterGroup === "online"));
+    }
+    if (alumniBtn) {
+      alumniBtn.textContent = `校友 (${alumniList.length})`;
+      alumniBtn.classList.toggle("active", this.filterGroup === "alumni");
+      alumniBtn.setAttribute("aria-selected", String(this.filterGroup === "alumni"));
+      alumniBtn.style.display = alumniList.length > 0 ? "" : "none";
     }
 
     const summaryEl = this.opts.container.querySelector<HTMLElement>("#contacts-online-summary");
@@ -266,14 +304,16 @@ export class ContactsView {
       const res = await fetchContacts();
       if (this.disposed) return;
 
-      const others = res.contacts
-        .filter((c) => !c.isMe)
-        .sort((a, b) => {
-          if (a.online !== b.online) return a.online ? -1 : 1;
-          return (b.lastMessageAt || 0) - (a.lastMessageAt || 0);
-        });
-      const me = res.contacts.filter((c) => c.isMe);
-      this.contacts = [...others, ...me];
+      const sortedAll = [...res.contacts].sort((a, b) =>
+        compareByAliasAlpha(
+          a.character?.alias,
+          a.nickname,
+          b.character?.alias,
+          b.nickname,
+        ),
+      );
+      this.contacts = sortedAll;
+      const others = sortedAll.filter((c) => !c.isMe && !c.isNpc);
 
       this.emitUnreadCount();
       this.renderContactList();
@@ -301,7 +341,14 @@ export class ContactsView {
 
     const kw = this.searchQuery.trim().toLowerCase();
     const filtered = this.contacts.filter((c) => {
-      if (this.onlineOnly && !c.online) return false;
+      if (this.filterGroup === "alumni") {
+        if (!c.isNpc) return false;
+      } else if (this.filterGroup === "online") {
+        if (c.isNpc || !c.online) return false;
+      } else {
+        // "all" shows active members (alumni have their dedicated 校友 group tab)
+        if (c.isNpc) return false;
+      }
       if (!kw) return true;
       const hay = [
         c.nickname,
@@ -341,10 +388,17 @@ export class ContactsView {
       const item = document.createElement("button");
       item.type = "button";
       item.className = `contact-row ${this.selectedQq === c.qq ? "active" : ""}`;
+      const avatarSrc = resolveAvatarUrl(c.avatarUrl);
+      const aliasTag = c.character?.alias ? ` · ${c.character.alias}` : "";
       item.innerHTML = `
         <div class="contact-avatar-wrap">
           <span class="contact-avatar-sq" style="background:${avatarBg};">
-            ${escapeHtml(getInitialChar(displayName))}
+            ${
+              avatarSrc
+                ? `<img class="avatar-photo-img" src="${escapeHtml(avatarSrc)}" alt="" onerror="this.remove()" />`
+                : ""
+            }
+            <span class="avatar-letter-fallback">${escapeHtml(getInitialChar(displayName))}</span>
           </span>
           <i class="contact-dot ${c.online ? "online" : ""}" title="${c.online ? "游戏中在线" : "游戏离线"}"></i>
         </div>
@@ -352,7 +406,7 @@ export class ContactsView {
         <div class="contact-meta">
           <div class="contact-top">
             <div class="contact-name-group">
-              <span class="contact-name">${escapeHtml(c.nickname)}${c.isMe ? " (我)" : ""}</span>
+              <span class="contact-name">${escapeHtml(c.character?.alias || c.nickname)}${c.isMe ? " (我)" : ""}</span>
               ${classLabel ? `<span class="contact-class-pill">${escapeHtml(classLabel)}</span>` : ""}
             </div>
             ${
@@ -364,13 +418,15 @@ export class ContactsView {
             }
           </div>
 
-          <div class="contact-preview">${escapeHtml(subText)}</div>
+          <div class="contact-preview">${escapeHtml(c.lastMessage || (c.nickname + aliasTag))}</div>
 
           <div class="contact-status-line">
             ${
-              c.online
-                ? `<span class="contact-status-on">${ICON_GAME}<span>游戏中在线</span></span>`
-                : `<span class="contact-status-off">游戏离线</span>`
+              c.isNpc
+                ? `<span class="contact-status-on"><span>校友 · 仅查看档案</span></span>`
+                : c.online
+                  ? `<span class="contact-status-on">${ICON_GAME}<span>游戏中在线</span></span>`
+                  : `<span class="contact-status-off">游戏离线</span>`
             }
             ${
               c.unreadCount > 0 && c.lastMessageAt
@@ -382,7 +438,10 @@ export class ContactsView {
       `;
 
       item.addEventListener("click", () => {
-        this.selectContact(c.qq, c.isMe ? "profile" : this.subTab === "profile" ? "profile" : "chat");
+        this.selectContact(
+          c.qq,
+          c.isMe || c.isNpc ? "profile" : this.subTab === "profile" ? "profile" : "chat",
+        );
       });
       listEl.appendChild(item);
     }
@@ -459,7 +518,7 @@ export class ContactsView {
           <!-- Segmented Switcher -->
           <div class="cd-segment" role="tablist" aria-label="详情视图切换">
             ${
-              !contact.isMe
+              !contact.isMe && !contact.isNpc
                 ? `
               <button
                 type="button"
@@ -513,7 +572,7 @@ export class ContactsView {
     });
 
     const bodyEl = detailPane.querySelector<HTMLElement>("#cd-body")!;
-    if (this.subTab === "chat" && !contact.isMe) {
+    if (this.subTab === "chat" && !contact.isMe && !contact.isNpc) {
       this.mountChatBody(bodyEl, contact);
       await this.refreshMessages(qq, true);
     } else {
@@ -537,6 +596,7 @@ export class ContactsView {
   }
 
   private mountChatBody(bodyEl: HTMLElement, contact: ContactSummary): void {
+    this.draftDmImages = [];
     bodyEl.innerHTML = `
       <div class="dm-card">
         <div class="dm-card-head">
@@ -548,14 +608,25 @@ export class ContactsView {
         </div>
 
         <form id="dm-form" class="dm-form">
+          <div class="dm-toolbar-row">
+            ${buildMdToolbarHtml("dm-msg", true)}
+            <label class="md-tb-btn dm-img-btn" title="发送图片（最多 4 张，也支持直接粘贴）">
+              ${ICON_IMAGE}
+              <span>图片</span>
+              <input id="dm-file-input" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden />
+            </label>
+            <span id="dm-upload-status" class="dm-upload-status"></span>
+          </div>
+          ${buildEmojiDrawerHtml("dm-msg")}
+          <div id="dm-image-previews" class="dm-upload-grid"></div>
           <div id="dm-send-err" class="dm-send-err" hidden></div>
           <div class="dm-form-row">
             <textarea
               id="dm-input"
               class="dm-textarea"
               rows="2"
-              maxlength="1000"
-              placeholder="输入私聊消息（Enter 发送，Shift + Enter 换行）…"
+              maxlength="2000"
+              placeholder="支持 Markdown 与表情，可粘贴图片（Enter 发送，Shift + Enter 换行）…"
             ></textarea>
             <button id="dm-send-btn" type="submit" class="dm-send-btn">
               ${ICON_SEND}
@@ -570,15 +641,86 @@ export class ContactsView {
     const input = bodyEl.querySelector<HTMLTextAreaElement>("#dm-input")!;
     const sendBtn = bodyEl.querySelector<HTMLButtonElement>("#dm-send-btn")!;
     const errEl = bodyEl.querySelector<HTMLElement>("#dm-send-err")!;
+    const fileInput = bodyEl.querySelector<HTMLInputElement>("#dm-file-input")!;
+    const previewsEl = bodyEl.querySelector<HTMLElement>("#dm-image-previews")!;
+    const statusEl = bodyEl.querySelector<HTMLElement>("#dm-upload-status")!;
+
+    bindMdToolbar(bodyEl, "dm-msg", input);
+
+    const renderDmPreviews = () => {
+      previewsEl.innerHTML = "";
+      this.draftDmImages.forEach((url, idx) => {
+        const tile = document.createElement("div");
+        tile.className = "dm-upload-tile";
+        tile.innerHTML = `
+          <img src="${escapeHtml(resolveAuthImageUrl(url))}" alt="待发图片" />
+          <button type="button" class="dm-upload-remove" title="移除">×</button>
+        `;
+        tile.querySelector("button")!.addEventListener("click", () => {
+          this.draftDmImages.splice(idx, 1);
+          renderDmPreviews();
+        });
+        previewsEl.appendChild(tile);
+      });
+    };
+
+    const uploadFiles = async (files: File[]) => {
+      const remain = 4 - this.draftDmImages.length;
+      if (remain <= 0) {
+        this.opts.onToast?.("单条私聊最多发送 4 张图片");
+        return;
+      }
+      const batch = files.slice(0, remain);
+      statusEl.textContent = `上传中 (0/${batch.length})`;
+      let done = 0;
+      for (const f of batch) {
+        try {
+          const up = await uploadImageToHost(f);
+          this.draftDmImages.push(up.url);
+          done += 1;
+          statusEl.textContent = `已上传 (${done}/${batch.length})`;
+          renderDmPreviews();
+        } catch (err: any) {
+          errEl.textContent = err?.message || "图片上传失败";
+          errEl.hidden = false;
+        }
+      }
+      statusEl.textContent = "";
+    };
+
+    fileInput.addEventListener("change", () => {
+      if (fileInput.files && fileInput.files.length > 0) {
+        void uploadFiles(Array.from(fileInput.files));
+        fileInput.value = "";
+      }
+    });
+
+    input.addEventListener("paste", (e) => {
+      const items = e.clipboardData?.items;
+      if (!items) return;
+      const imgs: File[] = [];
+      for (const it of Array.from(items)) {
+        if (it.type.startsWith("image/")) {
+          const f = it.getAsFile();
+          if (f) imgs.push(f);
+        }
+      }
+      if (imgs.length > 0) {
+        e.preventDefault();
+        void uploadFiles(imgs);
+      }
+    });
 
     const doSend = async () => {
       const text = input.value.trim();
-      if (!text || sendBtn.disabled) return;
+      if ((!text && this.draftDmImages.length === 0) || sendBtn.disabled) return;
       errEl.hidden = true;
       sendBtn.disabled = true;
       try {
-        const res = await sendDirectMessage(contact.qq, text);
+        const res = await sendDirectMessage(contact.qq, text, [...this.draftDmImages]);
         input.value = "";
+        this.draftDmImages = [];
+        renderDmPreviews();
         if (!this.messages.some((m) => m.id === res.message.id)) {
           this.messages.push(res.message);
         }
@@ -644,16 +786,36 @@ export class ContactsView {
     box.innerHTML = this.messages
       .map((m) => {
         const mine = m.fromQq === this.opts.myQq;
+        const imgs = Array.isArray(m.images) && m.images.length > 0
+          ? `<div class="dm-msg-images">${m.images
+              .map(
+                (u) =>
+                  `<img src="${escapeHtml(resolveAuthImageUrl(u))}" data-dm-zoom="${escapeHtml(u)}" alt="私聊图片" loading="lazy" />`,
+              )
+              .join("")}</div>`
+          : "";
         return `
           <div class="dm-row ${mine ? "mine" : "peer"}">
             <div class="dm-bubble">
-              <div class="dm-text">${escapeHtml(m.content)}</div>
+              ${m.content ? `<div class="dm-text md-content">${renderSafeMarkdown(m.content)}</div>` : ""}
+              ${imgs}
             </div>
             <time class="dm-time">${formatShortTime(m.createdAt)}</time>
           </div>
         `;
       })
       .join("");
+
+    box.querySelectorAll<HTMLImageElement>("[data-dm-zoom]").forEach((img) => {
+      img.addEventListener("click", () => {
+        const overlay = document.createElement("div");
+        overlay.className = "bbs-lightbox";
+        overlay.innerHTML = `<img src="${escapeHtml(resolveAuthImageUrl(img.dataset.dmZoom!))}" alt="图片预览" />`;
+        overlay.onclick = () => overlay.remove();
+        document.body.appendChild(overlay);
+      });
+    });
+
     box.scrollTop = box.scrollHeight;
   }
 }

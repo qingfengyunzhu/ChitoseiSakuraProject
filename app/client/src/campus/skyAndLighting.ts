@@ -519,6 +519,7 @@ export class TohokuAtmosphereController {
           std.emissiveIntensity = 0;
           this.lampMaterials.push(std);
         } else if (
+          !lower.includes("frosted") &&
           (lower.includes("glass_window") ||
             lower.includes("door_glass") ||
             lower.includes("mirror_silver") ||

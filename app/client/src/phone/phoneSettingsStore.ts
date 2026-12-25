@@ -4,6 +4,11 @@
  * keeping `darkMode` synchronized with `chitosei_jb_theme_v1` & `document.documentElement`.
  */
 
+import {
+  COLOR_MODE_STORAGE_KEY,
+  setDarkMode,
+} from "../ui/themeManager";
+
 export type PhoneWallpaper = "slate" | "paper" | "blush" | "navy";
 export type GraphicsQuality = "low" | "medium" | "high" | "ultra";
 
@@ -45,7 +50,7 @@ export const WALLPAPER_PRESETS: readonly WallpaperPreset[] = [
 ];
 
 export const PHONE_SETTINGS_STORAGE_KEY = "chitosei_phone_settings_v1";
-export const THEME_STORAGE_KEY = "chitosei_jb_theme_v1";
+export const THEME_STORAGE_KEY = COLOR_MODE_STORAGE_KEY;
 
 export const DEFAULT_PHONE_SETTINGS: PhoneSettings = {
   wallpaper: "slate",
@@ -85,14 +90,7 @@ export function getWallpaperPreset(id: PhoneWallpaper): WallpaperPreset {
 }
 
 function syncDarkModeToDom(darkMode: boolean): void {
-  if (typeof document !== "undefined") {
-    document.documentElement.classList.toggle("dark", darkMode);
-  }
-  try {
-    localStorage.setItem(THEME_STORAGE_KEY, darkMode ? "dark" : "light");
-  } catch {
-    // Ignore storage restriction
-  }
+  setDarkMode(darkMode);
 }
 
 function normalizeSettings(raw: Partial<PhoneSettings> | null | undefined): PhoneSettings {

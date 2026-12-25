@@ -14,10 +14,12 @@ export type InteractKind =
   | "seat"
   | "pc_bbs"
   | "book_guestbook"
+  | "archive_shelf"
   | "gomoku"
   | "instrument_piano"
   | "instrument_guitar"
-  | "instrument_drum";
+  | "instrument_drum"
+  | "cassette_recorder";
 
 export interface CampusInteractSpot {
   id: string;
@@ -97,6 +99,8 @@ export class CampusInteractables {
     depthWrite: false,
     side: THREE.DoubleSide,
   });
+  private readonly doorFrostedGlassTex: THREE.CanvasTexture | null;
+  private readonly doorFrostedGlassMat: THREE.MeshStandardMaterial;
   private readonly doorBrassMat = new THREE.MeshStandardMaterial({
     name: "Mat_door_brass",
     color: 0xc29b48,
@@ -105,6 +109,44 @@ export class CampusInteractables {
   });
 
   constructor(meta: CampusMeta) {
+    // Procedural frosted glass texture (milky etched privacy glass so interior is hidden from outside)
+    if (typeof document !== "undefined") {
+      const fCanvas = document.createElement("canvas");
+      fCanvas.width = 128;
+      fCanvas.height = 128;
+      const fCtx = fCanvas.getContext("2d");
+      if (fCtx) {
+        const imgData = fCtx.createImageData(128, 128);
+        const d = imgData.data;
+        for (let i = 0; i < d.length; i += 4) {
+          const grain = 212 + ((i * 29 + (i >> 2) * 17) % 26);
+          d[i] = Math.min(255, grain - 4);
+          d[i + 1] = Math.min(255, grain + 2);
+          d[i + 2] = Math.min(255, grain + 8);
+          d[i + 3] = 255;
+        }
+        fCtx.putImageData(imgData, 0, 0);
+      }
+      const tex = new THREE.CanvasTexture(fCanvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 4);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      this.doorFrostedGlassTex = tex;
+    } else {
+      this.doorFrostedGlassTex = null;
+    }
+    this.doorFrostedGlassMat = new THREE.MeshStandardMaterial({
+      name: "Mat_door_frosted_panel",
+      color: 0xdbe7ee,
+      map: this.doorFrostedGlassTex,
+      roughness: 0.88,
+      metalness: 0.04,
+      transparent: false,
+      depthWrite: true,
+      side: THREE.DoubleSide,
+    });
+
     const roomMap = new Map<string, RoomMeta>();
     for (const rm of meta.rooms) roomMap.set(rm.name, rm);
     const floorY = (f: number) =>
@@ -175,6 +217,14 @@ export class CampusInteractables {
         radius: 2.25,
         roomId: "天文台",
       });
+    }
+
+    // 4C. School History Museum: 1F Archive Bookshelves + 2F Center Office Desk/Chair/Guestbook
+    if (meta.open_standalone_bounds?.museum) {
+      const mBounds = meta.open_standalone_bounds.museum;
+      const f1Y = mBounds.floorYs?.[0] ?? mBounds.groundY;
+      const f2Y = mBounds.floorYs?.[1] ?? f1Y + 3.6;
+      this.createMuseumArchiveAndDesk(f1Y, f2Y);
     }
 
     // 5. Exact Seat & Bed Interactive Spots across 1F / 2F / 3F (chairs, sofas, toilets, curtained beds, tatami)
@@ -262,12 +312,19 @@ export class CampusInteractables {
     return entry;
   }
 
+  private isDoorFrosted(door: DoorMeta): boolean {
+    if (door.isFrosted) return true;
+    const label = `${door.roomName || ""} ${door.id || ""}`;
+    return /操场器材仓库|入口大门|正门|通道门|_shed_|_museum_|_gym1_|_obs_/.test(label);
+  }
+
   private buildDoorLeafMesh(
     width: number,
     height: number,
     isGlass: boolean,
     handleOnFarSide: boolean,
     isStall = false,
+    isFrosted = false,
   ): THREE.Group {
     const leaf = new THREE.Group();
     const woodMat = isGlass || isStall ? this.doorWoodGlassMat : this.doorWoodSolidMat;
@@ -279,9 +336,12 @@ export class CampusInteractables {
     leaf.add(woodMesh);
 
     if (geos.glass) {
-      const glassMesh = new THREE.Mesh(geos.glass, this.doorGlassMat);
+      const glassMesh = new THREE.Mesh(
+        geos.glass,
+        isFrosted ? this.doorFrostedGlassMat : this.doorGlassMat,
+      );
       glassMesh.castShadow = false;
-      glassMesh.receiveShadow = false;
+      glassMesh.receiveShadow = isFrosted;
       leaf.add(glassMesh);
     }
 
@@ -296,6 +356,7 @@ export class CampusInteractables {
   private createAnimatedDoor(door: DoorMeta): void {
     const baseRotY = door.axis === "X" ? 0 : -Math.PI / 2;
     const pivots: Array<{ pivot: THREE.Group; openSign: number }> = [];
+    const frosted = this.isDoorFrosted(door);
 
     if (door.isDouble) {
       const halfW = Math.max(0.32, door.width * 0.5 - 0.008);
@@ -304,7 +365,7 @@ export class CampusInteractables {
       const pivotL = new THREE.Group();
       pivotL.position.set(door.p0[0], door.p0[1], door.p0[2]);
       pivotL.rotation.y = baseRotY;
-      pivotL.add(this.buildDoorLeafMesh(halfW, door.height, door.isGlass, true));
+      pivotL.add(this.buildDoorLeafMesh(halfW, door.height, door.isGlass, true, false, frosted));
       this.group.add(pivotL);
       pivots.push({ pivot: pivotL, openSign: 1 });
 
@@ -312,7 +373,7 @@ export class CampusInteractables {
       const pivotR = new THREE.Group();
       pivotR.position.set(door.p1[0], door.p1[1], door.p1[2]);
       pivotR.rotation.y = baseRotY + Math.PI;
-      pivotR.add(this.buildDoorLeafMesh(halfW, door.height, door.isGlass, true));
+      pivotR.add(this.buildDoorLeafMesh(halfW, door.height, door.isGlass, true, false, frosted));
       this.group.add(pivotR);
       pivots.push({ pivot: pivotR, openSign: -1 });
     } else {
@@ -320,7 +381,7 @@ export class CampusInteractables {
       const pivot = new THREE.Group();
       pivot.position.set(door.p0[0], door.p0[1], door.p0[2]);
       pivot.rotation.y = baseRotY;
-      pivot.add(this.buildDoorLeafMesh(door.width - 0.01, door.height, door.isGlass, true, isStall));
+      pivot.add(this.buildDoorLeafMesh(door.width - 0.01, door.height, door.isGlass, true, isStall, frosted));
       this.group.add(pivot);
       pivots.push({ pivot, openSign: 1 });
     }
@@ -356,6 +417,118 @@ export class CampusInteractables {
 
   isDoorOpen(doorId: string): boolean {
     return this.animatedDoors.get(doorId)?.isOpen ?? false;
+  }
+
+  /**
+   * 1F 校史馆: registers interactive spots on the 4 Taisho Archive Bookshelves (archived guestbooks & future tapes).
+   * 2F 校史馆: builds a Taisho-era single office desk + properly-facing office chair + open guestbook
+   * in the center of 2F (replacing the old miniature diorama table).
+   */
+  private createMuseumArchiveAndDesk(floor1Y: number, floor2Y: number): void {
+    // 1F Archive Bookshelf interactive spots ([E] opens the Museum Archive Shelf viewer)
+    const shelfCoords: Array<[number, number, string]> = [
+      [23.2, -55.2, "西南区档案书架"],
+      [23.2, -61.8, "西北区档案书架"],
+      [29.6, -55.2, "东南区档案书架"],
+      [29.6, -61.8, "东北区档案书架"],
+    ];
+    shelfCoords.forEach(([sx, sz, label], idx) => {
+      this.spots.push({
+        id: `museum_archive_shelf_${idx + 1}`,
+        kind: "archive_shelf",
+        label: `翻阅「校史馆 · ${label}」`,
+        pos: new THREE.Vector3(sx, floor1Y, sz),
+        radius: 2.35,
+        roomId: "校史馆",
+        roomKey: "1F_校史馆",
+      });
+    });
+
+    // 2F Center Curatorial Single Office Desk + Chair + Guestbook (facing South +Z toward 2F hall)
+    const deskX = 25.8;
+    const deskZ = -58.5;
+    const chairX = 25.8;
+    const chairZ = -59.22;
+
+    const woodDark = new THREE.MeshStandardMaterial({ color: 0x4b2e1b, roughness: 0.58 });
+    const woodTop = new THREE.MeshStandardMaterial({ color: 0x6b4226, roughness: 0.48 });
+    const blotterMat = new THREE.MeshStandardMaterial({ color: 0x264c3d, roughness: 0.85 });
+
+    const deskGroup = new THREE.Group();
+    deskGroup.position.set(deskX, floor2Y, deskZ);
+
+    const addPart = (
+      w: number,
+      h: number,
+      d: number,
+      x: number,
+      y: number,
+      z: number,
+      mat: THREE.Material,
+    ) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      deskGroup.add(mesh);
+    };
+
+    // Desktop surface (1.28m wide along X, 0.68m deep along Z, top at Y = 0.75m)
+    addPart(1.28, 0.05, 0.68, 0, 0.725, 0, woodTop);
+    // Green felt desk blotter pad
+    addPart(0.70, 0.008, 0.46, -0.10, 0.754, 0.02, blotterMat);
+    // Modesty panel on visitor (+Z South) front side
+    addPart(1.18, 0.54, 0.035, 0, 0.43, 0.29, woodDark);
+    // Right-hand (+X East) 3-drawer cabinet pedestal (drawers face North -Z toward seated person)
+    addPart(0.40, 0.68, 0.58, 0.40, 0.34, 0.0, woodDark);
+    for (const dy of [0.16, 0.36, 0.56]) {
+      addPart(0.34, 0.14, 0.02, 0.40, dy, -0.295, woodTop);
+      addPart(0.10, 0.02, 0.025, 0.40, dy, -0.312, this.doorBrassMat);
+    }
+    // Left-hand (-X West) sturdy desk legs & stretcher
+    addPart(0.055, 0.70, 0.055, -0.58, 0.35, -0.27, woodDark);
+    addPart(0.055, 0.70, 0.055, -0.58, 0.35, 0.27, woodDark);
+    addPart(0.04, 0.04, 0.54, -0.58, 0.14, 0, woodDark);
+    this.group.add(deskGroup);
+
+    // Matching single wooden chair behind desk on North (-Z) side, facing South (+Z) toward desk!
+    // (buildDecorAssetMesh("chair") has backrest at -Z and faces +Z at rotY = 0)
+    const chairMesh = buildDecorAssetMesh("chair");
+    chairMesh.position.set(chairX, floor2Y, chairZ);
+    chairMesh.rotation.y = 0;
+    this.group.add(chairMesh);
+
+    // Open leather-bound Museum Guestbook on desk top
+    const bookMesh = buildDecorAssetMesh("book_set");
+    bookMesh.position.set(deskX - 0.10, floor2Y + 0.754, deskZ + 0.02);
+    bookMesh.rotation.y = 0;
+    this.group.add(bookMesh);
+
+    // [R] Sittable Office Chair Spot (facing South +Z toward desk)
+    this.spots.push({
+      id: "chair_2f_museum_desk",
+      kind: "seat",
+      label: "坐在「校史馆2F」单人办公椅上",
+      pos: new THREE.Vector3(chairX, floor2Y, chairZ),
+      standPos: new THREE.Vector3(chairX - 0.95, floor2Y, chairZ),
+      radius: 1.35,
+      roomId: "校史馆",
+      chairId: "chair_2f_museum_desk",
+      seatAction: "Act_Sit",
+      seatRotY: 0,
+    });
+
+    // [E] Persistent Interactive Guestbook Spot (uses existing /api/guestbooks/:bookKey)
+    this.spots.push({
+      id: "spot_museum_guestbook",
+      kind: "book_guestbook",
+      label: "翻阅 / 书写「校史馆留言簿」",
+      pos: new THREE.Vector3(deskX, floor2Y, deskZ + 0.55),
+      radius: 2.15,
+      roomId: "校史馆",
+      roomKey: "2F_校史馆",
+      itemId: "museum_guestbook",
+    });
   }
 
   private addSpotBeacon(pos: THREE.Vector3, colorHex: number): void {
@@ -800,6 +973,8 @@ export class CampusInteractables {
     this.doorWoodSolidMat.dispose();
     this.doorWoodGlassMat.dispose();
     this.doorGlassMat.dispose();
+    this.doorFrostedGlassMat.dispose();
+    this.doorFrostedGlassTex?.dispose();
     this.doorBrassMat.dispose();
 
     for (const bb of this.blackboardCanvases.values()) {

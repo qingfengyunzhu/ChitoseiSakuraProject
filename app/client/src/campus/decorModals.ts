@@ -1,6 +1,25 @@
-import { fetchGuestbookEntries, saveGuestbookEntry } from "../api";
-import type { DrawingStroke, GomokuRoomState, GuestbookEntry } from "../types";
+import {
+  assignTapeToRecorder,
+  deleteCassetteTape,
+  fetchArchivedGuestbooks,
+  fetchCassetteTapeDetail,
+  fetchCassetteTapes,
+  fetchGuestbookEntries,
+  saveGuestbookEntry,
+} from "../api";
+import type {
+  CassetteColor,
+  CassetteTapeSummary,
+  DrawingStroke,
+  GomokuRoomState,
+  GuestbookArchiveSummary,
+  GuestbookEntry,
+  InstrumentKind,
+  RecordedNoteEvent,
+  TapePlaybackState,
+} from "../types";
 import { flatIcon, weatherFlatIcon } from "../ui/flatIcons";
+import { sharedInstrumentSynth } from "./instrumentModal";
 import {
   computeTohokuSunState,
   fetchTohokuLiveWeather,
@@ -65,16 +84,17 @@ export function openBookGuestbookModal(opts: {
   bookKey: string;
   roomKey: string;
   roomName: string;
+  readOnly?: boolean;
   onToast: (msg: string, ms?: number) => void;
   onClose: () => void;
 }): BookGuestbookController {
-  const { rootEl, bookKey, roomKey, roomName, onToast, onClose } = opts;
+  const { rootEl, bookKey, roomKey, roomName, readOnly = false, onToast, onClose } = opts;
 
   let closed = false;
   let loading = true;
   let saving = false;
   let entries: GuestbookEntry[] = [];
-  let mode: "history" | "compose" = "compose";
+  let mode: "history" | "compose" = readOnly ? "history" : "compose";
   let pageIndex = 0;
   let confirmOpen = false;
 
@@ -222,9 +242,11 @@ export function openBookGuestbookModal(opts: {
                 <button id="gb-tab-history" class="gb-tab-btn ${mode === "history" ? "active" : ""}" type="button" ${canBrowse ? "" : "disabled"}>
                   历史 (${entries.length})
                 </button>
-                <button id="gb-tab-compose" class="gb-tab-btn ${mode === "compose" ? "active" : ""}" type="button">
-                  写新留言${isDirty() ? " *" : ""}
-                </button>
+                ${
+                  !readOnly
+                    ? `<button id="gb-tab-compose" class="gb-tab-btn ${mode === "compose" ? "active" : ""}" type="button">写新留言${isDirty() ? " *" : ""}</button>`
+                    : ""
+                }
               </div>
               <button id="gb-btn-close" class="btn btn-ghost btn-sm" type="button">退出 [ESC]</button>
             </div>
@@ -352,10 +374,13 @@ export function openBookGuestbookModal(opts: {
       mode = "history";
       render();
     };
-    document.getElementById("gb-tab-compose")!.onclick = () => {
-      mode = "compose";
-      render();
-    };
+    const composeTabBtn = document.getElementById("gb-tab-compose");
+    if (composeTabBtn && !readOnly) {
+      composeTabBtn.onclick = () => {
+        mode = "compose";
+        render();
+      };
+    }
 
     // Unsaved confirmation modal buttons
     document.getElementById("gb-confirm-cancel")!.onclick = () => {
@@ -1328,4 +1353,670 @@ export function openWeatherTerminalModal(opts: {
   if (!state || Date.now() - state.updatedAt > 5 * 60 * 1000) {
     void loadFresh();
   }
+}
+
+// ============================================================================
+// 4. Lightweight Event-Stream Cassette Player + Retro Tabletop Cassette Deck Modal
+// ============================================================================
+export const CASSETTE_COLOR_META: Record<
+  CassetteColor,
+  { label: string; hex: string; accent: string }
+> = {
+  classic_blue: { label: "经典海蓝", hex: "#2f5f8f", accent: "#a8d0f8" },
+  sakura_pink: { label: "千岁樱粉", hex: "#c96a84", accent: "#ffd6e2" },
+  retro_black: { label: "复古黑胶", hex: "#2b2b30", accent: "#d4b46a" },
+  mustard_yellow: { label: "昭和芥黄", hex: "#b88928", accent: "#fff0b8" },
+  mint_green: { label: "汽水薄荷", hex: "#358873", accent: "#c5f4e6" },
+};
+
+const INSTRUMENT_LABEL_ZH: Record<InstrumentKind, string> = {
+  piano: "钢琴",
+  guitar: "吉他",
+  drum: "架子鼓",
+};
+
+function formatDurationMs(ms: number): string {
+  const totalSec = Math.max(1, Math.round(ms / 1000));
+  const m = Math.floor(totalSec / 60);
+  const s = totalSec % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+export class CassetteEventPlayer {
+  private timers: number[] = [];
+  private playing = false;
+  private rafId: number | null = null;
+  private startedAt = 0;
+  private durationMs = 0;
+
+  isPlaying(): boolean {
+    return this.playing;
+  }
+
+  play(opts: {
+    events: RecordedNoteEvent[];
+    durationMs: number;
+    startOffsetMs?: number;
+    volumeScale?: number;
+    onProgress?: (elapsedMs: number, durationMs: number) => void;
+    onEnded?: () => void;
+  }): void {
+    this.stop();
+    const {
+      events,
+      durationMs,
+      startOffsetMs = 0,
+      volumeScale = 0.85,
+      onProgress,
+      onEnded,
+    } = opts;
+    if (!events.length) {
+      onEnded?.();
+      return;
+    }
+    const maxEvT = events[events.length - 1]?.tMs ?? 0;
+    const totalDur = Math.max(durationMs || 0, maxEvT + 450);
+    if (startOffsetMs >= totalDur) {
+      onEnded?.();
+      return;
+    }
+
+    this.playing = true;
+    this.durationMs = totalDur;
+    this.startedAt = performance.now() - startOffsetMs;
+
+    // Convert volumeScale to virtual distance for playRemoteNote or direct synth call
+    const distMeters = Math.max(0, (1 - Math.min(1, volumeScale) / 0.72) * 19);
+
+    for (const ev of events) {
+      const delay = ev.tMs - startOffsetMs;
+      if (delay < -40) continue;
+      const tid = window.setTimeout(() => {
+        if (!this.playing) return;
+        sharedInstrumentSynth.playRemoteNote(
+          ev.instrument,
+          ev.noteId,
+          ev.freq,
+          distMeters,
+        );
+      }, Math.max(0, delay));
+      this.timers.push(tid);
+    }
+
+    const endTid = window.setTimeout(() => {
+      if (!this.playing) return;
+      this.stop();
+      onEnded?.();
+    }, Math.max(80, totalDur - startOffsetMs));
+    this.timers.push(endTid);
+
+    if (onProgress) {
+      const tick = () => {
+        if (!this.playing) return;
+        const elapsed = Math.min(this.durationMs, performance.now() - this.startedAt);
+        onProgress(elapsed, this.durationMs);
+        this.rafId = window.requestAnimationFrame(tick);
+      };
+      this.rafId = window.requestAnimationFrame(tick);
+    }
+  }
+
+  stop(): void {
+    this.playing = false;
+    for (const tid of this.timers) {
+      window.clearTimeout(tid);
+    }
+    this.timers = [];
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+  }
+}
+
+export interface CassetteRecorderModalController {
+  updatePlaybackState: (state: TapePlaybackState | null) => void;
+  close: () => void;
+}
+
+export function openCassetteRecorderModal(opts: {
+  rootEl: HTMLElement;
+  recorderKey: string;
+  roomKey: string;
+  roomName: string;
+  myQq: string;
+  activeTapeState: TapePlaybackState | null;
+  onTapeControl: (payload: { recorderKey: string; tapeId: string; playing: boolean }) => void;
+  onToast: (msg: string, ms?: number) => void;
+  onClose: () => void;
+}): CassetteRecorderModalController {
+  const {
+    rootEl,
+    recorderKey,
+    roomKey,
+    roomName,
+    onTapeControl,
+    onToast,
+    onClose,
+  } = opts;
+
+  let closed = false;
+  let activeTab: "deck" | "mine" = "deck";
+  let loading = true;
+  let deckTapes: CassetteTapeSummary[] = [];
+  let myTapes: CassetteTapeSummary[] = [];
+  let playbackState: TapePlaybackState | null = opts.activeTapeState;
+  let localPreviewTapeId: string | null = null;
+  const localPlayer = new CassetteEventPlayer();
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    localPlayer.stop();
+    window.removeEventListener("keydown", onKeyDown, true);
+    rootEl.innerHTML = "";
+    onClose();
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cleanup();
+    }
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+
+  const loadData = async () => {
+    loading = true;
+    render();
+    try {
+      const [deckRes, mineRes] = await Promise.all([
+        fetchCassetteTapes({ recorderKey }),
+        fetchCassetteTapes({ mine: true }),
+      ]);
+      if (closed) return;
+      deckTapes = deckRes.tapes || [];
+      myTapes = mineRes.tapes || [];
+    } catch (err: any) {
+      if (!closed) onToast(err?.message || "读取磁带列表失败", 2200);
+    } finally {
+      if (!closed) {
+        loading = false;
+        render();
+      }
+    }
+  };
+
+  const startLocalPreview = async (tapeId: string) => {
+    if (localPreviewTapeId === tapeId && localPlayer.isPlaying()) {
+      localPlayer.stop();
+      localPreviewTapeId = null;
+      render();
+      return;
+    }
+    localPlayer.stop();
+    localPreviewTapeId = tapeId;
+    render();
+    try {
+      const { tape } = await fetchCassetteTapeDetail(tapeId);
+      if (closed || localPreviewTapeId !== tapeId) return;
+      localPlayer.play({
+        events: tape.events,
+        durationMs: tape.durationMs,
+        volumeScale: 0.72,
+        onEnded: () => {
+          if (!closed && localPreviewTapeId === tapeId) {
+            localPreviewTapeId = null;
+            render();
+          }
+        },
+      });
+    } catch (err: any) {
+      localPreviewTapeId = null;
+      onToast(err?.message || "试听失败", 2200);
+      render();
+    }
+  };
+
+  const renderTapeCard = (t: CassetteTapeSummary, mode: "deck" | "mine") => {
+    const cm = CASSETTE_COLOR_META[t.color] || CASSETTE_COLOR_META.classic_blue;
+    const isRoomPlaying = Boolean(
+      playbackState?.playing && playbackState.tapeId === t.id,
+    );
+    const isLocalPlaying = localPreviewTapeId === t.id;
+    const alreadyInThisDeck = t.recorderKey === recorderKey;
+
+    return `
+      <div class="cassette-item" style="--tape-color:${cm.hex}; --tape-accent:${cm.accent};">
+        <div class="cassette-stripe"></div>
+        <div class="cassette-body">
+          <div class="cassette-title-row">
+            <strong>${escapeHtml(t.title)}</strong>
+            <span class="cassette-badge">${INSTRUMENT_LABEL_ZH[t.instrument] || "乐器"}</span>
+            <span class="cassette-badge">${formatDurationMs(t.durationMs)}</span>
+          </div>
+          <div class="cassette-meta">
+            录制：${escapeHtml(t.authorNickname)}${t.authorCharName ? `（${escapeHtml(t.authorCharName)}）` : ""}
+            · ${t.eventCount} 音符 · ${formatTimestamp(t.createdAt)}
+          </div>
+        </div>
+        <div class="cassette-actions">
+          ${
+            mode === "deck"
+              ? `
+                <button type="button" class="btn btn-sm ${isRoomPlaying ? "btn-destructive" : "btn-primary"}" data-room-play="${escapeHtml(t.id)}" style="width:auto;">
+                  ${isRoomPlaying ? "■ 停止全室播放" : "▶ 全室播放"}
+                </button>
+                ${
+                  t.canDelete
+                    ? `<button type="button" class="btn btn-sm btn-ghost" data-eject-tape="${escapeHtml(t.id)}" style="width:auto;">取出</button>`
+                    : ""
+                }
+              `
+              : `
+                <button type="button" class="btn btn-sm btn-ghost" data-preview-tape="${escapeHtml(t.id)}" style="width:auto;">
+                  ${isLocalPlaying ? "■ 停止" : "▶ 试听"}
+                </button>
+                <button type="button" class="btn btn-sm ${alreadyInThisDeck ? "btn-ghost" : "btn-primary"}" data-insert-tape="${escapeHtml(t.id)}" ${alreadyInThisDeck ? "disabled" : ""} style="width:auto;">
+                  ${alreadyInThisDeck ? "已放入本机" : "放入此录音机"}
+                </button>
+                ${
+                  t.canDelete
+                    ? `<button type="button" class="btn btn-sm btn-ghost" data-delete-tape="${escapeHtml(t.id)}" style="width:auto; color:var(--destructive);">删除</button>`
+                    : ""
+                }
+              `
+          }
+        </div>
+      </div>
+    `;
+  };
+
+  const render = () => {
+    if (closed) return;
+    const isPlaying = Boolean(playbackState?.playing);
+    rootEl.innerHTML = `
+      <div class="modal-backdrop" id="cassette-deck-bg">
+        <div class="jb-card cassette-deck-modal" style="width:min(720px, 94vw); max-height:86vh; display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:9px;">
+              ${flatIcon("music", 20)}
+              <div>
+                <div class="jb-card-title" style="font-size:17px; margin:0;">复古卡带录音机 · ${escapeHtml(roomName)}</div>
+                <div style="font-size:11.5px; color:var(--muted-foreground);">在乐器演奏界面录制磁带后，可放入此录音机向全教室同步播放</div>
+              </div>
+            </div>
+            <button id="cassette-deck-close" class="btn btn-ghost btn-sm" type="button">退出 [ESC]</button>
+          </div>
+
+          <div class="cassette-deck-window ${isPlaying ? "is-playing" : ""}">
+            <div class="cassette-reels">
+              <div class="cassette-reel"></div>
+              <div class="cassette-reel-label">
+                ${
+                  isPlaying && playbackState
+                    ? `<div class="deck-now-title">正在播放：${escapeHtml(playbackState.tapeTitle)}</div>
+                       <div class="deck-now-sub">由 ${escapeHtml(playbackState.djNickname)} 按下播放 · 同教室同学可实时收听</div>`
+                    : `<div class="deck-now-title">待机中 · 请选择下方磁带</div>
+                       <div class="deck-now-sub">若在装修时撤下录音机，机内磁带将自动归档至校史馆 1F 档案书架</div>`
+                }
+              </div>
+              <div class="cassette-reel"></div>
+            </div>
+            ${
+              isPlaying
+                ? `<button id="cassette-deck-stop" type="button" class="btn btn-sm btn-destructive" style="width:auto; flex-shrink:0;">■ 停止播放</button>`
+                : ""
+            }
+          </div>
+
+          <div style="display:flex; gap:8px; border-bottom:1px solid var(--border); padding-bottom:8px;">
+            <button type="button" class="btn btn-sm ${activeTab === "deck" ? "btn-primary" : "btn-ghost"}" data-deck-tab="deck" style="width:auto;">本机磁带 (${deckTapes.length})</button>
+            <button type="button" class="btn btn-sm ${activeTab === "mine" ? "btn-primary" : "btn-ghost"}" data-deck-tab="mine" style="width:auto;">我的磁带盒 (${myTapes.length})</button>
+          </div>
+
+          <div style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px; min-height:200px;">
+            ${
+              loading
+                ? `<div style="padding:28px; text-align:center; color:var(--muted-foreground); font-size:13px;">正在读取卡带数据…</div>`
+                : activeTab === "deck"
+                  ? deckTapes.length === 0
+                    ? `<div style="padding:32px 16px; text-align:center; color:var(--muted-foreground); font-size:13px; line-height:1.7;">
+                        这台录音机里还没有放入磁带。<br/>
+                        前往钢琴 / 吉他 / 架子鼓点击「● 录音」灌录磁带后，可切换到「我的磁带盒」将磁带放入本机！
+                      </div>`
+                    : deckTapes.map((t) => renderTapeCard(t, "deck")).join("")
+                  : myTapes.length === 0
+                    ? `<div style="padding:32px 16px; text-align:center; color:var(--muted-foreground); font-size:13px; line-height:1.7;">
+                        你的磁带盒还是空的。<br/>
+                        走近任意乐器按 [E] 进入演奏，点击顶部「● 录音」即可录制属于你的第一盘卡带！
+                      </div>`
+                    : myTapes.map((t) => renderTapeCard(t, "mine")).join("")
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("cassette-deck-close")!.onclick = cleanup;
+    document.getElementById("cassette-deck-bg")!.onclick = (e) => {
+      if ((e.target as HTMLElement).id === "cassette-deck-bg") cleanup();
+    };
+    const stopBtn = document.getElementById("cassette-deck-stop");
+    if (stopBtn) {
+      stopBtn.onclick = () => {
+        onTapeControl({ recorderKey, tapeId: "", playing: false });
+      };
+    }
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-deck-tab]").forEach((btn) => {
+      btn.onclick = () => {
+        activeTab = (btn.dataset.deckTab as "deck" | "mine") || "deck";
+        render();
+      };
+    });
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-room-play]").forEach((btn) => {
+      btn.onclick = () => {
+        const tapeId = btn.dataset.roomPlay!;
+        const isCurrentlyPlaying = Boolean(
+          playbackState?.playing && playbackState.tapeId === tapeId,
+        );
+        localPlayer.stop();
+        localPreviewTapeId = null;
+        onTapeControl({
+          recorderKey,
+          tapeId: isCurrentlyPlaying ? "" : tapeId,
+          playing: !isCurrentlyPlaying,
+        });
+      };
+    });
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-eject-tape]").forEach((btn) => {
+      btn.onclick = async () => {
+        const tapeId = btn.dataset.ejectTape!;
+        try {
+          if (playbackState?.playing && playbackState.tapeId === tapeId) {
+            onTapeControl({ recorderKey, tapeId: "", playing: false });
+          }
+          await assignTapeToRecorder(tapeId, "", roomKey, roomName);
+          onToast("已从录音机取出磁带", 1800);
+          await loadData();
+        } catch (err: any) {
+          onToast(err?.message || "取出失败", 2200);
+        }
+      };
+    });
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-insert-tape]").forEach((btn) => {
+      btn.onclick = async () => {
+        const tapeId = btn.dataset.insertTape!;
+        try {
+          await assignTapeToRecorder(tapeId, recorderKey, roomKey, roomName);
+          onToast("磁带已放入本机，切换到「本机磁带」即可全室播放！", 2200);
+          activeTab = "deck";
+          await loadData();
+        } catch (err: any) {
+          onToast(err?.message || "放入失败", 2200);
+        }
+      };
+    });
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-preview-tape]").forEach((btn) => {
+      btn.onclick = () => {
+        void startLocalPreview(btn.dataset.previewTape!);
+      };
+    });
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-delete-tape]").forEach((btn) => {
+      btn.onclick = async () => {
+        const tapeId = btn.dataset.deleteTape!;
+        if (!window.confirm("确定永久删除这盘磁带吗？")) return;
+        try {
+          if (localPreviewTapeId === tapeId) {
+            localPlayer.stop();
+            localPreviewTapeId = null;
+          }
+          await deleteCassetteTape(tapeId);
+          onToast("磁带已删除", 1800);
+          await loadData();
+        } catch (err: any) {
+          onToast(err?.message || "删除失败", 2200);
+        }
+      };
+    });
+  };
+
+  void loadData();
+
+  return {
+    updatePlaybackState: (state) => {
+      playbackState = state;
+      if (!closed) render();
+    },
+    close: cleanup,
+  };
+}
+
+// ============================================================================
+// 5. School History Museum 1F Archive Bookshelf Modal (Archived Guestbooks & Tapes)
+// ============================================================================
+export function openMuseumArchiveModal(opts: {
+  rootEl: HTMLElement;
+  onToast: (msg: string, ms?: number) => void;
+  onClose: () => void;
+}): void {
+  const { rootEl, onToast, onClose } = opts;
+  let closed = false;
+  let loading = true;
+  let activeTab: "guestbooks" | "tapes" = "guestbooks";
+  let archives: GuestbookArchiveSummary[] = [];
+  let archivedTapes: CassetteTapeSummary[] = [];
+  let playingTapeId: string | null = null;
+  let errorMsg = "";
+  const tapePlayer = new CassetteEventPlayer();
+
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    tapePlayer.stop();
+    window.removeEventListener("keydown", onKeyDown, true);
+    rootEl.innerHTML = "";
+    onClose();
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      cleanup();
+    }
+  };
+  window.addEventListener("keydown", onKeyDown, true);
+
+  const togglePlayArchivedTape = async (tapeId: string) => {
+    if (playingTapeId === tapeId && tapePlayer.isPlaying()) {
+      tapePlayer.stop();
+      playingTapeId = null;
+      render();
+      return;
+    }
+    tapePlayer.stop();
+    playingTapeId = tapeId;
+    render();
+    try {
+      const { tape } = await fetchCassetteTapeDetail(tapeId);
+      if (closed || playingTapeId !== tapeId) return;
+      tapePlayer.play({
+        events: tape.events,
+        durationMs: tape.durationMs,
+        volumeScale: 0.72,
+        onEnded: () => {
+          if (!closed && playingTapeId === tapeId) {
+            playingTapeId = null;
+            render();
+          }
+        },
+      });
+    } catch (err: any) {
+      playingTapeId = null;
+      onToast(err?.message || "播放磁带档案失败", 2200);
+      render();
+    }
+  };
+
+  const render = () => {
+    if (closed) return;
+    rootEl.innerHTML = `
+      <div class="modal-backdrop" id="museum-arch-bg">
+        <div class="jb-card" style="width:min(760px, 94vw); max-height:86vh; display:flex; flex-direction:column; gap:12px;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:8px;">
+              ${flatIcon("book", 20)}
+              <div>
+                <div class="jb-card-title" style="font-size:17px; margin:0;">校史馆 · 档案书架</div>
+                <div style="font-size:11.5px; color:var(--muted-foreground);">装修撤下的旧留言本与校园录音磁带均会自动归档保存于此</div>
+              </div>
+            </div>
+            <button id="museum-arch-close" class="btn btn-ghost btn-sm" type="button">退出 [ESC]</button>
+          </div>
+
+          <div style="display:flex; gap:8px; border-bottom:1px solid var(--border); padding-bottom:8px;">
+            <button type="button" class="btn btn-sm ${activeTab === "guestbooks" ? "btn-primary" : "btn-ghost"}" data-arch-tab="guestbooks" style="width:auto;">旧留言本 (${archives.length})</button>
+            <button type="button" class="btn btn-sm ${activeTab === "tapes" ? "btn-primary" : "btn-ghost"}" data-arch-tab="tapes" style="width:auto;">磁带录音档案 (${archivedTapes.length})</button>
+          </div>
+
+          <div style="overflow-y:auto; flex:1; display:flex; flex-direction:column; gap:8px; min-height:220px;">
+            ${
+              activeTab === "tapes"
+                ? loading
+                  ? `<div style="padding:32px; text-align:center; color:var(--muted-foreground); font-size:13px;">正在检索馆藏磁带…</div>`
+                  : archivedTapes.length === 0
+                    ? `<div style="padding:36px 16px; text-align:center; color:var(--muted-foreground); font-size:13px; line-height:1.7;">
+                        当前暂无收录的磁带录音档案。<br/>在教室放入卡带录音机的演奏磁带（含装修撤下录音机时自动归档的磁带）都会收录于此，供随时重温播放。
+                      </div>`
+                    : archivedTapes
+                        .map((t) => {
+                          const cm = CASSETTE_COLOR_META[t.color] || CASSETTE_COLOR_META.classic_blue;
+                          const isPlaying = playingTapeId === t.id;
+                          return `
+                            <div class="cassette-item" style="--tape-color:${cm.hex}; --tape-accent:${cm.accent};">
+                              <div class="cassette-stripe"></div>
+                              <div class="cassette-body">
+                                <div class="cassette-title-row">
+                                  <strong>${escapeHtml(t.title)}</strong>
+                                  <span class="cassette-badge">${INSTRUMENT_LABEL_ZH[t.instrument] || "乐器"}</span>
+                                  <span class="cassette-badge">${formatDurationMs(t.durationMs)}</span>
+                                  <span class="cassette-badge">${t.archivedAt ? "馆藏归档" : escapeHtml(t.roomName || "教室在播")}</span>
+                                </div>
+                                <div class="cassette-meta">
+                                  演奏：${escapeHtml(t.authorNickname)}${t.authorCharName ? `（${escapeHtml(t.authorCharName)}）` : ""}
+                                  ${t.roomName ? ` · 录自 ${escapeHtml(t.roomName)}` : ""}
+                                  · ${formatTimestamp(t.archivedAt || t.createdAt)}
+                                </div>
+                              </div>
+                              <div class="cassette-actions">
+                                <button type="button" class="btn btn-sm ${isPlaying ? "btn-destructive" : "btn-primary"}" data-play-arch-tape="${escapeHtml(t.id)}" style="width:auto;">
+                                  ${isPlaying ? "■ 停止" : "▶ 播放"}
+                                </button>
+                              </div>
+                            </div>
+                          `;
+                        })
+                        .join("")
+                : loading
+                  ? `<div style="padding:32px; text-align:center; color:var(--muted-foreground); font-size:13px;">正在检索校史馆馆藏档案…</div>`
+                  : errorMsg
+                    ? `<div style="padding:24px; text-align:center; color:var(--destructive); font-size:13px;">${escapeHtml(errorMsg)}</div>`
+                    : archives.length === 0
+                      ? `<div style="padding:36px 16px; text-align:center; color:var(--muted-foreground); font-size:13px; line-height:1.7;">
+                          当前暂无归档的旧留言本。<br/>今后在教室装修时移除含有留言的书本，其全部文字与涂鸦会自动归档至这里。
+                        </div>`
+                      : archives
+                          .map(
+                            (a) => `
+                        <button type="button" class="radio-track-item" data-open-arch="${escapeHtml(a.bookKey)}" style="width:100%; text-align:left; padding:11px 13px;">
+                          <div style="display:flex; flex-direction:column; gap:3px; min-width:0; flex:1;">
+                            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                              <strong style="font-size:13.5px;">${escapeHtml(a.roomName)} · 旧留言本</strong>
+                              <span style="font-size:11px; padding:1px 6px; border:1px solid var(--border); color:var(--primary);">${a.entryCount} 条留言</span>
+                              ${
+                                a.restoredAt
+                                  ? `<span style="font-size:11px; color:var(--muted-foreground);">已放回教室</span>`
+                                  : `<span style="font-size:11px; color:var(--muted-foreground);">馆藏归档中</span>`
+                              }
+                            </div>
+                            <div style="font-size:12px; color:var(--muted-foreground); overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
+                              最新：${escapeHtml(a.latestAuthor || "同学")} — ${escapeHtml(a.latestSnippet)}
+                            </div>
+                            <div style="font-size:11px; opacity:0.68;">
+                              归档于 ${formatTimestamp(a.archivedAt)}${a.archivedBy ? ` · 由 ${escapeHtml(a.archivedBy)} 移入` : ""}
+                            </div>
+                          </div>
+                          <span style="font-size:12px; font-weight:600; color:var(--primary); flex-shrink:0;">翻阅 ▸</span>
+                        </button>
+                      `,
+                          )
+                          .join("")
+            }
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.getElementById("museum-arch-close")!.onclick = cleanup;
+    document.getElementById("museum-arch-bg")!.onclick = (e) => {
+      if ((e.target as HTMLElement).id === "museum-arch-bg") cleanup();
+    };
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-arch-tab]").forEach((btn) => {
+      btn.onclick = () => {
+        activeTab = (btn.dataset.archTab as "guestbooks" | "tapes") || "guestbooks";
+        render();
+      };
+    });
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-play-arch-tape]").forEach((btn) => {
+      btn.onclick = () => {
+        void togglePlayArchivedTape(btn.dataset.playArchTape!);
+      };
+    });
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-open-arch]").forEach((btn) => {
+      btn.onclick = () => {
+        const bookKey = btn.dataset.openArch!;
+        const arch = archives.find((x) => x.bookKey === bookKey);
+        if (!arch) return;
+        tapePlayer.stop();
+        playingTapeId = null;
+        // Temporarily detach our ESC listener while reading the archived guestbook
+        window.removeEventListener("keydown", onKeyDown, true);
+        openBookGuestbookModal({
+          rootEl,
+          bookKey: arch.bookKey,
+          roomKey: arch.roomKey,
+          roomName: `${arch.roomName}（校史馆档案）`,
+          readOnly: true,
+          onToast,
+          onClose: () => {
+            if (!closed) {
+              window.addEventListener("keydown", onKeyDown, true);
+              render();
+            }
+          },
+        });
+      };
+    });
+  };
+
+  render();
+  Promise.all([
+    fetchArchivedGuestbooks(),
+    fetchCassetteTapes({ archived: true }).catch(() => ({ tapes: [] as CassetteTapeSummary[] })),
+  ])
+    .then(([bookRes, tapeRes]) => {
+      if (closed) return;
+      archives = bookRes.archives || [];
+      archivedTapes = tapeRes.tapes || [];
+      loading = false;
+      render();
+    })
+    .catch((err: any) => {
+      if (closed) return;
+      errorMsg = err?.message || "读取档案书架失败";
+      loading = false;
+      render();
+    });
 }

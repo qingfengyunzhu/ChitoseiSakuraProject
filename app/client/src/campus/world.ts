@@ -8,6 +8,7 @@ import type {
   ActionName,
   BlackboardData,
   CampusMeta,
+  CampusNpcSnapshot,
   ExpressionName,
   InstrumentKind,
   PairEmoteType,
@@ -138,6 +139,7 @@ export interface NearbyPeerInfo {
   qq: string;
   nickname: string;
   charName: string;
+  isNpc?: boolean;
 }
 
 export interface WorldCallbacks {
@@ -222,6 +224,9 @@ export class CampusWorld {
   private instrumentAutoSeated = false;
   private activeGuitarStand: { roomKey: string; itemId: string } | null = null;
   private remoteInstruments = new Map<string, PlayerInstrumentState>();
+  private npcSnapshots = new Map<string, CampusNpcSnapshot>();
+  private npcDialogueCursor = new Map<string, number>();
+  private npcRevertTimers = new Map<string, number>();
 
   // First-person controls state
   private keys = new Set<string>();
@@ -788,7 +793,7 @@ export class CampusWorld {
 
     this.callbacks.onLoadProgress("正在加载全三层「千岁樱学园」3D 校园与烘焙光场...");
     const [gltf] = await Promise.all([
-      this.gltfLoader.loadAsync("/assets/campus.glb?v=p15"),
+      this.gltfLoader.loadAsync("/assets/campus.glb?v=p16"),
       this.lightmaps.preloadVolumes(),
     ]);
     if (this.disposed) return meta;
@@ -1517,7 +1522,122 @@ export class CampusWorld {
   }
 
   getOnlineCount(): number {
-    return Math.max(1, this.avatars.size);
+    return Math.max(1, this.avatars.size - this.npcSnapshots.size);
+  }
+
+  /** Discussion 01: Synchronizes scheduled Alumni NPCs into the live 3D campus world */
+  syncNpcs(list: CampusNpcSnapshot[]): void {
+    const incomingIds = new Set(list.map((n) => n.npcId));
+    for (const oldId of Array.from(this.npcSnapshots.keys())) {
+      if (!incomingIds.has(oldId)) {
+        const t = this.npcRevertTimers.get(oldId);
+        if (t !== undefined) {
+          clearTimeout(t);
+          this.npcRevertTimers.delete(oldId);
+        }
+        this.npcSnapshots.delete(oldId);
+        this.removeAvatar(oldId);
+      }
+    }
+
+    for (const npc of list) {
+      this.npcSnapshots.set(npc.npcId, npc);
+      const existing = this.avatars.get(npc.npcId);
+      if (!existing) {
+        this.spawnAvatar(
+          {
+            qq: npc.npcId,
+            nickname: `${npc.displayName} · 校友`,
+            charId: npc.charId,
+            charName: npc.charName,
+            glbUrl: npc.glbUrl,
+            pos: npc.pos,
+            rotY: npc.rotY,
+            action: npc.action,
+            expr: npc.expr,
+            bubble: null,
+          },
+          false,
+        );
+      } else {
+        existing.targetPos.set(npc.pos[0], npc.pos[1], npc.pos[2]);
+        existing.targetRotY = npc.rotY;
+        existing.setAction(npc.action);
+        existing.setExpression(npc.expr);
+      }
+    }
+  }
+
+  interactWithNpc(npcId: string): void {
+    const npc = this.npcSnapshots.get(npcId);
+    const av = this.avatars.get(npcId);
+    if (!npc || !av) return;
+
+    const prevTimer = this.npcRevertTimers.get(npcId);
+    if (prevTimer !== undefined) clearTimeout(prevTimer);
+
+    const dx = this.localPos.x - av.root.position.x;
+    const dz = this.localPos.z - av.root.position.z;
+    if (npc.action !== "Act_Sit") {
+      av.targetRotY = Math.atan2(dx, dz);
+      av.setAction("Act_Wave");
+    }
+    av.setExpression("Smile");
+
+    const lines = npc.dialogues && npc.dialogues.length > 0 ? npc.dialogues : ["好久不见！来合张影吧～"];
+    const idx = this.npcDialogueCursor.get(npcId) ?? 0;
+    const line = lines[idx % lines.length];
+    this.npcDialogueCursor.set(npcId, idx + 1);
+    av.showBubble(line, 5600);
+
+    const timer = window.setTimeout(() => {
+      const latest = this.npcSnapshots.get(npcId);
+      const latestAv = this.avatars.get(npcId);
+      if (latest && latestAv) {
+        latestAv.targetRotY = latest.rotY;
+        latestAv.setAction(latest.action);
+        latestAv.setExpression(latest.expr);
+      }
+      this.npcRevertTimers.delete(npcId);
+    }, 5200);
+    this.npcRevertTimers.set(npcId, timer);
+  }
+
+  playPairEmoteWithNpc(npcId: string, emote: PairEmoteType): void {
+    const npc = this.npcSnapshots.get(npcId);
+    const av = this.avatars.get(npcId);
+    if (!npc || !av) return;
+
+    const prevTimer = this.npcRevertTimers.get(npcId);
+    if (prevTimer !== undefined) clearTimeout(prevTimer);
+
+    this.playPairEmoteWith(npcId, emote);
+    const dx = this.localPos.x - av.root.position.x;
+    const dz = this.localPos.z - av.root.position.z;
+    if (npc.action !== "Act_Sit") {
+      av.targetRotY = Math.atan2(dx, dz);
+      av.setAction(emote === "think_together" ? "Act_Think" : "Act_Wave");
+    }
+    av.setExpression(emote === "think_together" ? "Thinking" : "Smile");
+    const reaction =
+      emote === "highfive"
+        ? "击掌！✨"
+        : emote === "think_together"
+          ? "嗯…一起想想看！"
+          : "比心合影～ 📷";
+    av.showBubble(reaction, 4000);
+
+    const timer = window.setTimeout(() => {
+      const latest = this.npcSnapshots.get(npcId);
+      const latestAv = this.avatars.get(npcId);
+      if (latest && latestAv) {
+        latestAv.targetRotY = latest.rotY;
+        latestAv.setAction(latest.action);
+        latestAv.setExpression(latest.expr);
+      }
+      this.npcRevertTimers.delete(npcId);
+    }, 3900);
+    this.npcRevertTimers.set(npcId, timer);
   }
 
   projectWorldToScreen(x: number, y: number, z: number): { x: number; y: number; visible: boolean } {
@@ -2164,12 +2284,22 @@ export class CampusWorld {
       this.detectFootstepSurface(),
     );
 
-    // Subtle natural first-person walking/running head-bob & landing cushion
-    if (this.headBobEnabled && isMoving && this.isGrounded && this.photoMode === "off" && !this.decorMode && !this.map3DMode && !this.instrumentMode) {
-      const bobFreq = isRunning && moveForward > 0 ? 11.5 : 8.2;
-      const targetAmp = isRunning && moveForward > 0 ? 0.042 : 0.024;
-      this.headBobPhase += dt * bobFreq;
-      this.headBobAmp += (targetAmp - this.headBobAmp) * Math.min(1, dt * 10);
+    // Subtle natural first-person walking/running head-bob locked to real footstep stride cadence
+    const isRunningFwd = isRunning && moveForward > 0;
+    if (
+      this.headBobEnabled &&
+      isMoving &&
+      movedStepDist > 0.0005 &&
+      this.isGrounded &&
+      this.photoMode === "off" &&
+      !this.decorMode &&
+      !this.map3DMode &&
+      !this.instrumentMode
+    ) {
+      const stride = isRunningFwd ? 1.65 : 1.25;
+      const targetAmp = isRunningFwd ? 0.038 : 0.022;
+      this.headBobPhase += (movedStepDist / stride) * Math.PI * 2;
+      this.headBobAmp += (targetAmp - this.headBobAmp) * Math.min(1, dt * 12);
     } else {
       this.headBobAmp += (0 - this.headBobAmp) * Math.min(1, dt * 12);
     }
@@ -2307,19 +2437,51 @@ export class CampusWorld {
       let bestDist = 2.8;
       for (const [qq, av] of this.avatars.entries()) {
         if (qq === this.localQq) continue;
+        if (Math.abs(av.root.position.y - this.localPos.y) > 1.75) continue;
         const d = Math.hypot(
           av.root.position.x - this.localPos.x,
           av.root.position.z - this.localPos.z,
         );
         if (d < bestDist) {
           bestDist = d;
-          nearPeer = { qq, nickname: av.nickname, charName: av.charName };
+          nearPeer = {
+            qq,
+            nickname: av.nickname,
+            charName: av.charName,
+            isNpc: this.npcSnapshots.has(qq),
+          };
         }
       }
       const pKey = nearPeer?.qq || "";
       if (pKey !== this.lastPeerQq) {
         this.lastPeerQq = pKey;
         this.callbacks.onNearbyPeerChange(nearPeer);
+      }
+    }
+
+    // Discussion 01: Nearby standing Alumni NPCs gently face the camera & smile during Photo Mode for group shots
+    if (this.npcSnapshots.size > 0) {
+      for (const [npcId, npc] of this.npcSnapshots.entries()) {
+        if (this.npcRevertTimers.has(npcId)) continue;
+        const av = this.avatars.get(npcId);
+        if (!av) continue;
+        const dist = Math.hypot(
+          av.root.position.x - this.localPos.x,
+          av.root.position.z - this.localPos.z,
+        );
+        const sameFloor = Math.abs(av.root.position.y - this.localPos.y) < 1.8;
+        if (this.photoMode !== "off" && sameFloor && dist < 6.5) {
+          if (npc.action !== "Act_Sit") {
+            av.targetRotY = Math.atan2(
+              this.camera.position.x - av.root.position.x,
+              this.camera.position.z - av.root.position.z,
+            );
+          }
+          av.setExpression("Smile");
+        } else {
+          av.targetRotY = npc.rotY;
+          av.setExpression(npc.expr);
+        }
       }
     }
 

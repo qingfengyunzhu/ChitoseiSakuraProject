@@ -58,7 +58,7 @@ export interface DecorAssetSpec {
   /** Local collision AABBs (if omitted for floor items, auto-derived from footprint) */
   colliders?: DecorBoxDef[];
   /** Optional interactive action kind triggered by [E] */
-  actionKind?: "pc_bbs" | "book_guestbook" | "gomoku" | "blackboard" | "instrument_piano" | "instrument_guitar" | "instrument_drum";
+  actionKind?: "pc_bbs" | "book_guestbook" | "gomoku" | "blackboard" | "instrument_piano" | "instrument_guitar" | "instrument_drum" | "cassette_recorder";
   actionLabel?: string;
   /** Local position of [E] interact trigger (defaults to 0, 0) */
   actionLocalPos?: [number, number];
@@ -332,6 +332,19 @@ export const DECOR_ASSET_CATALOG: DecorAssetSpec[] = [
     actionLabel: "敲击架子鼓",
     actionLocalPos: [0, 0.28],
     hint: "爵士架子鼓与鼓凳：按 R 坐鼓凳，按 E 进入打击乐演奏",
+  },
+  {
+    id: "cassette_recorder",
+    name: "卡带录音机",
+    category: "instrument",
+    categoryLabel: "乐器",
+    icon: "📼",
+    spanX: 1,
+    spanZ: 1,
+    placement: "any_desk",
+    actionKind: "cassette_recorder",
+    actionLabel: "使用「复古卡带录音机」",
+    hint: "可放在课桌或任意桌面上，放入同学录制的磁带并全室同步播放",
   },
 ];
 
@@ -695,6 +708,38 @@ export function buildDecorAssetMesh(assetId: DecorAssetId): THREE.Group {
       // Drum throne (stool) at z = +0.52
       addCyl(g, 0.18, 0.18, 0.07, 0, 0.49, 0.52, m.fabric, 12);
       addCyl(g, 0.03, 0.03, 0.46, 0, 0.23, 0.52, m.metalSteel, 8);
+      break;
+    }
+
+    case "cassette_recorder": {
+      // Retro tabletop boombox / cassette deck facing +Z
+      addBox(g, 0.42, 0.19, 0.14, 0, 0.105, 0, m.metalDark);
+      // Brushed steel top bezel & feet
+      addBox(g, 0.43, 0.015, 0.15, 0, 0.20, 0, m.metalSteel);
+      for (const fx of [-0.16, 0.16]) {
+        for (const fz of [-0.045, 0.045]) {
+          addBox(g, 0.04, 0.012, 0.03, fx, 0.006, fz, m.screen);
+        }
+      }
+      // Twin speaker grilles (left & right)
+      for (const sx of [-0.145, 0.145]) {
+        addCyl(g, 0.056, 0.056, 0.012, sx, 0.10, 0.07, m.screen, 14).rotation.x = Math.PI / 2;
+        addCyl(g, 0.045, 0.045, 0.014, sx, 0.10, 0.071, m.metalSteel, 14).rotation.x = Math.PI / 2;
+        addCyl(g, 0.016, 0.016, 0.016, sx, 0.10, 0.072, m.brass, 10).rotation.x = Math.PI / 2;
+      }
+      // Center cassette bay door & twin tape reels
+      addBox(g, 0.135, 0.088, 0.014, 0, 0.095, 0.07, m.screen);
+      addBox(g, 0.105, 0.052, 0.016, 0, 0.095, 0.071, m.bookBlue);
+      addCyl(g, 0.014, 0.014, 0.018, -0.025, 0.095, 0.073, m.paper, 10).rotation.x = Math.PI / 2;
+      addCyl(g, 0.014, 0.014, 0.018, 0.025, 0.095, 0.073, m.paper, 10).rotation.x = Math.PI / 2;
+      // Top transport buttons (Play / Stop / Rec / Eject)
+      for (let i = 0; i < 5; i++) {
+        addBox(g, 0.026, 0.018, 0.028, -0.072 + i * 0.036, 0.215, 0.01, i === 0 ? m.drumRed : m.paper);
+      }
+      // Metal carrying handle
+      addBox(g, 0.014, 0.058, 0.014, -0.15, 0.235, -0.02, m.metalSteel);
+      addBox(g, 0.014, 0.058, 0.014, 0.15, 0.235, -0.02, m.metalSteel);
+      addBox(g, 0.314, 0.016, 0.018, 0, 0.264, -0.02, m.metalSteel);
       break;
     }
   }

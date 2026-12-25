@@ -40,17 +40,30 @@ export interface RadioTrackInfo {
   artist: string;
   mood: string;
   album?: string;
+  coverUrl?: string;
   audioUrl?: string;
   source?: "r2" | "synth";
   durationSec?: number;
 }
 
 export interface RadioState {
+  queue: string[];
+  currentIndex: number;
   trackId: string;
   playing: boolean;
+  positionSec: number;
+  updatedAt: number;
   startedAt: number;
   djNickname: string;
 }
+
+export type RadioActionPayload =
+  | { action: "enqueue"; trackIds: string[]; autoPlay?: boolean }
+  | { action: "toggle" | "play" | "pause" | "next" | "prev" | "clear_queue" }
+  | { action: "play_index" | "remove_index"; index: number }
+  | { action: "reorder"; fromIndex: number; toIndex: number }
+  | { action: "seek"; positionSec: number }
+  | { action: "ended"; index: number; trackId: string };
 
 export interface EnvironmentState {
   timePreset: TimePreset;
@@ -75,7 +88,8 @@ export type DecorAssetId =
   | "drum_kit"
   | "book_set"
   | "gomoku_board"
-  | "blackboard_podium";
+  | "blackboard_podium"
+  | "cassette_recorder";
 
 export interface DecorItem {
   id: string;
@@ -107,6 +121,54 @@ export interface DrawingStroke {
   points: Array<[number, number]>;
 }
 
+export interface GuestbookArchiveSummary {
+  bookKey: string;
+  roomKey: string;
+  roomName: string;
+  itemId: string;
+  entryCount: number;
+  archivedBy: string;
+  archivedAt: number;
+  restoredAt: number | null;
+  latestAuthor: string;
+  latestSnippet: string;
+  latestEntryAt: number;
+}
+
+export interface NpcSpotPreset {
+  id: string;
+  label: string;
+  pos: [number, number, number];
+  rotY: number;
+  action: ActionName;
+}
+
+export interface CampusNpcConfig {
+  charId: string;
+  displayName: string;
+  enabled: boolean;
+  schedule: [string, string, string, string];
+  dialogues: string[];
+  defaultExpr: ExpressionName;
+  createdAt: number;
+  updatedAt: number;
+  character?: CharacterCatalogItem | null;
+}
+
+export interface CampusNpcSnapshot {
+  npcId: string;
+  charId: string;
+  displayName: string;
+  charName: string;
+  glbUrl: string;
+  pos: [number, number, number];
+  rotY: number;
+  action: ActionName;
+  expr: ExpressionName;
+  spotId: string;
+  spotLabel: string;
+  dialogues: string[];
+}
 export interface GuestbookEntry {
   id: number;
   bookKey: string;
@@ -138,6 +200,116 @@ export interface PlayerInstrumentState {
   instrument: InstrumentKind;
   roomKey: string;
   itemId: string;
+}
+
+// ==================== Discussion 03 & 04: MIDI Band Charts & Cassette Tapes ====================
+export interface BandChartNote {
+  tMs: number;
+  durMs: number;
+  noteId: string;
+  midi: number;
+  freq: number;
+}
+
+export interface BandChartTrack {
+  trackIndex: number;
+  name: string;
+  instrument: InstrumentKind;
+  notes: BandChartNote[];
+}
+
+export interface BandChartSummary {
+  id: string;
+  title: string;
+  bpm: number;
+  durationMs: number;
+  trackSummary: Array<{ trackIndex: number; name: string; instrument: InstrumentKind; noteCount: number }>;
+  uploaderQq: string;
+  uploaderNickname: string;
+  createdAt: number;
+  canDelete?: boolean;
+}
+
+export interface BandChartData {
+  id: string;
+  title: string;
+  bpm: number;
+  durationMs: number;
+  tracks: BandChartTrack[];
+  uploaderQq: string;
+  uploaderNickname: string;
+  createdAt: number;
+}
+
+export interface BandLobbySlot {
+  slotIndex: number;
+  trackIndex: number;
+  trackName: string;
+  instrument: InstrumentKind;
+  playerQq: string | null;
+  playerNickname: string;
+  ready: boolean;
+}
+
+export interface BandLobbyState {
+  roomKey: string;
+  roomName: string;
+  hostQq: string;
+  hostNickname: string;
+  chartId: string;
+  chartTitle: string;
+  speed: number;
+  backingAutoPlay: boolean;
+  status: "lobby" | "playing";
+  startAt: number;
+  slots: BandLobbySlot[];
+}
+
+export type CassetteColor =
+  | "classic_blue"
+  | "sakura_pink"
+  | "retro_black"
+  | "mustard_yellow"
+  | "mint_green";
+
+export interface RecordedNoteEvent {
+  tMs: number;
+  instrument: InstrumentKind;
+  noteId: string;
+  freq: number;
+}
+
+export interface CassetteTapeSummary {
+  id: string;
+  title: string;
+  color: CassetteColor;
+  authorQq: string;
+  authorNickname: string;
+  authorCharName: string;
+  roomKey: string;
+  roomName: string;
+  recorderKey: string;
+  instrument: InstrumentKind;
+  durationMs: number;
+  eventCount: number;
+  chartId?: string;
+  speed?: number;
+  archivedAt: number | null;
+  createdAt: number;
+  canDelete?: boolean;
+}
+
+export interface CassetteTapeFull extends CassetteTapeSummary {
+  events: RecordedNoteEvent[];
+}
+
+export interface TapePlaybackState {
+  recorderKey: string;
+  tapeId: string;
+  tapeTitle: string;
+  playing: boolean;
+  startedAt: number;
+  djNickname: string;
 }
 
 export interface PairEmoteInvite {
@@ -188,7 +360,10 @@ export interface ContactSummary {
   nickname: string;
   role: "admin" | "member";
   boundCharId: string | null;
+  avatarUrl?: string;
   isMe: boolean;
+  isNpc?: boolean;
+  npcSpotLabel?: string;
   online: boolean;
   unreadCount: number;
   lastMessage: string;
@@ -210,6 +385,8 @@ export interface UserDossierProfile {
   role: "admin" | "member";
   boundCharId: string | null;
   isMe: boolean;
+  isNpc?: boolean;
+  npcSpotLabel?: string;
   online: boolean;
   character: CharacterCatalogItem | null;
 }
@@ -233,6 +410,7 @@ export interface DirectMessage {
   fromNickname?: string;
   toQq: string;
   content: string;
+  images?: string[];
   createdAt: number;
   readAt: number | null;
 }
@@ -298,6 +476,7 @@ export interface DoorMeta {
   kind: string;
   isDouble: boolean;
   isGlass: boolean;
+  isFrosted?: boolean;
   roomId: number;
   roomName: string;
   openable: boolean;
