@@ -9,6 +9,7 @@ import {
   logoutSession,
   setSavedToken,
 } from "./api";
+import { fetchBbsNotifications } from "./bbs/api";
 import { CampusBbsView } from "./bbs/bbsView";
 import { AdminConsoleView } from "./portal/adminView";
 import { ContactsView } from "./portal/contactsView";
@@ -41,6 +42,24 @@ let activeTab: PortalTab = "bbs";
 let activeDisposable: { dispose: () => void } | null = null;
 let themePopoverOpen = false;
 let popoverOutsideCleanup: (() => void) | null = null;
+let bbsUnreadCount = 0;
+let bbsNotifTimer: number | null = null;
+
+function updatePortalBbsDot(count: number): void {
+  bbsUnreadCount = Math.max(0, count);
+  const dot = document.getElementById("portal-bbs-dot");
+  if (dot) dot.hidden = bbsUnreadCount <= 0;
+}
+
+async function pollPortalBbsNotifs(): Promise<void> {
+  if (!currentUser) return;
+  try {
+    const res = await fetchBbsNotifications();
+    updatePortalBbsDot(res.unreadCount || 0);
+  } catch {
+    // ignore
+  }
+}
 
 function disposeCurrentTab(): void {
   activeDisposable?.dispose();
@@ -66,6 +85,11 @@ function escapeHtml(s: string): string {
 function showLogin(initialError = ""): void {
   closeThemePopover();
   disposeCurrentTab();
+  if (bbsNotifTimer !== null) {
+    window.clearInterval(bbsNotifTimer);
+    bbsNotifTimer = null;
+  }
+  bbsUnreadCount = 0;
   renderMinimalLogin({
     container: rootEl,
     mode: "portal",
@@ -194,7 +218,7 @@ function renderPortalShell(): void {
             </div>
           </div>
           <nav class="portal-tabs">
-            <button class="portal-tab ${activeTab === "bbs" ? "active" : ""}" data-tab="bbs">BBS</button>
+            <button class="portal-tab ${activeTab === "bbs" ? "active" : ""}" data-tab="bbs">BBS<span id="portal-bbs-dot" class="portal-red-dot" ${bbsUnreadCount > 0 ? "" : "hidden"}></span></button>
             <button class="portal-tab ${activeTab === "profile" ? "active" : ""}" data-tab="profile">个人档案</button>
             <button class="portal-tab ${activeTab === "contacts" ? "active" : ""}" data-tab="contacts">通讯录</button>
             <button class="portal-tab ${activeTab === "resources" ? "active" : ""}" data-tab="resources">VR校园资源</button>
@@ -271,6 +295,9 @@ function renderPortalShell(): void {
   };
 
   mountActiveTab();
+  void pollPortalBbsNotifs();
+  if (bbsNotifTimer !== null) window.clearInterval(bbsNotifTimer);
+  bbsNotifTimer = window.setInterval(() => void pollPortalBbsNotifs(), 45_000);
 }
 
 async function mountActiveTab(): Promise<void> {
@@ -284,6 +311,7 @@ async function mountActiveTab(): Promise<void> {
       container: contentEl,
       compact: false,
       hideHeaderBrand: true,
+      onUnreadCountChange: (cnt) => updatePortalBbsDot(cnt),
     });
   } else if (activeTab === "profile") {
     try {

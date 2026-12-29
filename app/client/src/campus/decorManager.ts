@@ -349,7 +349,9 @@ export class CampusDecorManager {
     if (!rGroup) return;
     for (const child of rGroup.children) {
       if (child.userData?.decorItemId === itemId) {
-        const body = child.getObjectByName("Decor_GuitarBodyGroup");
+        const body =
+          child.getObjectByName("Decor_GuitarBodyGroup") ||
+          child.getObjectByName("Decor_HandheldInstrumentGroup");
         if (body) body.visible = !taken;
       }
     }
@@ -414,8 +416,16 @@ export class CampusDecorManager {
       meshGroup.position.set(tf.x, tf.y, tf.z);
       meshGroup.rotation.y = tf.rotY;
       meshGroup.userData.decorItemId = item.id;
-      if (item.assetId === "guitar_stand" && this.takenGuitars.has(`${roomKey}:${item.id}`)) {
-        const body = meshGroup.getObjectByName("Decor_GuitarBodyGroup");
+      if (
+        (item.assetId === "guitar_stand" ||
+          item.assetId === "bass_stand" ||
+          item.assetId === "trumpet_stand" ||
+          item.assetId === "violin_case") &&
+        this.takenGuitars.has(`${roomKey}:${item.id}`)
+      ) {
+        const body =
+          meshGroup.getObjectByName("Decor_GuitarBodyGroup") ||
+          meshGroup.getObjectByName("Decor_HandheldInstrumentGroup");
         if (body) body.visible = false;
       }
       rGroup.add(meshGroup);

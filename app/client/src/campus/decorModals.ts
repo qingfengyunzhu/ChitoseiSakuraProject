@@ -1373,6 +1373,9 @@ const INSTRUMENT_LABEL_ZH: Record<InstrumentKind, string> = {
   piano: "钢琴",
   guitar: "吉他",
   drum: "架子鼓",
+  bass: "贝斯",
+  trumpet: "小号",
+  violin: "小提琴",
 };
 
 function formatDurationMs(ms: number): string {

@@ -1209,13 +1209,13 @@ export class CampusWorld {
         this.localPos.z + Math.cos(camYaw) * dist,
       );
     } else {
-      // Guitar: stand up if seated, take guitar off stand & hold across character torso
+      // Handheld instruments (guitar / bass / trumpet / violin): stand up, take off stand/case & hold
       if (this.isSeated) {
         this.standUp();
       }
       this.activeGuitarStand = { roomKey, itemId };
       this.decorManager?.setGuitarTaken(roomKey, itemId, true);
-      localAv?.setHeldGuitar(true);
+      localAv?.setHeldInstrument(instrument);
       const facing = this.localRotY;
       const camYaw = facing + 0.34;
       const dist = 1.82;
@@ -1249,7 +1249,7 @@ export class CampusWorld {
         false,
       );
       this.activeGuitarStand = null;
-      localAv?.setHeldGuitar(false);
+      localAv?.setHeldInstrument(null);
     }
 
     if (this.instrumentAutoSeated) {
@@ -1269,23 +1269,25 @@ export class CampusWorld {
     itemId = "",
   ): void {
     if (qq === this.localQq) return;
+    const isHandheld = (inst?: InstrumentKind | null) =>
+      inst === "guitar" || inst === "bass" || inst === "trumpet" || inst === "violin";
     const prev = this.remoteInstruments.get(qq);
-    if (prev && prev.instrument === "guitar") {
+    if (prev && isHandheld(prev.instrument)) {
       this.decorManager?.setGuitarTaken(prev.roomKey, prev.itemId, false);
     }
     const av = this.avatars.get(qq);
     if (!instrument) {
       this.remoteInstruments.delete(qq);
-      av?.setHeldGuitar(false);
+      av?.setHeldInstrument(null);
       return;
     }
     const state: PlayerInstrumentState = { qq, instrument, roomKey, itemId };
     this.remoteInstruments.set(qq, state);
-    if (instrument === "guitar") {
+    if (isHandheld(instrument)) {
       this.decorManager?.setGuitarTaken(roomKey, itemId, true);
-      av?.setHeldGuitar(true);
+      av?.setHeldInstrument(instrument);
     } else {
-      av?.setHeldGuitar(false);
+      av?.setHeldInstrument(null);
     }
   }
 

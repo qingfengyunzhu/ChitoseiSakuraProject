@@ -24,6 +24,12 @@ export function flatIcon(name: string, size = 18): string {
       return `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7.5" cy="13" r="4.8"/><circle cx="10.2" cy="9.5" r="3"/><circle cx="7.8" cy="12.6" r="1.4" fill="currentColor" stroke="none"/><line x1="12.2" y1="7.5" x2="17.8" y2="2" stroke-width="1.8"/></svg>`;
     case "drum":
       return `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><ellipse cx="10" cy="8.5" rx="7" ry="2.6"/><path d="M3 8.5V15.5C3 17 6.1 18 10 18C13.9 18 17 17 17 15.5V8.5"/><line x1="4" y1="3" x2="10" y2="8.5"/><line x1="16" y1="3" x2="10" y2="8.5"/></svg>`;
+    case "bass":
+      return `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4.5 14.5C3 13 3.5 10.5 5.5 9.8C6.6 9.4 7.4 8.2 8.2 7.5C9.4 6.5 11.4 7.4 11.4 9C11.4 10.2 12.2 10.8 12.5 11.8C13 13.6 10.8 16.2 8.2 16.2C6.4 16.2 5.3 15.3 4.5 14.5Z"/><line x1="11.2" y1="8.2" x2="17.8" y2="1.8" stroke-width="1.8"/><line x1="6.4" y1="12.2" x2="9.2" y2="14.2" stroke-width="1.3"/></svg>`;
+    case "trumpet":
+      return `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><line x1="2.5" y1="11" x2="13.5" y2="11"/><polygon points="13.5,11 18,7.5 18,14.5"/><rect x="6.5" y="11" width="5.5" height="3.2" rx="1.2"/><line x1="8" y1="8.2" x2="8" y2="11"/><line x1="9.6" y1="8.2" x2="9.6" y2="11"/><line x1="11.2" y1="8.2" x2="11.2" y2="11"/></svg>`;
+    case "violin":
+      return `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7.6" cy="13.4" r="3.8"/><circle cx="10.2" cy="9.6" r="2.4"/><line x1="11.8" y1="7.8" x2="16.8" y2="2.6" stroke-width="1.6"/><line x1="4" y1="16.5" x2="17.5" y2="6.5" stroke-width="1.1"/></svg>`;
     case "volumeOn":
       return `<svg width="${s}" height="${s}" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><polygon points="3,7.5 7.5,7.5 12,4 12,16 7.5,12.5 3,12.5"/><path d="M15 7.2a4 4 0 0 1 0 5.6"/><path d="M17.2 5a7 7 0 0 1 0 10"/></svg>`;
     case "volumeOff":
@@ -127,6 +133,12 @@ export function decorFlatIcon(id: DecorAssetId, size = 24): string {
       return flatIcon("guitar", s);
     case "drum_kit":
       return flatIcon("drum", s);
+    case "bass_stand":
+      return flatIcon("bass", s);
+    case "trumpet_stand":
+      return flatIcon("trumpet", s);
+    case "violin_case":
+      return flatIcon("violin", s);
     case "cassette_recorder":
       return `<svg width="${s}" height="${s}" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="9" width="26" height="16"/><line x1="9" y1="9" x2="9" y2="5"/><line x1="23" y1="9" x2="23" y2="5"/><line x1="9" y1="5" x2="23" y2="5"/><circle cx="8" cy="17" r="3"/><circle cx="24" cy="17" r="3"/><rect x="12.5" y="13.5" width="7" height="7"/><circle cx="14.6" cy="17" r="1" fill="currentColor" stroke="none"/><circle cx="17.4" cy="17" r="1" fill="currentColor" stroke="none"/></svg>`;
   }

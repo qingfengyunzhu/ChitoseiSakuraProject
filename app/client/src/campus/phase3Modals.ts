@@ -648,7 +648,7 @@ export function openRadioModal(opts: {
         const ids = (albumMap.get(albName) || []).map((t) => t.id);
         if (ids.length === 0) return;
         radioEngine.unlockAudio();
-        onAction({ action: "enqueue", trackIds: ids, autoPlay: true });
+        onAction({ action: "enqueue", trackIds: ids, autoPlay: false });
         onToast?.(`已将专辑「${albName}」（${ids.length} 首）加入播放列表`);
       });
     });
@@ -659,7 +659,7 @@ export function openRadioModal(opts: {
         const tid = el.dataset.addTrack || "";
         if (!tid) return;
         radioEngine.unlockAudio();
-        onAction({ action: "enqueue", trackIds: [tid], autoPlay: true });
+        onAction({ action: "enqueue", trackIds: [tid], autoPlay: false });
         const title = trackById.get(tid)?.title || "歌曲";
         onToast?.(`已加入播放列表：${title}`);
       });
@@ -704,7 +704,7 @@ export function openRadioModal(opts: {
           const ids = (albumMap.get(albName) || []).map((t) => t.id);
           if (ids.length > 0) {
             radioEngine.unlockAudio();
-            onAction({ action: "enqueue", trackIds: ids, autoPlay: true });
+            onAction({ action: "enqueue", trackIds: ids, autoPlay: false });
             onToast?.(`已拖入整张专辑「${albName}」（${ids.length} 首）`);
           }
           return;
@@ -713,7 +713,7 @@ export function openRadioModal(opts: {
         const tid = dt.getData("application/x-radio-track");
         if (tid) {
           radioEngine.unlockAudio();
-          onAction({ action: "enqueue", trackIds: [tid], autoPlay: true });
+          onAction({ action: "enqueue", trackIds: [tid], autoPlay: false });
           onToast?.(`已拖入播放列表：${trackById.get(tid)?.title || tid}`);
           return;
         }

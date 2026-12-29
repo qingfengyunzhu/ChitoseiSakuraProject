@@ -492,30 +492,24 @@ export interface FullMapOptions {
 }
 
 /**
- * Full-Screen Campus Map (opened via M key, clicking Minimap, or Phone Map App)
- * Supports seamless toggle between 平面 (1F/2F/3F interactive floorplan) and 3D (live 3D bird's-eye overview).
+ * Full-Screen 2D Campus Floorplan Map (opened via M key, clicking Minimap, or Phone Map App)
+ * Supports 1F/2F/3F/4F floor switching, pan/zoom, and player heading indicator.
  */
 export class CampusFullMapOverlay {
   private readonly opts: FullMapOptions;
   private isOpen = false;
-  private viewMode: "2d" | "3d" = "2d";
   private viewFloor = 1;
 
   // 2D pan & zoom state
   private panX = 0;
   private panY = 0;
   private zoom = 1.4;
-  private dragging2D = false;
-  private lastX = 0;
-  private lastY = 0;
+  private readonly activePointers = new Map<number, { x: number; y: number }>();
+  private lastPinchDist = 0;
 
   private rafId = 0;
   private canvas2D: HTMLCanvasElement | null = null;
-  private pinsLayer3D: HTMLElement | null = null;
   private last2DKey = "";
-  private readonly onWindowMouseUp = () => {
-    this.dragging2D = false;
-  };
 
   constructor(opts: FullMapOptions) {
     this.opts = opts;
@@ -527,32 +521,33 @@ export class CampusFullMapOverlay {
 
   toggle(): void {
     if (this.isOpen) this.close();
-    else this.open("2d");
+    else this.open();
   }
 
-  open(mode: "2d" | "3d" = "2d"): void {
+  open(_mode?: "2d"): void {
     this.isOpen = true;
-    this.viewMode = mode;
     this.viewFloor = this.opts.world.getLocalPose().floor || 1;
     this.last2DKey = "";
-    window.addEventListener("mouseup", this.onWindowMouseUp);
+    this.activePointers.clear();
+    this.lastPinchDist = 0;
     this.opts.onVisibilityChange(true);
     this.center2DOnPlayer();
     this.render();
-    this.applyWorldMode();
+    this.opts.world.setMap3DMode(false);
+    this.opts.world.setModalOpen(true);
     this.startLoop();
   }
 
   close(): void {
     if (!this.isOpen) return;
     this.isOpen = false;
-    window.removeEventListener("mouseup", this.onWindowMouseUp);
+    this.activePointers.clear();
+    this.lastPinchDist = 0;
     cancelAnimationFrame(this.rafId);
     this.opts.world.setMap3DMode(false);
     this.opts.world.setModalOpen(false);
     this.opts.rootEl.innerHTML = "";
     this.canvas2D = null;
-    this.pinsLayer3D = null;
     this.opts.onVisibilityChange(false);
   }
 
@@ -564,33 +559,18 @@ export class CampusFullMapOverlay {
     this.zoom = 1.55;
   }
 
-  private applyWorldMode(): void {
-    this.opts.world.setMap3DMode(this.viewMode === "3d");
-    this.opts.world.setModalOpen(this.viewMode === "2d");
-  }
-
   private render(): void {
-    const is3D = this.viewMode === "3d";
+    this.last2DKey = "";
     this.opts.rootEl.innerHTML = `
-      <div class="fullmap-overlay ${is3D ? "mode-3d" : "mode-2d"}">
+      <div class="fullmap-overlay mode-2d">
         <div class="fullmap-topbar">
           <div style="display:flex; gap:8px; align-items:center;">
             <div class="fullmap-seg">
-              <button class="fullmap-seg-btn ${!is3D ? "active" : ""}" data-map-mode="2d">平面</button>
-              <button class="fullmap-seg-btn ${is3D ? "active" : ""}" data-map-mode="3d">3D</button>
+              <button class="fullmap-seg-btn ${this.viewFloor === 1 ? "active" : ""}" data-map-floor="1">1F</button>
+              <button class="fullmap-seg-btn ${this.viewFloor === 2 ? "active" : ""}" data-map-floor="2">2F</button>
+              <button class="fullmap-seg-btn ${this.viewFloor === 3 ? "active" : ""}" data-map-floor="3">3F</button>
+              <button class="fullmap-seg-btn ${this.viewFloor === 4 ? "active" : ""}" data-map-floor="4">4F</button>
             </div>
-            ${
-              !is3D
-                ? `
-              <div class="fullmap-seg">
-                <button class="fullmap-seg-btn ${this.viewFloor === 1 ? "active" : ""}" data-map-floor="1">1F</button>
-                <button class="fullmap-seg-btn ${this.viewFloor === 2 ? "active" : ""}" data-map-floor="2">2F</button>
-                <button class="fullmap-seg-btn ${this.viewFloor === 3 ? "active" : ""}" data-map-floor="3">3F</button>
-                <button class="fullmap-seg-btn ${this.viewFloor === 4 ? "active" : ""}" data-map-floor="4">4F</button>
-              </div>
-            `
-                : ""
-            }
           </div>
           <div class="fullmap-right-ops">
             <button id="fm-center" class="hud-icon-pill" title="定位当前位置">◎</button>
@@ -598,27 +578,11 @@ export class CampusFullMapOverlay {
           </div>
         </div>
 
-        ${
-          !is3D
-            ? `
-          <div class="fullmap-stage-2d" id="fm-stage-2d">
-            <canvas id="fm-canvas-2d" class="fullmap-canvas-2d"></canvas>
-          </div>
-        `
-            : `<div class="fullmap-pins-3d" id="fm-pins-3d"></div>`
-        }
+        <div class="fullmap-stage-2d" id="fm-stage-2d">
+          <canvas id="fm-canvas-2d" class="fullmap-canvas-2d"></canvas>
+        </div>
       </div>
     `;
-
-    this.opts.rootEl.querySelectorAll<HTMLButtonElement>("[data-map-mode]").forEach((btn) => {
-      btn.onclick = () => {
-        const next = btn.dataset.mapMode as "2d" | "3d";
-        if (next === this.viewMode) return;
-        this.viewMode = next;
-        this.render();
-        this.applyWorldMode();
-      };
-    });
 
     this.opts.rootEl.querySelectorAll<HTMLButtonElement>("[data-map-floor]").forEach((btn) => {
       btn.onclick = () => {
@@ -632,41 +596,62 @@ export class CampusFullMapOverlay {
     this.opts.rootEl.querySelector("#fm-close")!.addEventListener("click", () => this.close());
     this.opts.rootEl.querySelector("#fm-center")!.addEventListener("click", () => {
       const p = this.opts.world.getLocalPose();
-      if (this.viewMode === "3d") {
-        this.opts.world.focusMap3D(p.x, p.z);
-      } else {
-        this.viewFloor = p.floor || 1;
-        this.center2DOnPlayer();
-        this.render();
-      }
+      this.viewFloor = p.floor || 1;
+      this.center2DOnPlayer();
+      this.render();
     });
 
-    if (!is3D) {
-      this.canvas2D = this.opts.rootEl.querySelector<HTMLCanvasElement>("#fm-canvas-2d");
-      this.pinsLayer3D = null;
-      if (this.canvas2D) this.bind2DEvents(this.canvas2D);
-    } else {
-      this.canvas2D = null;
-      this.pinsLayer3D = this.opts.rootEl.querySelector<HTMLElement>("#fm-pins-3d");
-      this.build3DPins();
-    }
+    this.canvas2D = this.opts.rootEl.querySelector<HTMLCanvasElement>("#fm-canvas-2d");
+    if (this.canvas2D) this.bind2DEvents(this.canvas2D);
   }
 
   private bind2DEvents(canvas: HTMLCanvasElement): void {
-    canvas.onmousedown = (e) => {
-      this.dragging2D = true;
-      this.lastX = e.clientX;
-      this.lastY = e.clientY;
+    canvas.style.touchAction = "none";
+    const getPinchDist = (): number => {
+      const pts = Array.from(this.activePointers.values());
+      if (pts.length < 2) return 0;
+      return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
     };
-    canvas.onmousemove = (e) => {
-      if (!this.dragging2D) return;
-      const dx = e.clientX - this.lastX;
-      const dy = e.clientY - this.lastY;
-      this.lastX = e.clientX;
-      this.lastY = e.clientY;
-      this.panX += dx / this.zoom;
-      this.panY += dy / this.zoom;
+    const clearPointer = (pointerId: number): void => {
+      this.activePointers.delete(pointerId);
+      if (this.activePointers.size < 2) this.lastPinchDist = 0;
     };
+
+    canvas.onpointerdown = (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore if pointer cannot be captured
+      }
+      this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (this.activePointers.size === 2) {
+        this.lastPinchDist = getPinchDist();
+      }
+    };
+    canvas.onpointermove = (e) => {
+      const prev = this.activePointers.get(e.pointerId);
+      if (!prev) return;
+      const dx = e.clientX - prev.x;
+      const dy = e.clientY - prev.y;
+      prev.x = e.clientX;
+      prev.y = e.clientY;
+
+      if (this.activePointers.size === 1) {
+        this.panX += dx / this.zoom;
+        this.panY += dy / this.zoom;
+      } else if (this.activePointers.size >= 2) {
+        const dist = getPinchDist();
+        if (this.lastPinchDist > 8 && dist > 8) {
+          this.zoom = Math.max(0.55, Math.min(4.2, this.zoom * (dist / this.lastPinchDist)));
+        }
+        this.lastPinchDist = dist;
+      }
+    };
+    canvas.onpointerup = (e) => clearPointer(e.pointerId);
+    canvas.onpointercancel = (e) => clearPointer(e.pointerId);
+    canvas.onlostpointercapture = (e) => clearPointer(e.pointerId);
+
     canvas.onwheel = (e) => {
       e.preventDefault();
       const factor = e.deltaY < 0 ? 1.12 : 0.89;
@@ -674,52 +659,16 @@ export class CampusFullMapOverlay {
     };
   }
 
-  private build3DPins(): void {
-    if (!this.pinsLayer3D) return;
-    this.pinsLayer3D.innerHTML = "";
-    for (const lm of this.opts.surface.meta.landmarks) {
-      const el = document.createElement("div");
-      el.className = "map3d-pin";
-      el.style.pointerEvents = "none";
-      el.dataset.x = String(lm.pos[0]);
-      el.dataset.y = String(lm.pos[1] + 3.2);
-      el.dataset.z = String(lm.pos[2]);
-      el.textContent = lm.label;
-      this.pinsLayer3D.appendChild(el);
-    }
-  }
-
   private startLoop(): void {
     cancelAnimationFrame(this.rafId);
     const tick = () => {
       if (!this.isOpen) return;
       this.rafId = requestAnimationFrame(tick);
-      if (this.viewMode === "2d" && this.canvas2D) {
+      if (this.canvas2D) {
         this.draw2D(this.canvas2D);
-      } else if (this.viewMode === "3d" && this.pinsLayer3D) {
-        this.update3DPins();
       }
     };
     tick();
-  }
-
-  private update3DPins(): void {
-    if (!this.pinsLayer3D) return;
-    const pins = this.pinsLayer3D.querySelectorAll<HTMLElement>(".map3d-pin");
-    pins.forEach((el) => {
-      const p = this.opts.world.projectWorldToScreen(
-        Number(el.dataset.x),
-        Number(el.dataset.y),
-        Number(el.dataset.z),
-      );
-      if (!p.visible) {
-        el.style.display = "none";
-      } else {
-        el.style.display = "inline-flex";
-        el.style.left = `${p.x.toFixed(1)}px`;
-        el.style.top = `${p.y.toFixed(1)}px`;
-      }
-    });
   }
 
   private draw2D(canvas: HTMLCanvasElement): void {

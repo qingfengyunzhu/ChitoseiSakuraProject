@@ -1,5 +1,5 @@
 import { getSavedToken, getServerBaseUrl } from "../api";
-import type { BbsBoard, BbsPost, BbsReply } from "./types";
+import type { BbsBoard, BbsNotification, BbsPost, BbsReply } from "./types";
 
 async function bbsRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
   const token = getSavedToken();
@@ -135,8 +135,39 @@ export async function createBbsPost(payload: {
   });
 }
 
+export async function updateBbsPost(
+  postId: number,
+  payload: {
+    board: BbsBoard;
+    title: string;
+    content: string;
+    images: string[];
+  },
+): Promise<{ ok: boolean; post: BbsPost }> {
+  return bbsRequest(`/api/bbs/posts/${postId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+}
+
 export async function deleteBbsPost(postId: number): Promise<void> {
   await bbsRequest(`/api/bbs/posts/${postId}`, { method: "DELETE" });
+}
+
+export async function fetchBbsNotifications(): Promise<{
+  unreadCount: number;
+  notifications: BbsNotification[];
+}> {
+  return bbsRequest("/api/bbs/notifications");
+}
+
+export async function markBbsNotificationsRead(
+  ids?: number[],
+): Promise<{ ok: boolean; unreadCount: number }> {
+  return bbsRequest("/api/bbs/notifications/read", {
+    method: "POST",
+    body: JSON.stringify(ids && ids.length > 0 ? { ids } : {}),
+  });
 }
 
 export async function toggleLikeBbsPost(postId: number): Promise<{

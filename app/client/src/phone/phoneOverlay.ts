@@ -62,10 +62,14 @@ export interface PhoneOverlayOptions {
   onChangeHeadBob?: (enabled: boolean) => void;
   onChangeSfxMuted?: (muted: boolean) => void;
   onChangeSfxVolume?: (vol: number) => void;
+  getRadioAudioState?: () => { volume: number; muted: boolean };
+  onChangeRadioMuted?: (muted: boolean) => void;
+  onChangeRadioVolume?: (vol: number) => void;
   onOpenCamera: () => void;
   onOpenMap: () => void;
   onVisibilityChange: (open: boolean) => void;
   onToast: (msg: string) => void;
+  onBbsUnreadChange?: (count: number) => void;
 }
 
 const KEYBIND_LIST: Array<[string, string]> = [
@@ -114,6 +118,7 @@ export class CharacterPhoneOverlay {
   } | null = null;
   private bandUploading = false;
   private bandLastJoinedRoom = "";
+  private bbsUnreadCount = 0;
   private readonly onExternalThemeChange = (): void => {
     if (!this.isOpen || this.isClosing) return;
     if (this.activeApp === "home") {
@@ -242,6 +247,17 @@ export class CharacterPhoneOverlay {
     if (!this.isOpen || this.isClosing || this.activeApp !== "band") return;
     const screen = document.getElementById("phone-screen");
     if (screen) this.renderBandApp(screen);
+  }
+
+  setBbsUnreadCount(count: number): void {
+    this.bbsUnreadCount = Math.max(0, count);
+    if (!this.isOpen || this.isClosing) return;
+    if (this.activeApp === "home") {
+      const dot = this.opts.rootEl.querySelector<HTMLElement>("#phone-bbs-home-dot");
+      if (dot) dot.hidden = this.bbsUnreadCount <= 0;
+    } else if (this.activeApp === "bbs") {
+      void this.bbsView?.refreshNotifications();
+    }
   }
 
   private closeImmediate(): void {
@@ -409,6 +425,10 @@ export class CharacterPhoneOverlay {
         compact: true,
         hideHeaderBrand: true,
         onToast: this.opts.onToast,
+        onUnreadCountChange: (cnt) => {
+          this.bbsUnreadCount = cnt;
+          this.opts.onBbsUnreadChange?.(cnt);
+        },
       });
     } else if (this.activeApp === "contacts") {
       this.contactsView = new ContactsView({
@@ -528,6 +548,7 @@ export class CharacterPhoneOverlay {
               .map(
                 (a) => `
               <button type="button" class="sk-phone-app-btn" data-os-app="${a.id}">
+                ${a.id === "bbs" ? `<span id="phone-bbs-home-dot" class="phone-app-red-dot" ${this.bbsUnreadCount > 0 ? "" : "hidden"}></span>` : ""}
                 <span class="sk-phone-app-key">${a.key}</span>
                 ${a.skSvg}
                 <span>${a.name}</span>
@@ -607,6 +628,7 @@ export class CharacterPhoneOverlay {
                     (a) => `
                   <button type="button" class="phone-os-app" data-os-app="${a.id}">
                     <span class="phone-os-icon ${a.light ? "light-tile" : ""}" style="background:${a.bg};">
+                      ${a.id === "bbs" ? `<span id="phone-bbs-home-dot" class="phone-app-red-dot" ${this.bbsUnreadCount > 0 ? "" : "hidden"}></span>` : ""}
                       ${a.svg}
                       <span class="phone-os-key">${a.key}</span>
                     </span>
@@ -761,7 +783,7 @@ export class CharacterPhoneOverlay {
         {
           id: "instrument",
           title: "演奏",
-          sub: "钢琴、吉他、鼓组可视化键位",
+          sub: "乐器可视化键位",
           icon: instrumentFlatIcon("piano", 18),
         },
         {
@@ -885,6 +907,9 @@ export class CharacterPhoneOverlay {
       const curHeadBob: boolean = perf?.headBobEnabled ?? true;
       const curSfxOn: boolean = !(perf?.sfxMuted ?? false);
       const curSfxVolPct: number = Math.round((perf?.sfxVolume ?? 0.8) * 100);
+      const radioAudio = this.opts.getRadioAudioState?.() ?? { volume: 0.45, muted: false };
+      const curRadioOn: boolean = !radioAudio.muted;
+      const curRadioVolPct: number = Math.round(radioAudio.volume * 100);
       const qualityOptions: Array<{ id: GraphicsQuality; label: string }> = [
         { id: "low", label: "流畅" },
         { id: "balanced", label: "均衡" },
@@ -958,6 +983,14 @@ export class CharacterPhoneOverlay {
             <div class="ps-key-row" style="gap:10px;">
               <span class="ps-key-desc">音效音量 (<span id="ps-sfx-vol-label">${curSfxVolPct}%</span>)</span>
               <input id="ps-sfx-vol" type="range" min="0" max="100" value="${curSfxVolPct}" style="width:115px; accent-color:var(--primary);" />
+            </div>
+            <div class="ps-key-row">
+              <span class="ps-key-desc">校园广播</span>
+              <button id="ps-radio-toggle" class="ps-switch ${curRadioOn ? "on" : ""}" type="button"></button>
+            </div>
+            <div class="ps-key-row" style="gap:10px;">
+              <span class="ps-key-desc">广播音量 (<span id="ps-radio-vol-label">${curRadioVolPct}%</span>)</span>
+              <input id="ps-radio-vol" type="range" min="0" max="100" value="${curRadioVolPct}" style="width:115px; accent-color:var(--primary);" />
             </div>
           </div>
 
@@ -1050,6 +1083,26 @@ export class CharacterPhoneOverlay {
           this.opts.onChangeSfxVolume?.(pct / 100);
         };
       }
+
+      const radioSw = document.getElementById("ps-radio-toggle");
+      if (radioSw) {
+        radioSw.onclick = () => {
+          const nextOn = !radioSw.classList.contains("on");
+          radioSw.classList.toggle("on", nextOn);
+          this.opts.onChangeRadioMuted?.(!nextOn);
+          this.opts.onToast(nextOn ? "已开启校园广播" : "已静音校园广播");
+        };
+      }
+
+      const radioVolEl = document.getElementById("ps-radio-vol") as HTMLInputElement | null;
+      if (radioVolEl) {
+        radioVolEl.oninput = () => {
+          const pct = Number(radioVolEl.value);
+          const lbl = document.getElementById("ps-radio-vol-label");
+          if (lbl) lbl.textContent = `${pct}%`;
+          this.opts.onChangeRadioVolume?.(pct / 100);
+        };
+      }
       return;
     }
 
@@ -1058,6 +1111,9 @@ export class CharacterPhoneOverlay {
         { id: "piano", name: "立式钢琴", desc: "25 键双八度黑白琴键" },
         { id: "guitar", name: "木吉他", desc: "7 种常用和弦、扫弦与 15 单音" },
         { id: "drum", name: "架子鼓", desc: "9 键镲片、军鼓、通鼓与底鼓" },
+        { id: "bass", name: "电贝斯", desc: "15 键低音单音与 4 弦拨奏" },
+        { id: "trumpet", name: "小号", desc: "25 键双八度铜管旋律" },
+        { id: "violin", name: "小提琴", desc: "25 键双八度揉弦弓音" },
       ];
 
       screen.innerHTML = `
@@ -1119,7 +1175,15 @@ export class CharacterPhoneOverlay {
     if (!this.editingInstrument || !this.isOpen) return;
 
     const inst = this.editingInstrument;
-    const titleName = inst === "piano" ? "立式钢琴" : inst === "guitar" ? "木吉他" : "架子鼓";
+    const titleNameMap: Record<InstrumentKind, string> = {
+      piano: "立式钢琴",
+      guitar: "木吉他",
+      drum: "架子鼓",
+      bass: "电贝斯",
+      trumpet: "小号",
+      violin: "小提琴",
+    };
+    const titleName = titleNameMap[inst];
 
     const layer = document.createElement("div");
     layer.id = "phone-inst-rebind-layer";
@@ -1238,6 +1302,9 @@ export class CharacterPhoneOverlay {
       piano: "钢琴",
       guitar: "吉他",
       drum: "架子鼓",
+      bass: "贝斯",
+      trumpet: "小号",
+      violin: "小提琴",
     };
 
     const mySlot = lobby?.slots.find((s) => s.playerQq === myQq) || null;
@@ -1267,7 +1334,7 @@ export class CharacterPhoneOverlay {
                   <div class="band-room-head">
                     <div>
                       <div class="band-room-title">${esc(room.roomName)} · 乐队大厅</div>
-                      <div class="band-room-sub">已认领 ${claimedCount} / ${lobby?.slots.length ?? 0} 声部</div>
+                      <div class="band-room-sub">已认领 ${claimedCount} / ${lobby?.slots.length ?? 0} 席（最多 10 人）</div>
                     </div>
                     <button id="band-refresh-join" type="button" class="btn btn-ghost btn-sm" style="width:auto;">刷新</button>
                   </div>
@@ -1315,6 +1382,9 @@ export class CharacterPhoneOverlay {
                           .map((slot) => {
                             const isMine = slot.playerQq === myQq;
                             const takenByOther = Boolean(slot.playerQq && !isMine);
+                            const sameTrackCount = lobby.slots.filter((x) => x.trackIndex === slot.trackIndex).length;
+                            const canRemoveExtra = !slot.playerQq && sameTrackCount > 1;
+                            const canAddMore = lobby.slots.length < 10;
                             return `
                               <div class="band-slot-card ${isMine ? "mine" : ""}">
                                 <div class="band-slot-info">
@@ -1331,15 +1401,27 @@ export class CharacterPhoneOverlay {
                                     }
                                   </div>
                                 </div>
-                                <button
-                                  type="button"
-                                  class="btn btn-sm ${isMine ? "btn-ghost" : "btn-primary"}"
-                                  data-claim-slot="${slot.slotIndex}"
-                                  ${takenByOther ? "disabled" : ""}
-                                  style="width:auto; flex-shrink:0;"
-                                >
-                                  ${isMine ? "退出" : takenByOther ? "已占" : "加入"}
-                                </button>
+                                <div style="display:flex; align-items:center; gap:4px; flex-shrink:0;">
+                                  ${
+                                    canAddMore
+                                      ? `<button type="button" class="btn btn-sm btn-ghost" data-add-slot="${slot.slotIndex}" title="增加一个同声部齐奏席位（最多10人）" style="width:auto; padding:4px 6px;">＋</button>`
+                                      : ""
+                                  }
+                                  ${
+                                    canRemoveExtra
+                                      ? `<button type="button" class="btn btn-sm btn-ghost" data-rem-slot="${slot.slotIndex}" title="移除多余空席" style="width:auto; padding:4px 6px; color:var(--destructive);">✕</button>`
+                                      : ""
+                                  }
+                                  <button
+                                    type="button"
+                                    class="btn btn-sm ${isMine ? "btn-ghost" : "btn-primary"}"
+                                    data-claim-slot="${slot.slotIndex}"
+                                    ${takenByOther ? "disabled" : ""}
+                                    style="width:auto;"
+                                  >
+                                    ${isMine ? "退出" : takenByOther ? "已占" : "加入"}
+                                  </button>
+                                </div>
                               </div>
                             `;
                           })
@@ -1383,6 +1465,9 @@ export class CharacterPhoneOverlay {
                               <option value="piano" ${tr.instrument === "piano" ? "selected" : ""}>钢琴</option>
                               <option value="guitar" ${tr.instrument === "guitar" ? "selected" : ""}>吉他</option>
                               <option value="drum" ${tr.instrument === "drum" ? "selected" : ""}>架子鼓</option>
+                              <option value="bass" ${tr.instrument === "bass" ? "selected" : ""}>贝斯</option>
+                              <option value="trumpet" ${tr.instrument === "trumpet" ? "selected" : ""}>小号</option>
+                              <option value="violin" ${tr.instrument === "violin" ? "selected" : ""}>小提琴</option>
                             </select>
                           </div>
                         `,
@@ -1476,6 +1561,24 @@ export class CharacterPhoneOverlay {
             action: "claim_slot",
             roomKey: room.roomKey,
             slotIndex: Number(btn.dataset.claimSlot),
+          });
+        };
+      });
+      screen.querySelectorAll<HTMLButtonElement>("[data-add-slot]").forEach((btn) => {
+        btn.onclick = () => {
+          this.opts.onBandAction?.({
+            action: "add_slot",
+            roomKey: room.roomKey,
+            slotIndex: Number(btn.dataset.addSlot),
+          });
+        };
+      });
+      screen.querySelectorAll<HTMLButtonElement>("[data-rem-slot]").forEach((btn) => {
+        btn.onclick = () => {
+          this.opts.onBandAction?.({
+            action: "remove_slot",
+            roomKey: room.roomKey,
+            slotIndex: Number(btn.dataset.remSlot),
           });
         };
       });

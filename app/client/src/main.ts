@@ -57,12 +57,15 @@ import type {
 } from "./types";
 import { FloatingEmoteWheel } from "./ui/emoteWheel";
 import { getJstTimeParts } from "./ui/jstClock";
+import { bootLog, markBootReady, openBootDiagnosticsOverlay } from "./ui/bootDiagnostics";
 import { renderMinimalLogin } from "./ui/loginView";
 import { initThemeSystem } from "./ui/themeManager";
 
+bootLog("main", "main.ts module evaluated");
 const appEl = document.getElementById("app")!;
 
 initThemeSystem();
+bootLog("main", "theme system initialized");
 
 // Request landscape orientation on touch/mobile devices (Android APK also locks sensorLandscape natively)
 if (typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches) {
@@ -126,12 +129,14 @@ function escapeHtml(s: string): string {
 // 1. Minimalist Client Login Screen (auto-fills remembered account, waits for confirm)
 // ============================================================================
 function showClientLogin(initialError = ""): void {
+  bootLog("login", initialError ? `showClientLogin err=${initialError}` : "showClientLogin mounted");
   cleanupWorld();
   renderMinimalLogin({
     container: appEl,
     mode: "client",
     initialError,
     onSuccess: async (user) => {
+      bootLog("login", `login success qq=${user.qq} boundChar=${user.boundCharId || "none"}`);
       currentUser = user;
       if (!currentUser.boundCharId) {
         showUnassignedNotice();
@@ -140,6 +145,7 @@ function showClientLogin(initialError = ""): void {
       await enterCampusWorld();
     },
   });
+  markBootReady();
 }
 
 function showUnassignedNotice(): void {
@@ -212,6 +218,7 @@ async function enterCampusWorld(): Promise<void> {
           </button>
 
           <button id="btn-open-phone" class="hud-phone-icon-btn" type="button" title="手机 [TAB]">
+            <span id="hud-phone-bbs-dot" class="hud-phone-red-dot" hidden></span>
             <span class="phone-skeuo">
               <span class="phone-skeuo-notch"></span>
               <span class="phone-skeuo-screen">
@@ -648,17 +655,33 @@ async function enterCampusWorld(): Promise<void> {
     if (
       spot.kind === "instrument_piano" ||
       spot.kind === "instrument_guitar" ||
-      spot.kind === "instrument_drum"
+      spot.kind === "instrument_drum" ||
+      spot.kind === "instrument_bass" ||
+      spot.kind === "instrument_trumpet" ||
+      spot.kind === "instrument_violin"
     ) {
       const instKind =
         spot.kind === "instrument_piano"
           ? "piano"
           : spot.kind === "instrument_guitar"
             ? "guitar"
-            : "drum";
+            : spot.kind === "instrument_drum"
+              ? "drum"
+              : spot.kind === "instrument_bass"
+                ? "bass"
+                : spot.kind === "instrument_trumpet"
+                  ? "trumpet"
+                  : "violin";
       const roomKey = spot.roomKey || spot.roomId || "room";
       const itemId = spot.itemId || spot.id;
-      const icon = instKind === "piano" ? "♪" : instKind === "guitar" ? "♫" : "♩";
+      const icon =
+        instKind === "piano"
+          ? "♪"
+          : instKind === "guitar" || instKind === "bass"
+            ? "♫"
+            : instKind === "violin"
+              ? "𝄞"
+              : "♩";
 
       activeModal = true;
       mainHudEl.style.display = "none";
@@ -1087,6 +1110,7 @@ async function enterCampusWorld(): Promise<void> {
     },
     onLoadProgress: (text) => {
       loadingText.textContent = text;
+      bootLog("campus", text);
     },
     onReady: (meta: CampusMeta) => {
       // Build Minimap + Full Map (2D/3D)
@@ -1114,9 +1138,14 @@ async function enterCampusWorld(): Promise<void> {
   });
 
   try {
+    bootLog("campus", "loading 3D campus GLB and lightmaps");
     await world.loadCampus();
+    bootLog("campus", "3D campus ready");
   } catch (err: any) {
-    loadingText.textContent = `加载失败：${err.message}`;
+    const msg = err?.stack || err?.message || String(err);
+    bootLog("campus", msg, "ERROR");
+    loadingText.textContent = `加载失败：${err?.message || err}`;
+    void openBootDiagnosticsOverlay("3D 校园加载失败", String(err?.message || err));
     return;
   }
 
@@ -1203,6 +1232,16 @@ async function enterCampusWorld(): Promise<void> {
     onChangeSfxVolume: (vol) => {
       world?.setSfxVolume(vol);
     },
+    getRadioAudioState: () => ({
+      volume: radioEngine?.getVolume() ?? 0.45,
+      muted: radioEngine?.isMuted() ?? false,
+    }),
+    onChangeRadioMuted: (muted) => {
+      radioEngine?.setMuted(muted);
+    },
+    onChangeRadioVolume: (vol) => {
+      radioEngine?.setVolume(vol);
+    },
     onOpenCamera: () => openCameraMode(),
     onOpenMap: () => {
       phoneOverlay?.close();
@@ -1211,6 +1250,10 @@ async function enterCampusWorld(): Promise<void> {
     onVisibilityChange: (open) => {
       world?.setPhoneOpen(open);
       crosshairEl.style.display = open ? "none" : "";
+    },
+    onBbsUnreadChange: (cnt) => {
+      const dot = document.getElementById("hud-phone-bbs-dot");
+      if (dot) dot.hidden = cnt <= 0;
     },
     onToast: (msg) => showToast(msg, 2400),
   });
@@ -1253,6 +1296,10 @@ async function enterCampusWorld(): Promise<void> {
           if (ts.playing) roomTapeStates.set(ts.recorderKey, ts);
         }
       }
+      const bbsUnread = extras.bbsUnreadCount || 0;
+      const hudDot = document.getElementById("hud-phone-bbs-dot");
+      if (hudDot) hudDot.hidden = bbsUnread <= 0;
+      phoneOverlay?.setBbsUnreadCount(bbsUnread);
     },
     onPlayerJoin: (player: PlayerSnapshot) => {
       world?.spawnAvatar(player, false);
@@ -1455,6 +1502,15 @@ async function enterCampusWorld(): Promise<void> {
             // ignore transient tape fetch failure
           }
         })();
+      }
+    },
+    onBbsNotification: (ev) => {
+      const hudDot = document.getElementById("hud-phone-bbs-dot");
+      if (hudDot) hudDot.hidden = ev.unreadCount <= 0;
+      phoneOverlay?.setBbsUnreadCount(ev.unreadCount);
+      if (ev.notification) {
+        const act = ev.notification.kind === "like" ? "赞了" : "回复了";
+        showToast(`${ev.notification.actorName} ${act}你的帖子`, 2800);
       }
     },
     onRadioState: (radio) => {

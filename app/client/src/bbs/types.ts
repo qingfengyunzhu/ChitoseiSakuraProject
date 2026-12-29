@@ -20,6 +20,19 @@ export interface BbsPost {
   likedByMe: boolean;
   createdAt: number;
   updatedAt: number;
+  editedAt?: number | null;
+}
+
+export interface BbsNotification {
+  id: number;
+  kind: "reply" | "like";
+  actorName: string;
+  isAnonymous: boolean;
+  postId: number;
+  postTitle: string;
+  excerpt: string;
+  isRead: boolean;
+  createdAt: number;
 }
 
 export interface BbsReply {

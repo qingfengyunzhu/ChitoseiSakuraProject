@@ -177,6 +177,154 @@ export class CampusInstrumentSynth {
     });
   }
 
+  /** Warm electric bass pluck (deep fundamental + punchy lowpass envelope) */
+  playBass(freq: number, gainScale = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || freq <= 0) return;
+    const now = ctx.currentTime;
+    const amp = 0.42 * Math.max(0.05, Math.min(1.2, gainScale));
+
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, now);
+    out.gain.linearRampToValueAtTime(amp, now + 0.008);
+    out.gain.exponentialRampToValueAtTime(amp * 0.48, now + 0.22);
+    out.gain.exponentialRampToValueAtTime(0.0008, now + 1.55);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.Q.value = 1.8;
+    filter.frequency.setValueAtTime(Math.min(1800, freq * 7.5), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(180, freq * 2.1), now + 0.35);
+
+    filter.connect(out).connect(this.masterGain);
+
+    const sub = ctx.createOscillator();
+    sub.type = "triangle";
+    sub.frequency.setValueAtTime(freq, now);
+    const gSub = ctx.createGain();
+    gSub.gain.value = 0.78;
+    sub.connect(gSub).connect(filter);
+
+    const saw = ctx.createOscillator();
+    saw.type = "sawtooth";
+    saw.frequency.setValueAtTime(freq, now);
+    const gSaw = ctx.createGain();
+    gSaw.gain.value = 0.32;
+    saw.connect(gSaw).connect(filter);
+
+    sub.start(now);
+    saw.start(now);
+    sub.stop(now + 1.6);
+    saw.stop(now + 1.6);
+  }
+
+  /** Bright brass trumpet tone (sawtooth + brass formant filter + lip attack) */
+  playTrumpet(freq: number, gainScale = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || freq <= 0) return;
+    const now = ctx.currentTime;
+    const amp = 0.28 * Math.max(0.05, Math.min(1.2, gainScale));
+
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, now);
+    out.gain.linearRampToValueAtTime(amp, now + 0.038);
+    out.gain.setValueAtTime(amp * 0.88, now + 0.14);
+    out.gain.exponentialRampToValueAtTime(amp * 0.62, now + 0.55);
+    out.gain.exponentialRampToValueAtTime(0.0008, now + 1.05);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.Q.value = 2.6;
+    filter.frequency.setValueAtTime(Math.max(480, freq * 1.4), now);
+    filter.frequency.linearRampToValueAtTime(Math.min(5800, freq * 6.5), now + 0.055);
+    filter.frequency.exponentialRampToValueAtTime(Math.min(3400, freq * 3.8), now + 0.45);
+
+    const formant = ctx.createBiquadFilter();
+    formant.type = "peaking";
+    formant.frequency.value = 1250;
+    formant.Q.value = 1.6;
+    formant.gain.value = 4.5;
+
+    filter.connect(formant).connect(out).connect(this.masterGain);
+
+    const osc1 = ctx.createOscillator();
+    osc1.type = "sawtooth";
+    osc1.frequency.setValueAtTime(freq * 0.992, now);
+    osc1.frequency.linearRampToValueAtTime(freq, now + 0.032);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = "sawtooth";
+    osc2.frequency.setValueAtTime(freq, now);
+    osc2.detune.value = 4.5;
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.35;
+
+    osc1.connect(filter);
+    osc2.connect(g2).connect(filter);
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + 1.1);
+    osc2.stop(now + 1.1);
+  }
+
+  /** Expressive bowed violin (detuned dual sawtooth + soft bow attack + 5.5Hz vibrato) */
+  playViolin(freq: number, gainScale = 1): void {
+    const ctx = this.ensureContext();
+    if (!ctx || !this.masterGain || freq <= 0) return;
+    const now = ctx.currentTime;
+    const amp = 0.25 * Math.max(0.05, Math.min(1.2, gainScale));
+
+    const out = ctx.createGain();
+    out.gain.setValueAtTime(0.0001, now);
+    out.gain.linearRampToValueAtTime(amp, now + 0.095);
+    out.gain.setValueAtTime(amp * 0.9, now + 0.38);
+    out.gain.exponentialRampToValueAtTime(0.0008, now + 1.25);
+
+    const lp = ctx.createBiquadFilter();
+    lp.type = "lowpass";
+    lp.frequency.setValueAtTime(Math.min(5200, freq * 5.2), now);
+    lp.Q.value = 1.1;
+
+    const body = ctx.createBiquadFilter();
+    body.type = "peaking";
+    body.frequency.value = 540;
+    body.Q.value = 1.2;
+    body.gain.value = 4.0;
+
+    lp.connect(body).connect(out).connect(this.masterGain);
+
+    const vib = ctx.createOscillator();
+    vib.type = "sine";
+    vib.frequency.value = 5.5;
+    const vibGain = ctx.createGain();
+    vibGain.gain.setValueAtTime(0.0, now);
+    vibGain.gain.linearRampToValueAtTime(freq * 0.0085, now + 0.22);
+    vib.connect(vibGain);
+
+    const osc1 = ctx.createOscillator();
+    osc1.type = "sawtooth";
+    osc1.frequency.setValueAtTime(freq, now);
+    vibGain.connect(osc1.frequency);
+
+    const osc2 = ctx.createOscillator();
+    osc2.type = "sawtooth";
+    osc2.frequency.setValueAtTime(freq, now);
+    osc2.detune.value = -5;
+    vibGain.connect(osc2.frequency);
+    const g2 = ctx.createGain();
+    g2.gain.value = 0.45;
+
+    osc1.connect(lp);
+    osc2.connect(g2).connect(lp);
+
+    vib.start(now);
+    osc1.start(now);
+    osc2.start(now);
+    vib.stop(now + 1.3);
+    osc1.stop(now + 1.3);
+    osc2.stop(now + 1.3);
+  }
+
   playDrum(pieceId: string, gainScale = 1): void {
     const ctx = this.ensureContext();
     if (!ctx || !this.masterGain) return;
@@ -292,6 +440,12 @@ export class CampusInstrumentSynth {
       const chord = GUITAR_CHORD_BY_ID.get(noteId);
       if (chord) this.playGuitarChord(chord.freqs, falloff);
       else this.playGuitarPluck(freq, falloff);
+    } else if (instrument === "bass") {
+      this.playBass(freq, falloff);
+    } else if (instrument === "trumpet") {
+      this.playTrumpet(freq, falloff);
+    } else if (instrument === "violin") {
+      this.playViolin(freq, falloff);
     } else if (instrument === "drum") {
       this.playDrum(noteId, falloff);
     }
@@ -420,6 +574,13 @@ const DRUM_PADS: DrumPadSpec[] = [
   { id: "tom_fl", keyCode: "KeyY", keyLabel: "Y", name: "落地鼓", sub: "Floor Tom", row: "bottom", accent: "tom" },
 ];
 
+// 15 diatonic electric bass single notes (C2..C4, 4 thick strings)
+const BASS_NOTES: GuitarNoteSpec[] = GUITAR_SINGLE_NOTES.map((n, idx) => ({
+  ...n,
+  id: `bn${idx}`,
+  stringIdx: Math.min(3, Math.floor(idx / 4)),
+}));
+
 // ============================================================================
 // Customizable Instrument Keybindings (localStorage persisted + Settings UI API)
 // ============================================================================
@@ -432,6 +593,10 @@ export interface InstrumentKeybindItem {
 }
 
 type StoredInstrumentKeybinds = Partial<Record<InstrumentKind, Record<string, string>>>;
+
+let cachedStoredKeybinds: StoredInstrumentKeybinds | null = null;
+const cachedKeybindItems = new Map<InstrumentKind, InstrumentKeybindItem[]>();
+const cachedDefaultCodeMap = new Map<InstrumentKind, Record<string, string>>();
 
 export function formatKeyCodeLabel(code: string): string {
   if (!code) return "未绑定";
@@ -463,15 +628,23 @@ export function formatKeyCodeLabel(code: string): string {
 }
 
 export function getInstrumentKeybindItems(instrument: InstrumentKind): InstrumentKeybindItem[] {
-  if (instrument === "piano") {
-    return PIANO_KEYS.map((k) => ({
+  const existing = cachedKeybindItems.get(instrument);
+  if (existing) return existing;
+  let items: InstrumentKeybindItem[];
+  if (instrument === "piano" || instrument === "trumpet" || instrument === "violin") {
+    items = PIANO_KEYS.map((k) => ({
       id: k.id,
       label: k.displayName,
       defaultCode: k.keyCode,
     }));
-  }
-  if (instrument === "guitar") {
-    return [
+  } else if (instrument === "bass") {
+    items = BASS_NOTES.map((n) => ({
+      id: n.id,
+      label: `低音 ${n.label}`,
+      defaultCode: n.keyCode,
+    }));
+  } else if (instrument === "guitar") {
+    items = [
       ...GUITAR_CHORDS.map((c) => ({
         id: c.id,
         label: `和弦 ${c.name}`,
@@ -484,26 +657,41 @@ export function getInstrumentKeybindItems(instrument: InstrumentKind): Instrumen
         defaultCode: n.keyCode,
       })),
     ];
+  } else {
+    items = DRUM_PADS.map((p) => ({
+      id: p.id,
+      label: `${p.name} (${p.sub})`,
+      defaultCode: p.keyCode,
+    }));
   }
-  return DRUM_PADS.map((p) => ({
-    id: p.id,
-    label: `${p.name} (${p.sub})`,
-    defaultCode: p.keyCode,
-  }));
+  cachedKeybindItems.set(instrument, items);
+  const defMap: Record<string, string> = {};
+  for (const item of items) defMap[item.id] = item.defaultCode;
+  cachedDefaultCodeMap.set(instrument, defMap);
+  return items;
 }
 
 function loadStoredKeybinds(): StoredInstrumentKeybinds {
+  if (cachedStoredKeybinds) return cachedStoredKeybinds;
   try {
     const raw = localStorage.getItem(INST_KEYBIND_STORAGE_KEY);
-    if (!raw) return {};
+    if (!raw) {
+      cachedStoredKeybinds = {};
+      return cachedStoredKeybinds;
+    }
     const parsed = JSON.parse(raw);
-    return parsed && typeof parsed === "object" ? parsed : {};
+    const resolved: StoredInstrumentKeybinds =
+      parsed && typeof parsed === "object" ? (parsed as StoredInstrumentKeybinds) : {};
+    cachedStoredKeybinds = resolved;
+    return resolved;
   } catch {
-    return {};
+    cachedStoredKeybinds = {};
+    return cachedStoredKeybinds;
   }
 }
 
 function saveStoredKeybinds(data: StoredInstrumentKeybinds): void {
+  cachedStoredKeybinds = data;
   try {
     localStorage.setItem(INST_KEYBIND_STORAGE_KEY, JSON.stringify(data));
   } catch {
@@ -516,8 +704,12 @@ export function getInstrumentBindingCode(instrument: InstrumentKind, actionId: s
   if (stored && typeof stored[actionId] === "string" && stored[actionId]) {
     return stored[actionId];
   }
-  const items = getInstrumentKeybindItems(instrument);
-  return items.find((i) => i.id === actionId)?.defaultCode || "";
+  let defMap = cachedDefaultCodeMap.get(instrument);
+  if (!defMap) {
+    getInstrumentKeybindItems(instrument);
+    defMap = cachedDefaultCodeMap.get(instrument);
+  }
+  return defMap?.[actionId] || "";
 }
 
 export function getInstrumentBindingLabel(instrument: InstrumentKind, actionId: string): string {
@@ -530,7 +722,7 @@ export function setInstrumentBinding(
   newCode: string,
 ): void {
   const items = getInstrumentKeybindItems(instrument);
-  const all = loadStoredKeybinds();
+  const all = { ...loadStoredKeybinds() };
   const map: Record<string, string> = { ...(all[instrument] || {}) };
   const prevCode = getInstrumentBindingCode(instrument, actionId);
 
@@ -549,10 +741,11 @@ export function setInstrumentBinding(
 
 export function resetInstrumentBindings(instrument?: InstrumentKind): void {
   if (!instrument) {
+    cachedStoredKeybinds = {};
     localStorage.removeItem(INST_KEYBIND_STORAGE_KEY);
     return;
   }
-  const all = loadStoredKeybinds();
+  const all = { ...loadStoredKeybinds() };
   delete all[instrument];
   saveStoredKeybinds(all);
 }
@@ -569,7 +762,7 @@ export function renderInstrumentKeybindBoardHtml(
     listeningActionId === actionId ? "请按键" : getInstrumentBindingLabel(instrument, actionId);
   const listenCls = (actionId: string) => (listeningActionId === actionId ? " listening" : "");
 
-  if (instrument === "piano") {
+  if (instrument === "piano" || instrument === "trumpet" || instrument === "violin") {
     const whites = PIANO_KEYS.filter((k) => !k.isBlack);
     const blacks = PIANO_KEYS.filter((k) => k.isBlack);
     const whitePct = 100 / whites.length;
@@ -598,6 +791,28 @@ export function renderInstrumentKeybindBoardHtml(
               `;
             })
             .join("")}
+        </div>
+      </div>
+    `;
+  }
+
+  if (instrument === "bass") {
+    return `
+      <div class="inst-guitar-wrap">
+        <div class="inst-guitar-strings" aria-hidden="true">
+          ${[0, 1, 2, 3]
+            .map((i) => `<div class="inst-gstring" style="height:${2.2 + i * 0.55}px;"></div>`)
+            .join("")}
+        </div>
+        <div class="inst-guitar-notes">
+          ${BASS_NOTES.map(
+            (n) => `
+            <button class="inst-gnote-btn${listenCls(n.id)}" data-rebind-id="${n.id}" data-rebind-label="低音 ${escapeHtml(n.label)}" type="button">
+              <span class="inst-gnote-lbl">${n.label}</span>
+              <span class="inst-k-cap">${escapeHtml(capFor(n.id))}</span>
+            </button>
+          `,
+          ).join("")}
         </div>
       </div>
     `;
@@ -756,12 +971,15 @@ export function openInstrumentModal(opts: {
   let pickerBacking = true;
   let highlightedWaitIds = new Set<string>();
 
-  const titleMeta =
-    instrument === "piano"
-      ? { icon: instrumentFlatIcon("piano", 22), name: "立式钢琴", tip: "[-/+] 调八度 · ESC 退出" }
-      : instrument === "guitar"
-        ? { icon: instrumentFlatIcon("guitar", 22), name: "木吉他", tip: "[-/+] 调八度 · ESC 退出" }
-        : { icon: instrumentFlatIcon("drum", 22), name: "架子鼓", tip: "ESC 退出" };
+  const TITLE_META_MAP: Record<InstrumentKind, { icon: string; name: string; tip: string }> = {
+    piano: { icon: instrumentFlatIcon("piano", 22), name: "立式钢琴", tip: "[-/+] 调八度 · ESC 退出" },
+    guitar: { icon: instrumentFlatIcon("guitar", 22), name: "木吉他", tip: "[-/+] 调八度 · ESC 退出" },
+    drum: { icon: instrumentFlatIcon("drum", 22), name: "架子鼓", tip: "ESC 退出" },
+    bass: { icon: instrumentFlatIcon("bass", 22), name: "电贝斯", tip: "[-/+] 调八度 · ESC 退出" },
+    trumpet: { icon: instrumentFlatIcon("trumpet", 22), name: "小号", tip: "[-/+] 调八度 · ESC 退出" },
+    violin: { icon: instrumentFlatIcon("violin", 22), name: "小提琴", tip: "[-/+] 调八度 · ESC 退出" },
+  };
+  const titleMeta = TITLE_META_MAP[instrument];
 
   const pushTicker = (label: string) => {
     recentNotes.push(label);
@@ -788,7 +1006,8 @@ export function openInstrumentModal(opts: {
   };
 
   const getPadDomId = (inst: InstrumentKind, noteId: string): string => {
-    if (inst === "piano") return `inst-pk-${noteId}`;
+    if (inst === "piano" || inst === "trumpet" || inst === "violin") return `inst-pk-${noteId}`;
+    if (inst === "bass") return `inst-bn-${noteId}`;
     if (inst === "guitar") {
       return noteId.startsWith("ch_") ? `inst-gc-${noteId}` : `inst-gn-${noteId}`;
     }
@@ -876,11 +1095,24 @@ export function openInstrumentModal(opts: {
     const midi = baseMidi + k.semitone;
     const freq = midiToFreq(midi);
     const oct = Math.floor(midi / 12) - 1;
-    sharedInstrumentSynth.playPiano(freq, 1);
-    onPlayNote("piano", k.id, freq);
+    if (instrument === "trumpet") sharedInstrumentSynth.playTrumpet(freq, 1);
+    else if (instrument === "violin") sharedInstrumentSynth.playViolin(freq, 1);
+    else sharedInstrumentSynth.playPiano(freq, 1);
+    onPlayNote(instrument, k.id, freq);
     flashPad(`inst-pk-${k.id}`, 190);
     pushTicker(`${k.noteBase}${oct}`);
-    recordAndJudgeNote("piano", k.id, freq);
+    recordAndJudgeNote(instrument, k.id, freq);
+  };
+
+  const triggerBassNote = (n: GuitarNoteSpec) => {
+    const baseMidi = 36 + octaveOffset * 12; // C2 default (deep electric bass)
+    const freq = midiToFreq(baseMidi + n.semitone);
+    sharedInstrumentSynth.playBass(freq, 1);
+    onPlayNote("bass", n.id, freq);
+    flashPad(`inst-bn-${n.id}`, 190);
+    vibrateGuitarStrings([n.stringIdx]);
+    pushTicker(n.label);
+    recordAndJudgeNote("bass", n.id, freq);
   };
 
   const triggerGuitarChord = (ch: GuitarChordSpec) => {
@@ -929,22 +1161,34 @@ export function openInstrumentModal(opts: {
     noteId: string,
     width: number,
   ): { x: number; w: number; color: string; cap: string } => {
-    if (instrument === "piano") {
+    if (instrument === "piano" || instrument === "trumpet" || instrument === "violin") {
       const k = PIANO_KEYS.find((p) => p.id === noteId) || PIANO_KEYS[0];
       const whiteW = width / 15;
+      const whiteCol =
+        instrument === "trumpet" ? "#eab308" : instrument === "violin" ? "#f472b6" : "#60a5fa";
       if (k.isBlack) {
         return {
           x: (k.whiteIndex + 0.67) * whiteW,
           w: whiteW * 0.66,
           color: "#f59e0b",
-          cap: getInstrumentBindingLabel("piano", k.id),
+          cap: getInstrumentBindingLabel(instrument, k.id),
         };
       }
       return {
         x: k.whiteIndex * whiteW + 2,
         w: whiteW - 4,
-        color: "#60a5fa",
-        cap: getInstrumentBindingLabel("piano", k.id),
+        color: whiteCol,
+        cap: getInstrumentBindingLabel(instrument, k.id),
+      };
+    }
+    if (instrument === "bass") {
+      const idx = Math.max(0, BASS_NOTES.findIndex((n) => n.id === noteId));
+      const laneW = width / BASS_NOTES.length;
+      return {
+        x: idx * laneW + 2,
+        w: laneW - 4,
+        color: "#34d399",
+        cap: getInstrumentBindingLabel("bass", BASS_NOTES[idx]?.id || "bn0"),
       };
     }
     if (instrument === "guitar") {
@@ -998,7 +1242,7 @@ export function openInstrumentModal(opts: {
     ctx.fillRect(0, 0, cssW, cssH);
 
     // Subtle vertical lane dividers
-    const laneCount = instrument === "piano" ? 15 : instrument === "guitar" ? 15 : DRUM_PADS.length;
+    const laneCount = instrument === "drum" ? DRUM_PADS.length : 15;
     ctx.strokeStyle = "rgba(255,255,255,0.06)";
     ctx.lineWidth = 1;
     for (let i = 1; i < laneCount; i++) {
@@ -1243,6 +1487,9 @@ export function openInstrumentModal(opts: {
               ev.played = true;
               if (ev.instrument === "piano") sharedInstrumentSynth.playPiano(ev.freq, 0.36);
               else if (ev.instrument === "guitar") sharedInstrumentSynth.playGuitarPluck(ev.freq, 0.36);
+              else if (ev.instrument === "bass") sharedInstrumentSynth.playBass(ev.freq, 0.40);
+              else if (ev.instrument === "trumpet") sharedInstrumentSynth.playTrumpet(ev.freq, 0.34);
+              else if (ev.instrument === "violin") sharedInstrumentSynth.playViolin(ev.freq, 0.34);
               else sharedInstrumentSynth.playDrum(ev.noteId, 0.36);
             } else {
               break;
@@ -1310,9 +1557,9 @@ export function openInstrumentModal(opts: {
     e.stopPropagation();
     if (e.repeat) return;
 
-    if (instrument === "piano") {
+    if (instrument === "piano" || instrument === "trumpet" || instrument === "violin") {
       const keySpec = PIANO_KEYS.find(
-        (k) => getInstrumentBindingCode("piano", k.id) === e.code,
+        (k) => getInstrumentBindingCode(instrument, k.id) === e.code,
       );
       if (keySpec) {
         triggerPianoKey(keySpec);
@@ -1324,6 +1571,27 @@ export function openInstrumentModal(opts: {
         return;
       }
       if (e.code === "Equal" || e.code === "BracketRight") {
+        octaveOffset = Math.min(1, octaveOffset + 1);
+        updateOctaveBadge();
+        return;
+      }
+      return;
+    }
+
+    if (instrument === "bass") {
+      const bn = BASS_NOTES.find(
+        (n) => getInstrumentBindingCode("bass", n.id) === e.code,
+      );
+      if (bn) {
+        triggerBassNote(bn);
+        return;
+      }
+      if (e.code === "Minus") {
+        octaveOffset = Math.max(-1, octaveOffset - 1);
+        updateOctaveBadge();
+        return;
+      }
+      if (e.code === "Equal") {
         octaveOffset = Math.min(1, octaveOffset + 1);
         updateOctaveBadge();
         return;
@@ -1381,7 +1649,7 @@ export function openInstrumentModal(opts: {
   };
 
   const renderInstrumentBody = (): string => {
-    if (instrument === "piano") {
+    if (instrument === "piano" || instrument === "trumpet" || instrument === "violin") {
       const whites = PIANO_KEYS.filter((k) => !k.isBlack);
       const blacks = PIANO_KEYS.filter((k) => k.isBlack);
       const whitePct = 100 / whites.length;
@@ -1393,7 +1661,7 @@ export function openInstrumentModal(opts: {
                 (k) => `
               <button id="inst-pk-${k.id}" class="inst-white-key" data-pk="${k.id}" type="button">
                 <span class="inst-k-note">${k.noteBase}</span>
-                <span class="inst-k-cap">${escapeHtml(getInstrumentBindingLabel("piano", k.id))}</span>
+                <span class="inst-k-cap">${escapeHtml(getInstrumentBindingLabel(instrument, k.id))}</span>
               </button>
             `,
               )
@@ -1405,11 +1673,36 @@ export function openInstrumentModal(opts: {
                 const leftPct = (k.whiteIndex + 0.67) * whitePct;
                 return `
                   <button id="inst-pk-${k.id}" class="inst-black-key" data-pk="${k.id}" style="left:${leftPct.toFixed(3)}%; width:${(whitePct * 0.66).toFixed(3)}%;" type="button">
-                    <span class="inst-k-cap">${escapeHtml(getInstrumentBindingLabel("piano", k.id))}</span>
+                    <span class="inst-k-cap">${escapeHtml(getInstrumentBindingLabel(instrument, k.id))}</span>
                   </button>
                 `;
               })
               .join("")}
+          </div>
+        </div>
+      `;
+    }
+
+    if (instrument === "bass") {
+      return `
+        <div class="inst-guitar-wrap">
+          <div class="inst-guitar-strings" aria-hidden="true">
+            ${[0, 1, 2, 3]
+              .map(
+                (i) =>
+                  `<div id="inst-gstr-${i}" class="inst-gstring" style="height:${2.2 + i * 0.55}px;"></div>`,
+              )
+              .join("")}
+          </div>
+          <div class="inst-guitar-notes">
+            ${BASS_NOTES.map(
+              (n) => `
+              <button id="inst-bn-${n.id}" class="inst-gnote-btn" data-bn="${n.id}" type="button">
+                <span class="inst-gnote-lbl">${n.label}</span>
+                <span class="inst-k-cap">${escapeHtml(getInstrumentBindingLabel("bass", n.id))}</span>
+              </button>
+            `,
+            ).join("")}
           </div>
         </div>
       `;
@@ -1559,6 +1852,9 @@ export function openInstrumentModal(opts: {
       piano: "钢琴",
       guitar: "吉他",
       drum: "架子鼓",
+      bass: "贝斯",
+      trumpet: "小号",
+      violin: "小提琴",
     };
 
     bar.innerHTML = `
@@ -1865,12 +2161,20 @@ export function openInstrumentModal(opts: {
   }
 
   // Pointer bindings for mouse/touch playability
-  if (instrument === "piano") {
+  if (instrument === "piano" || instrument === "trumpet" || instrument === "violin") {
     rootEl.querySelectorAll<HTMLButtonElement>("[data-pk]").forEach((btn) => {
       btn.onpointerdown = (e) => {
         e.preventDefault();
         const spec = PIANO_KEYS.find((k) => k.id === btn.dataset.pk);
         if (spec) triggerPianoKey(spec);
+      };
+    });
+  } else if (instrument === "bass") {
+    rootEl.querySelectorAll<HTMLButtonElement>("[data-bn]").forEach((btn) => {
+      btn.onpointerdown = (e) => {
+        e.preventDefault();
+        const bn = BASS_NOTES.find((n) => n.id === btn.dataset.bn);
+        if (bn) triggerBassNote(bn);
       };
     });
   } else if (instrument === "guitar") {

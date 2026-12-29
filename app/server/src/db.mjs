@@ -272,6 +272,24 @@ export function openDatabase(dbPath = DB_PATH) {
 
     CREATE INDEX IF NOT EXISTS idx_tapes_archived
       ON cassette_tapes(archived_at);
+
+    -- BBS Notifications (replies & likes on user's own posts)
+    CREATE TABLE IF NOT EXISTS bbs_notifications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      recipient_qq TEXT NOT NULL REFERENCES users(qq) ON DELETE CASCADE,
+      actor_qq TEXT NOT NULL,
+      actor_name TEXT NOT NULL,
+      is_anonymous INTEGER NOT NULL DEFAULT 0,
+      kind TEXT NOT NULL,
+      post_id INTEGER NOT NULL REFERENCES bbs_posts(id) ON DELETE CASCADE,
+      post_title TEXT NOT NULL,
+      excerpt TEXT NOT NULL DEFAULT '',
+      is_read INTEGER NOT NULL DEFAULT 0,
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_bbs_notif_recipient
+      ON bbs_notifications(recipient_qq, is_read, created_at DESC);
   `);
 
   // Safe backwards-compatible migrations for live production campus.db
@@ -283,6 +301,7 @@ export function openDatabase(dbPath = DB_PATH) {
   };
   ensureColumn("direct_messages", "images_json", "images_json TEXT NOT NULL DEFAULT '[]'");
   ensureColumn("users", "avatar_url", "avatar_url TEXT NOT NULL DEFAULT ''");
+  ensureColumn("bbs_posts", "edited_at", "edited_at INTEGER");
 
   return db;
 }

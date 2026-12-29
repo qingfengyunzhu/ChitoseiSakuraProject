@@ -8,6 +8,7 @@ import {
   setServerBaseUrl,
 } from "../api";
 import type { UserProfile } from "../types";
+import { openBootDiagnosticsOverlay } from "./bootDiagnostics";
 import { PixelTrail } from "./pixelTrail";
 import {
   getUiTheme,
@@ -423,6 +424,10 @@ export function renderMinimalLogin(opts: MinimalLoginOptions): () => void {
       renderView();
     });
 
+    opts.container.querySelector<HTMLButtonElement>("#ml-diag-btn")?.addEventListener("click", () => {
+      void openBootDiagnosticsOverlay("客户端启动与运行诊断日志", "如遇闪退或异常，请点击上方「复制全部日志」或「导出 .log」发给管理员。");
+    });
+
     const eyeBtn = opts.container.querySelector<HTMLButtonElement>("#sk-eye-btn");
     if (eyeBtn && pwInput) {
       eyeBtn.onclick = () => {
@@ -536,6 +541,9 @@ export function renderMinimalLogin(opts: MinimalLoginOptions): () => void {
                 <i class="sk-server-dot"></i>
                 <span>服务器</span>
               </button>
+              <button id="ml-diag-btn" type="button" class="sk-footer-btn" title="查看并导出启动诊断日志">
+                <span>日志</span>
+              </button>
             `
                 : ""
             }
@@ -621,7 +629,8 @@ export function renderMinimalLogin(opts: MinimalLoginOptions): () => void {
           <button id="ml-theme-btn" type="button" class="ml-corner-link">主题</button>
           ${
             opts.mode === "client"
-              ? `<button id="ml-server-btn" type="button" class="ml-corner-link" title="${escapeHtml(displayHost)}">服务器</button>`
+              ? `<button id="ml-server-btn" type="button" class="ml-corner-link" title="${escapeHtml(displayHost)}">服务器</button>
+                 <button id="ml-diag-btn" type="button" class="ml-corner-link" title="查看并导出启动诊断日志">日志</button>`
               : ""
           }
         </div>

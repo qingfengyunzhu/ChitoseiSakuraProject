@@ -2,8 +2,13 @@ import * as THREE from "three";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 
-import type { ActionName, ExpressionName, PlayerSnapshot } from "../types";
-import { buildHeldGuitarMesh } from "./decorAssets";
+import type { ActionName, ExpressionName, InstrumentKind, PlayerSnapshot } from "../types";
+import {
+  buildHeldBassMesh,
+  buildHeldGuitarMesh,
+  buildHeldTrumpetMesh,
+  buildHeldViolinMesh,
+} from "./decorAssets";
 
 const gltfCache = new Map<string, Promise<GLTF>>();
 
@@ -131,6 +136,7 @@ export class CharacterAvatar {
   private disposed = false;
   private readonly onModelLoaded?: (root: THREE.Object3D) => void;
   private heldGuitarGroup: THREE.Group | null = null;
+  private heldInstrumentKind: InstrumentKind | null = null;
   private instrumentStrumKick = 0;
   private readonly tmpHeadPos = new THREE.Vector3();
   private lastTagVisible = false;
@@ -369,20 +375,42 @@ export class CharacterAvatar {
     this.stickerExpiresAt = Date.now() + durationMs;
   }
 
-  setHeldGuitar(holding: boolean): void {
-    if (holding) {
-      if (!this.heldGuitarGroup) {
-        const g = buildHeldGuitarMesh();
-        g.position.set(0.02, 0.90, 0.24);
-        this.root.add(g);
-        this.onModelLoaded?.(g);
-        this.heldGuitarGroup = g;
+  setHeldInstrument(kind: InstrumentKind | null): void {
+    const isHandheld =
+      kind === "guitar" || kind === "bass" || kind === "trumpet" || kind === "violin";
+    if (!isHandheld) {
+      if (this.heldGuitarGroup) {
+        this.root.remove(this.heldGuitarGroup);
+        this.heldGuitarGroup = null;
       }
+      this.heldInstrumentKind = null;
+      return;
+    }
+    if (this.heldInstrumentKind === kind && this.heldGuitarGroup) {
       this.heldGuitarGroup.visible = true;
-    } else if (this.heldGuitarGroup) {
+      return;
+    }
+    if (this.heldGuitarGroup) {
       this.root.remove(this.heldGuitarGroup);
       this.heldGuitarGroup = null;
     }
+    const g =
+      kind === "bass"
+        ? buildHeldBassMesh()
+        : kind === "trumpet"
+          ? buildHeldTrumpetMesh()
+          : kind === "violin"
+            ? buildHeldViolinMesh()
+            : buildHeldGuitarMesh();
+    g.position.set(0.02, 0.90, 0.24);
+    this.root.add(g);
+    this.onModelLoaded?.(g);
+    this.heldGuitarGroup = g;
+    this.heldInstrumentKind = kind;
+  }
+
+  setHeldGuitar(holding: boolean): void {
+    this.setHeldInstrument(holding ? "guitar" : null);
   }
 
   pulseInstrumentMotion(): void {

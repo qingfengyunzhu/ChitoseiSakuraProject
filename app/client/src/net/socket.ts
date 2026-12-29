@@ -37,6 +37,7 @@ export interface WelcomeExtras {
   instrumentStates: PlayerInstrumentState[];
   npcs?: CampusNpcSnapshot[];
   tapeStates?: TapePlaybackState[];
+  bbsUnreadCount?: number;
 }
 
 export interface PairTriggerEvent {
@@ -86,6 +87,10 @@ export interface SocketHandlers {
   onBandState?: (lobby: BandLobbyState | null, roomKey: string) => void;
   onBandError?: (error: string) => void;
   onTapeState?: (state: TapePlaybackState) => void;
+  onBbsNotification?: (ev: {
+    unreadCount: number;
+    notification?: { kind: string; actorName: string; postTitle: string };
+  }) => void;
   onKicked: (reason: string) => void;
   onStatusChange: (connected: boolean) => void;
 }
@@ -131,6 +136,7 @@ export class CampusSocket {
           instrumentStates: msg.instrumentStates || [],
           npcs: msg.npcs || [],
           tapeStates: msg.tapeStates || [],
+          bbsUnreadCount: Number(msg.bbsUnreadCount) || 0,
         });
       } else if (msg.type === "player_join") {
         this.handlers.onPlayerJoin(msg.player);
@@ -201,6 +207,11 @@ export class CampusSocket {
         this.handlers.onBandError?.(String(msg.error));
       } else if (msg.type === "tape_state" && msg.state) {
         this.handlers.onTapeState?.(msg.state);
+      } else if (msg.type === "bbs_notification") {
+        this.handlers.onBbsNotification?.({
+          unreadCount: Number(msg.unreadCount) || 0,
+          notification: msg.notification,
+        });
       } else if (msg.type === "kicked") {
         this.closedByUser = true;
         this.handlers.onKicked(msg.reason || "连接被断开");

@@ -620,6 +620,53 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.nga-pager {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.nga-page-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: 1.5px solid var(--border);
+  background: var(--popover);
+  color: var(--card-foreground);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.nga-page-btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.nga-page-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.nga-page-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.nga-page-input {
+  width: 52px;
+  height: 28px;
+  padding: 0 6px;
+  border: 1.5px solid var(--border);
+  background: var(--background);
+  color: var(--foreground);
+  font-size: 12px;
+  text-align: center;
 }
 
 /* ==================== Thread Detail Breadcrumb & Floor Reader ==================== */
@@ -1488,4 +1535,179 @@
   .bbs-modal-body {
     padding: 14px;
   }
+}
+
+/* ==================== BBS Notifications Bell, Drawer & Red Dots ==================== */
+.nga-notif-btn {
+  position: relative;
+}
+
+.nga-notif-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #e11d48;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  pointer-events: none;
+}
+
+.nga-notif-drawer {
+  margin: 0 max(24px, calc((100% - 1100px) / 2)) 10px;
+  border: 1.5px solid var(--border);
+  background: var(--card);
+  display: flex;
+  flex-direction: column;
+}
+
+.nga-shell.compact .nga-notif-drawer {
+  margin: 0 8px 8px;
+}
+
+.nga-notif-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.nga-notif-list {
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+}
+
+.nga-notif-empty {
+  padding: 20px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--muted-foreground);
+}
+
+.nga-notif-item {
+  width: 100%;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: var(--card-foreground);
+  text-align: left;
+  padding: 9px 12px;
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.nga-notif-item:last-child {
+  border-bottom: none;
+}
+
+.nga-notif-item:hover {
+  background: var(--accent);
+}
+
+.nga-notif-item.unread {
+  background: color-mix(in srgb, var(--primary) 7%, var(--card));
+}
+
+.nga-notif-dot-col {
+  width: 10px;
+  padding-top: 5px;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.nga-notif-unread-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #e11d48;
+  display: inline-block;
+}
+
+.nga-notif-content {
+  min-width: 0;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.nga-notif-line {
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+
+.nga-notif-excerpt {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.nga-notif-time {
+  font-size: 11px;
+  color: var(--muted-foreground);
+  opacity: 0.78;
+}
+
+.portal-red-dot,
+.hud-phone-red-dot,
+.phone-app-red-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #e11d48;
+  box-shadow: 0 0 0 2px var(--card, #ffffff);
+  pointer-events: none;
+}
+
+.portal-red-dot {
+  margin-left: 4px;
+  vertical-align: top;
+}
+
+.hud-phone-icon-btn {
+  position: relative;
+}
+
+.hud-phone-red-dot {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 9px;
+  height: 9px;
+  box-shadow: 0 0 0 2px #111111;
+}
+
+.phone-app-red-dot {
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  width: 10px;
+  height: 10px;
+}
+
+.sk-phone-app-btn {
+  position: relative;
+}
+
+.sk-phone-app-btn .phone-app-red-dot {
+  top: 6px;
+  left: 6px;
 }

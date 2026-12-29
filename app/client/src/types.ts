@@ -86,6 +86,9 @@ export type DecorAssetId =
   | "piano"
   | "guitar_stand"
   | "drum_kit"
+  | "bass_stand"
+  | "trumpet_stand"
+  | "violin_case"
   | "book_set"
   | "gomoku_board"
   | "blackboard_podium"
@@ -193,7 +196,7 @@ export interface GomokuRoomState {
   moveCount: number;
 }
 
-export type InstrumentKind = "piano" | "guitar" | "drum";
+export type InstrumentKind = "piano" | "guitar" | "drum" | "bass" | "trumpet" | "violin";
 
 export interface PlayerInstrumentState {
   qq: string;

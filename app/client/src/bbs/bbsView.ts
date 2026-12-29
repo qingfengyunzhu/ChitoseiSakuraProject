@@ -4,14 +4,23 @@ import {
   createBbsReply,
   deleteBbsPost,
   deleteBbsReply,
+  fetchBbsNotifications,
   fetchBbsPostDetail,
   fetchBbsPosts,
+  markBbsNotificationsRead,
   moderateBbsPost,
   resolveAuthImageUrl,
   toggleLikeBbsPost,
+  updateBbsPost,
   uploadImageToHost,
 } from "./api";
-import { BOARD_LABELS, type BbsBoard, type BbsPost, type BbsReply } from "./types";
+import {
+  BOARD_LABELS,
+  type BbsBoard,
+  type BbsNotification,
+  type BbsPost,
+  type BbsReply,
+} from "./types";
 import {
   bindMdToolbar,
   buildEmojiDrawerHtml,
@@ -27,6 +36,7 @@ export interface BbsViewOptions {
   initialComposeImage?: string;
   onLogout?: () => void;
   onToast?: (msg: string) => void;
+  onUnreadCountChange?: (unreadCount: number) => void;
 }
 
 function escapeHtml(s: string): string {
@@ -102,6 +112,7 @@ const ICON_TRASH = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" 
 const ICON_REFRESH = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`;
 const ICON_CLOSE = `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>`;
 const ICON_IMAGE = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M21 16l-5-5-9 9"/></svg>`;
+const ICON_BELL = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`;
 
 /**
  * Editorial NGA-Inspired Traditional Campus BBS:
@@ -116,10 +127,17 @@ export class CampusBbsView {
   private readonly hideHeaderBrand: boolean;
   private readonly onLogout?: () => void;
   private readonly onToast?: (msg: string) => void;
+  private readonly onUnreadCountChange?: (unreadCount: number) => void;
 
   private activeBoard: "all" | BbsBoard | "featured" = "all";
   private searchQuery = "";
+  private currentPage = 1;
+  private totalCount = 0;
+  private readonly pageSize = 20;
   private posts: BbsPost[] = [];
+  private notifications: BbsNotification[] = [];
+  private unreadNotifCount = 0;
+  private notifDrawerOpen = false;
   private viewMode: "list" | "detail" = "list";
   private currentPost: BbsPost | null = null;
   private currentReplies: BbsReply[] = [];
@@ -139,6 +157,7 @@ export class CampusBbsView {
     this.hideHeaderBrand = Boolean(opts.hideHeaderBrand);
     this.onLogout = opts.onLogout;
     this.onToast = opts.onToast;
+    this.onUnreadCountChange = opts.onUnreadCountChange;
 
     const initialImgs =
       opts.initialComposeImages && opts.initialComposeImages.length > 0
@@ -156,6 +175,120 @@ export class CampusBbsView {
     } else {
       this.loadList();
     }
+    void this.refreshNotifications();
+  }
+
+  async refreshNotifications(): Promise<void> {
+    try {
+      const res = await fetchBbsNotifications();
+      this.notifications = res.notifications || [];
+      this.unreadNotifCount = res.unreadCount || 0;
+      this.onUnreadCountChange?.(this.unreadNotifCount);
+      this.updateNotifBadgeDom();
+      if (this.notifDrawerOpen && this.viewMode === "list") {
+        this.renderNotifDrawerDom();
+      }
+    } catch {
+      // ignore transient network failure
+    }
+  }
+
+  private updateNotifBadgeDom(): void {
+    const badge = this.container.querySelector<HTMLElement>("#bbs-notif-badge");
+    if (!badge) return;
+    if (this.unreadNotifCount > 0) {
+      badge.hidden = false;
+      badge.textContent = this.unreadNotifCount > 99 ? "99+" : String(this.unreadNotifCount);
+    } else {
+      badge.hidden = true;
+      badge.textContent = "";
+    }
+  }
+
+  private renderNotifDrawerDom(): void {
+    const drawer = this.container.querySelector<HTMLElement>("#bbs-notif-drawer");
+    if (!drawer) return;
+    drawer.hidden = !this.notifDrawerOpen;
+    if (!this.notifDrawerOpen) return;
+
+    drawer.innerHTML = `
+      <div class="nga-notif-head">
+        <strong>消息通知${this.unreadNotifCount > 0 ? ` (${this.unreadNotifCount} 条未读)` : ""}</strong>
+        <div style="display:flex; gap:6px; align-items:center;">
+          ${
+            this.unreadNotifCount > 0
+              ? `<button type="button" id="bbs-notif-read-all" class="nga-page-btn">全部已读</button>`
+              : ""
+          }
+          <button type="button" id="bbs-notif-close" class="nga-page-btn">收起</button>
+        </div>
+      </div>
+      <div class="nga-notif-list">
+        ${
+          this.notifications.length === 0
+            ? `<div class="nga-notif-empty">暂无回复或点赞通知</div>`
+            : this.notifications
+                .map((n) => {
+                  const actionText = n.kind === "like" ? "赞了你的主题" : "回复了你的主题";
+                  return `
+                    <button type="button" class="nga-notif-item ${n.isRead ? "" : "unread"}" data-notif-id="${n.id}" data-notif-post="${n.postId}">
+                      <span class="nga-notif-dot-col">${n.isRead ? "" : `<span class="nga-notif-unread-dot"></span>`}</span>
+                      <span class="nga-notif-content">
+                        <span class="nga-notif-line">
+                          <strong>${escapeHtml(n.actorName)}</strong> ${actionText}「${escapeHtml(n.postTitle)}」
+                        </span>
+                        ${
+                          n.excerpt
+                            ? `<span class="nga-notif-excerpt">${escapeHtml(n.excerpt)}</span>`
+                            : ""
+                        }
+                        <span class="nga-notif-time">${formatTime(n.createdAt)}</span>
+                      </span>
+                    </button>
+                  `;
+                })
+                .join("")
+        }
+      </div>
+    `;
+
+    drawer.querySelector("#bbs-notif-close")?.addEventListener("click", () => {
+      this.notifDrawerOpen = false;
+      this.renderNotifDrawerDom();
+    });
+    drawer.querySelector("#bbs-notif-read-all")?.addEventListener("click", async () => {
+      try {
+        const res = await markBbsNotificationsRead();
+        this.unreadNotifCount = res.unreadCount;
+        this.notifications.forEach((n) => {
+          n.isRead = true;
+        });
+        this.onUnreadCountChange?.(this.unreadNotifCount);
+        this.updateNotifBadgeDom();
+        this.renderNotifDrawerDom();
+      } catch {
+        // ignore
+      }
+    });
+    drawer.querySelectorAll<HTMLButtonElement>("[data-notif-post]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const nid = Number(btn.dataset.notifId);
+        const pid = Number(btn.dataset.notifPost);
+        this.notifDrawerOpen = false;
+        const target = this.notifications.find((x) => x.id === nid);
+        if (target && !target.isRead) {
+          target.isRead = true;
+          try {
+            const res = await markBbsNotificationsRead([nid]);
+            this.unreadNotifCount = res.unreadCount;
+            this.onUnreadCountChange?.(this.unreadNotifCount);
+          } catch {
+            // ignore
+          }
+        }
+        await this.openDetail(pid);
+      });
+    });
   }
 
   openComposeWithImages(imageUrls: string[], board: BbsBoard = "photo"): void {
@@ -217,8 +350,9 @@ export class CampusBbsView {
     dialog.showModal();
   }
 
-  async loadList(): Promise<void> {
+  async loadList(page = this.currentPage): Promise<void> {
     this.viewMode = "list";
+    this.currentPage = Math.max(1, Math.floor(page) || 1);
     this.render(true);
     try {
       const res = await fetchBbsPosts({
@@ -228,8 +362,28 @@ export class CampusBbsView {
             : this.activeBoard,
         featured: this.activeBoard === "featured",
         q: this.searchQuery,
+        page: this.currentPage,
+        pageSize: this.pageSize,
       });
-      this.posts = res.posts;
+      this.totalCount = res.total;
+      const totalPages = Math.max(1, Math.ceil(this.totalCount / this.pageSize));
+      if (this.currentPage > totalPages) {
+        this.currentPage = totalPages;
+        const clamped = await fetchBbsPosts({
+          board:
+            this.activeBoard === "all" || this.activeBoard === "featured"
+              ? "all"
+              : this.activeBoard,
+          featured: this.activeBoard === "featured",
+          q: this.searchQuery,
+          page: this.currentPage,
+          pageSize: this.pageSize,
+        });
+        this.totalCount = clamped.total;
+        this.posts = clamped.posts;
+      } else {
+        this.posts = res.posts;
+      }
       this.render(false);
     } catch (err: any) {
       this.notify(err?.message || "加载帖子列表失败");
@@ -276,6 +430,10 @@ export class CampusBbsView {
           </div>
 
           <div class="nga-page-head-actions">
+            <button id="bbs-notif-btn" type="button" class="nga-icon-btn nga-notif-btn" title="消息通知" aria-label="消息通知">
+              ${ICON_BELL}
+              <span id="bbs-notif-badge" class="nga-notif-badge" ${this.unreadNotifCount > 0 ? "" : "hidden"}>${this.unreadNotifCount > 99 ? "99+" : this.unreadNotifCount || ""}</span>
+            </button>
             <button id="bbs-refresh" type="button" class="nga-icon-btn" title="刷新列表" aria-label="刷新列表">
               ${ICON_REFRESH}
             </button>
@@ -328,6 +486,9 @@ export class CampusBbsView {
           </form>
         </div>
 
+        <!-- Collapsible Notifications Drawer -->
+        <div id="bbs-notif-drawer" class="nga-notif-drawer" ${this.notifDrawerOpen ? "" : "hidden"}></div>
+
         <!-- Thread Table Surface -->
         <div class="nga-main">
           <div id="bbs-body" class="nga-body">
@@ -338,7 +499,17 @@ export class CampusBbsView {
       </div>
     `;
 
-    this.container.querySelector("#bbs-refresh")?.addEventListener("click", () => this.loadList());
+    this.container.querySelector("#bbs-notif-btn")?.addEventListener("click", () => {
+      this.notifDrawerOpen = !this.notifDrawerOpen;
+      this.renderNotifDrawerDom();
+      if (this.notifDrawerOpen) void this.refreshNotifications();
+    });
+    this.renderNotifDrawerDom();
+
+    this.container.querySelector("#bbs-refresh")?.addEventListener("click", () => {
+      void this.refreshNotifications();
+      void this.loadList();
+    });
     this.container.querySelector("#bbs-new-post")?.addEventListener("click", () => {
       if (this.activeBoard !== "all" && this.activeBoard !== "featured") {
         this.draftBoard = this.activeBoard;
@@ -350,7 +521,7 @@ export class CampusBbsView {
     this.container.querySelectorAll<HTMLButtonElement>(".nga-tab").forEach((btn) => {
       btn.addEventListener("click", () => {
         this.activeBoard = btn.dataset.board as "all" | BbsBoard | "featured";
-        this.loadList();
+        this.loadList(1);
       });
     });
 
@@ -359,12 +530,12 @@ export class CampusBbsView {
       e.preventDefault();
       this.searchQuery =
         this.container.querySelector<HTMLInputElement>("#bbs-search-input")?.value.trim() || "";
-      this.loadList();
+      this.loadList(1);
     });
 
     this.container.querySelector("#bbs-search-clear")?.addEventListener("click", () => {
       this.searchQuery = "";
-      this.loadList();
+      this.loadList(1);
     });
 
     if (loading || errorMsg) return;
@@ -406,6 +577,9 @@ export class CampusBbsView {
         post.images.length > 0
           ? `<span class="nga-img-mark">[图${post.images.length > 1 ? `×${post.images.length}` : ""}]</span>`
           : "";
+      const isEdited = Boolean(post.editedAt && post.editedAt > post.createdAt);
+      const displayTs = isEdited ? post.editedAt! : post.createdAt;
+      const timeText = `${formatTime(displayTs)}${isEdited ? " 已编辑" : ""}`;
 
       row.innerHTML = `
         <div class="nga-col-rep">
@@ -424,7 +598,7 @@ export class CampusBbsView {
           <div class="nga-mobile-meta">
             <span class="nga-mobile-author">${escapeHtml(authorMain)}${
               authorSub ? ` · ${escapeHtml(authorSub)}` : ""
-            } · ${formatTime(post.createdAt)}</span>
+            } · ${timeText}</span>
             <div class="nga-mobile-stats">
               <button type="button" class="nga-like-btn ${post.likedByMe ? "liked" : ""}" data-like-id="${post.id}">
                 ${post.likedByMe ? "♥" : "♡"} ${post.likeCount}
@@ -440,7 +614,7 @@ export class CampusBbsView {
         </div>
 
         <div class="nga-col-time">
-          <div class="nga-time-val">${formatTime(post.createdAt)}</div>
+          <div class="nga-time-val">${timeText}</div>
           <button type="button" class="nga-like-btn ${post.likedByMe ? "liked" : ""}" data-like-id="${post.id}">
             ${post.likedByMe ? "♥" : "♡"} ${post.likeCount}
           </button>
@@ -458,7 +632,7 @@ export class CampusBbsView {
         if (boardBtn) {
           e.stopPropagation();
           this.activeBoard = boardBtn.dataset.filterBoard as BbsBoard;
-          this.loadList();
+          this.loadList(1);
           return;
         }
         this.openDetail(post.id);
@@ -469,9 +643,34 @@ export class CampusBbsView {
 
     card.appendChild(list);
 
+    const totalPages = Math.max(1, Math.ceil(this.totalCount / this.pageSize));
     const footer = document.createElement("div");
     footer.className = "nga-table-footer";
-    footer.innerHTML = `<span>共 ${this.posts.length} 条主题</span>`;
+    footer.innerHTML = `
+      <span>共 ${this.totalCount} 条 · 第 ${this.currentPage} / ${totalPages} 页</span>
+      <div class="nga-pager">
+        <button type="button" id="bbs-page-prev" class="nga-page-btn" ${this.currentPage <= 1 ? "disabled" : ""}>前页</button>
+        <button type="button" id="bbs-page-next" class="nga-page-btn" ${this.currentPage >= totalPages ? "disabled" : ""}>后页</button>
+        <form id="bbs-page-jump-form" class="nga-page-jump">
+          <span>到</span>
+          <input id="bbs-page-jump-input" class="nga-page-input" type="number" min="1" max="${totalPages}" value="${this.currentPage}" aria-label="跳转页码" />
+          <span>页</span>
+          <button type="submit" class="nga-page-btn">跳转</button>
+        </form>
+      </div>
+    `;
+    footer.querySelector("#bbs-page-prev")?.addEventListener("click", () => {
+      if (this.currentPage > 1) void this.loadList(this.currentPage - 1);
+    });
+    footer.querySelector("#bbs-page-next")?.addEventListener("click", () => {
+      if (this.currentPage < totalPages) void this.loadList(this.currentPage + 1);
+    });
+    footer.querySelector<HTMLFormElement>("#bbs-page-jump-form")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const inp = footer.querySelector<HTMLInputElement>("#bbs-page-jump-input");
+      const target = Math.max(1, Math.min(totalPages, Math.floor(Number(inp?.value) || 1)));
+      void this.loadList(target);
+    });
     card.appendChild(footer);
 
     bodyEl.innerHTML = "";
@@ -520,6 +719,16 @@ export class CampusBbsView {
             <div class="nga-detail-crumb-right">
               <span class="nga-detail-count">${this.currentReplies.length} 回复</span>
               ${
+                post.isMine
+                  ? `
+                <button id="detail-edit" type="button" class="nga-mod-btn">
+                  ${ICON_PEN}
+                  <span>编辑</span>
+                </button>
+              `
+                  : ""
+              }
+              ${
                 post.canModerate
                   ? `
                 <button id="detail-pin" type="button" class="nga-mod-btn ${post.isPinned ? "active" : ""}">
@@ -559,6 +768,10 @@ export class CampusBbsView {
     this.container.querySelector("#bbs-back")?.addEventListener("click", () => this.loadList());
 
     if (post) {
+      this.container.querySelector("#detail-edit")?.addEventListener("click", () => {
+        this.openComposeModal(post);
+      });
+
       this.container.querySelector("#detail-pin")?.addEventListener("click", async () => {
         try {
           const res = await moderateBbsPost(post.id, { isPinned: !post.isPinned });
@@ -616,6 +829,7 @@ export class CampusBbsView {
       isAnonymous: boolean;
       isOp: boolean;
       createdAt: number;
+      editedAt?: number;
       content: string;
       extraBodyHtml?: string;
       extraActionsHtml?: string;
@@ -632,6 +846,10 @@ export class CampusBbsView {
         .replace(/\s+/g, " ")
         .trim()
         .slice(0, 72);
+      const showEdited = Boolean(opts.editedAt && opts.editedAt > opts.createdAt);
+      const displayTimeStr = showEdited
+        ? `编辑于 ${formatTime(opts.editedAt!)}`
+        : formatTime(opts.createdAt);
 
       return `
         <article class="nga-floor ${opts.zebraAlt ? "alt" : ""}" id="bbs-floor-${opts.floorNum}">
@@ -668,7 +886,7 @@ export class CampusBbsView {
             <div class="nga-floor-meta">
               <div class="nga-floor-meta-left">
                 <span class="nga-floor-badge">${opts.floorNum === 0 ? "#0 主楼" : `#${opts.floorNum}`}</span>
-                <time class="nga-floor-time">${formatTime(opts.createdAt)}</time>
+                <time class="nga-floor-time">${displayTimeStr}</time>
               </div>
               <div class="nga-floor-ops">
                 <button
@@ -700,6 +918,7 @@ export class CampusBbsView {
       isAnonymous: post.isAnonymous,
       isOp: true,
       createdAt: post.createdAt,
+      editedAt: post.editedAt || undefined,
       content: post.content,
       extraBodyHtml: imagesHtml,
       extraActionsHtml: `
@@ -970,11 +1189,17 @@ export class CampusBbsView {
     });
   }
 
-  private openComposeModal(): void {
+  private openComposeModal(editingPost?: BbsPost): void {
     if (this.activeComposeDialog) {
       if (this.activeComposeDialog.open) this.activeComposeDialog.close();
       this.activeComposeDialog.remove();
     }
+
+    const isEditing = Boolean(editingPost);
+    const workBoard: BbsBoard = editingPost ? editingPost.board : this.draftBoard;
+    const workTitle: string = editingPost ? editingPost.title : this.draftTitle;
+    const workContent: string = editingPost ? editingPost.content : this.draftContent;
+    const workImages: string[] = editingPost ? [...editingPost.images] : this.draftImages;
 
     const dialog = document.createElement("dialog");
     dialog.className = "bbs-compose-dialog";
@@ -983,8 +1208,8 @@ export class CampusBbsView {
     dialog.innerHTML = `
       <div class="bbs-modal-panel anim-page">
         <div class="bbs-modal-head">
-          <h1 id="bbs-compose-heading" class="bbs-modal-title">发表新主题</h1>
-          <button type="button" id="compose-close-x" class="bbs-modal-close" aria-label="关闭发帖窗口">
+          <h1 id="bbs-compose-heading" class="bbs-modal-title">${isEditing ? "编辑主题" : "发表新主题"}</h1>
+          <button type="button" id="compose-close-x" class="bbs-modal-close" aria-label="关闭窗口">
             ${ICON_CLOSE}
           </button>
         </div>
@@ -994,9 +1219,9 @@ export class CampusBbsView {
             <div class="bbs-field">
               <label for="compose-board">所属版块</label>
               <select id="compose-board" class="bbs-select">
-                <option value="daily" ${this.draftBoard === "daily" ? "selected" : ""}>校园日常</option>
-                <option value="photo" ${this.draftBoard === "photo" ? "selected" : ""}>摄影相册</option>
-                <option value="notice" ${this.draftBoard === "notice" ? "selected" : ""}>公告与建议</option>
+                <option value="daily" ${workBoard === "daily" ? "selected" : ""}>校园日常</option>
+                <option value="photo" ${workBoard === "photo" ? "selected" : ""}>摄影相册</option>
+                <option value="notice" ${workBoard === "notice" ? "selected" : ""}>公告与建议</option>
               </select>
             </div>
 
@@ -1008,7 +1233,7 @@ export class CampusBbsView {
                 type="text"
                 maxlength="80"
                 placeholder="简明扼要地写出主题标题"
-                value="${escapeHtml(this.draftTitle)}"
+                value="${escapeHtml(workTitle)}"
                 autofocus
                 required
               />
@@ -1027,7 +1252,7 @@ export class CampusBbsView {
               maxlength="5000"
               placeholder="支持 Markdown 语法、Emoji 与直接粘贴剪贴板图片…"
               required
-            >${escapeHtml(this.draftContent)}</textarea>
+            >${escapeHtml(workContent)}</textarea>
           </div>
 
           ${buildEmojiDrawerHtml("bbs-compose")}
@@ -1051,10 +1276,14 @@ export class CampusBbsView {
               <span id="upload-status" class="bbs-upload-status"></span>
             </div>
 
-            <label class="bbs-check-label">
-              <input id="compose-anon" type="checkbox" ${this.draftAnonymous ? "checked" : ""} />
-              <span>匿名发帖</span>
-            </label>
+            ${
+              isEditing
+                ? `<span class="bbs-upload-status">${editingPost!.isAnonymous ? "匿名主题" : "实名主题"}</span>`
+                : `<label class="bbs-check-label">
+                    <input id="compose-anon" type="checkbox" ${this.draftAnonymous ? "checked" : ""} />
+                    <span>匿名发帖</span>
+                  </label>`
+            }
           </div>
 
           <div id="album-picker-drawer" class="bbs-album-drawer" hidden></div>
@@ -1062,7 +1291,7 @@ export class CampusBbsView {
 
           <div class="bbs-modal-footer">
             <button type="button" id="compose-cancel" class="nga-ghost-btn">取消</button>
-            <button type="submit" id="compose-submit" class="nga-primary-btn">发布主题</button>
+            <button type="submit" id="compose-submit" class="nga-primary-btn">${isEditing ? "保存修改" : "发布主题"}</button>
           </div>
         </form>
       </div>
@@ -1073,7 +1302,7 @@ export class CampusBbsView {
     const boardEl = dialog.querySelector<HTMLSelectElement>("#compose-board")!;
     const titleEl = dialog.querySelector<HTMLInputElement>("#compose-title")!;
     const contentEl = dialog.querySelector<HTMLTextAreaElement>("#compose-content")!;
-    const anonEl = dialog.querySelector<HTMLInputElement>("#compose-anon")!;
+    const anonEl = dialog.querySelector<HTMLInputElement>("#compose-anon");
     const fileEl = dialog.querySelector<HTMLInputElement>("#compose-file")!;
     const statusEl = dialog.querySelector<HTMLElement>("#upload-status")!;
     const imagesEl = dialog.querySelector<HTMLElement>("#compose-images")!;
@@ -1083,15 +1312,16 @@ export class CampusBbsView {
     bindMdToolbar(dialog, "bbs-compose", contentEl);
 
     const syncDraft = () => {
+      if (isEditing) return;
       this.draftBoard = boardEl.value as BbsBoard;
       this.draftTitle = titleEl.value;
       this.draftContent = contentEl.value;
-      this.draftAnonymous = anonEl.checked;
+      this.draftAnonymous = Boolean(anonEl?.checked);
     };
 
     const renderUploadedTiles = () => {
       imagesEl.innerHTML = "";
-      this.draftImages.forEach((url, idx) => {
+      workImages.forEach((url, idx) => {
         const tile = document.createElement("div");
         tile.className = "bbs-upload-tile";
         tile.innerHTML = `
@@ -1099,7 +1329,7 @@ export class CampusBbsView {
           <button type="button" class="bbs-upload-remove" title="移除" aria-label="移除图片">×</button>
         `;
         tile.querySelector("button")!.addEventListener("click", () => {
-          this.draftImages.splice(idx, 1);
+          workImages.splice(idx, 1);
           renderUploadedTiles();
         });
         imagesEl.appendChild(tile);
@@ -1108,7 +1338,7 @@ export class CampusBbsView {
     renderUploadedTiles();
 
     const uploadSources = async (sources: Array<File | string>) => {
-      const remain = 9 - this.draftImages.length;
+      const remain = 9 - workImages.length;
       if (remain <= 0) {
         this.notify("最多上传 9 张图片");
         return;
@@ -1119,7 +1349,7 @@ export class CampusBbsView {
       for (const src of batch) {
         try {
           const uploaded = await uploadImageToHost(src);
-          this.draftImages.push(uploaded.url);
+          workImages.push(uploaded.url);
           done += 1;
           statusEl.textContent = `已上传 (${done}/${batch.length})`;
           renderUploadedTiles();
@@ -1201,41 +1431,54 @@ export class CampusBbsView {
       e.preventDefault();
       syncDraft();
       errEl.classList.remove("show");
-      const title = this.draftTitle.trim();
-      const content = this.draftContent.trim();
-      if (title.length < 2) {
-        errEl.textContent = "标题至少需要 2 个字符";
+      const nextBoard = boardEl.value as BbsBoard;
+      const title = titleEl.value.trim();
+      const content = contentEl.value.trim();
+      if (title.length < 1) {
+        errEl.textContent = "请填写标题";
         errEl.classList.add("show");
         return;
       }
-      if (content.length < 2) {
-        errEl.textContent = "正文至少需要 2 个字符";
+      if (content.length < 1) {
+        errEl.textContent = "请填写正文";
         errEl.classList.add("show");
         return;
       }
       const submitBtn = dialog.querySelector<HTMLButtonElement>("#compose-submit")!;
       submitBtn.disabled = true;
-      submitBtn.textContent = "发布中…";
+      submitBtn.textContent = isEditing ? "保存中…" : "发布中…";
       try {
-        const res = await createBbsPost({
-          board: this.draftBoard,
-          title,
-          content,
-          images: this.draftImages,
-          isAnonymous: this.draftAnonymous,
-        });
-        this.draftTitle = "";
-        this.draftContent = "";
-        this.draftImages = [];
-        this.draftAnonymous = false;
-        if (dialog.open) dialog.close();
-        this.notify("发布成功");
-        await this.openDetail(res.post.id);
+        if (isEditing && editingPost) {
+          await updateBbsPost(editingPost.id, {
+            board: nextBoard,
+            title,
+            content,
+            images: workImages,
+          });
+          if (dialog.open) dialog.close();
+          this.notify("已保存修改");
+          await this.openDetail(editingPost.id);
+        } else {
+          const res = await createBbsPost({
+            board: nextBoard,
+            title,
+            content,
+            images: workImages,
+            isAnonymous: Boolean(anonEl?.checked),
+          });
+          this.draftTitle = "";
+          this.draftContent = "";
+          this.draftImages = [];
+          this.draftAnonymous = false;
+          if (dialog.open) dialog.close();
+          this.notify("发布成功");
+          await this.openDetail(res.post.id);
+        }
       } catch (err: any) {
-        errEl.textContent = err?.message || "发布失败";
+        errEl.textContent = err?.message || (isEditing ? "保存失败" : "发布失败");
         errEl.classList.add("show");
         submitBtn.disabled = false;
-        submitBtn.textContent = "发布主题";
+        submitBtn.textContent = isEditing ? "保存修改" : "发布主题";
       }
     });
 

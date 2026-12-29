@@ -341,14 +341,15 @@ def _paint_head_faces(atlas: PixelAtlas, spec: YSMCharSpec, skin: dict, hair_pal
         for cx in (2, 3, 4, 5, 10, 11, 12, 13):
             atlas.blend(x0 + cx, y0 + 13, skin["dark_circle"], 0.70)
 
-    # Subtle beauty marks (1 single crisp pixel!)
+    # Subtle beauty marks (1 single crisp pixel; 03_amemiya_nauta uses half-size 512px fine mole below)
     mole_col = (72, 54, 52, 255)
-    if spec.mole == "eye_left":
-        atlas.set(x0 + 13, y0 + 13, mole_col)
-    elif spec.mole in ("lip_left", "mouth_left"):
-        atlas.set(x0 + 10, y0 + 14, mole_col)
-    elif spec.mole == "mouth_right":
-        atlas.set(x0 + 5, y0 + 14, mole_col)
+    if spec.char_id != "03_amemiya_nauta":
+        if spec.mole == "eye_left":
+            atlas.set(x0 + 13, y0 + 13, mole_col)
+        elif spec.mole in ("lip_left", "mouth_left"):
+            atlas.set(x0 + 10, y0 + 14, mole_col)
+        elif spec.mole == "mouth_right":
+            atlas.set(x0 + 5, y0 + 14, mole_col)
 
     # Faint cheek scar (鹤见不由美)
     if spec.scars:
@@ -1036,5 +1037,16 @@ def paint_character_atlas(spec: YSMCharSpec) -> PixelAtlas:
         _paint_teacher_outfit(atlas, spec, skin)
     _paint_legs_and_shoes(atlas, spec, skin)
     _paint_accessories(atlas, spec)
+
+    # Fine half-size beauty mark for 雨宫泣歌 (2x nearest-neighbor upscale -> 1x1 crisp subtle mole = 1/4 area)
+    if spec.char_id == "03_amemiya_nauta" and spec.mole in ("lip_left", "mouth_left"):
+        hx, hy, _, _ = ATLAS_REGIONS["head_front"]
+        hi_img = atlas.img.resize((atlas.w * 2, atlas.h * 2), Image.NEAREST)
+        hi_px = hi_img.load()
+        hi_px[hx * 2 + 20, hy * 2 + 28] = (86, 66, 62, 255)
+        atlas.img = hi_img
+        atlas.w *= 2
+        atlas.h *= 2
+        atlas.px = hi_px
 
     return atlas

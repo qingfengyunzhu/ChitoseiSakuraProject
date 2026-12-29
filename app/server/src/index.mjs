@@ -219,6 +219,9 @@ const VALID_DECOR_ASSETS = new Set([
   "piano",
   "guitar_stand",
   "drum_kit",
+  "bass_stand",
+  "trumpet_stand",
+  "violin_case",
   "book_set",
   "gomoku_board",
   "blackboard_podium",
@@ -715,7 +718,8 @@ function releaseGomokuSeatsForQq(qq) {
 
 /** Phase 4: Active instrument players (qq -> { qq, instrument, roomKey, itemId }) */
 const playerInstruments = new Map();
-const VALID_INSTRUMENTS = new Set(["piano", "guitar", "drum"]);
+const VALID_INSTRUMENTS = new Set(["piano", "guitar", "drum", "bass", "trumpet", "violin"]);
+const MAX_BAND_SLOTS = 10;
 const VALID_CASSETTE_COLORS = new Set([
   "classic_blue",
   "sakura_pink",
@@ -804,7 +808,7 @@ seedBuiltinBandChartIfNeeded();
 function sanitizeBandChartTracks(rawTracks) {
   if (!Array.isArray(rawTracks)) return [];
   const out = [];
-  for (let i = 0; i < Math.min(4, rawTracks.length); i++) {
+  for (let i = 0; i < Math.min(MAX_BAND_SLOTS, rawTracks.length); i++) {
     const t = rawTracks[i];
     if (!t || typeof t !== "object") continue;
     const instrument = VALID_INSTRUMENTS.has(t.instrument) ? t.instrument : "piano";
@@ -879,7 +883,7 @@ function loadBandChartRow(chartId) {
 }
 
 function buildSlotsFromChart(chart) {
-  return (chart?.tracks || []).slice(0, 4).map((t, idx) => ({
+  return (chart?.tracks || []).slice(0, MAX_BAND_SLOTS).map((t, idx) => ({
     slotIndex: idx,
     trackIndex: Number.isInteger(t.trackIndex) ? t.trackIndex : idx,
     trackName: String(t.name || `声部 ${idx + 1}`),
@@ -2239,7 +2243,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (pathname === "/api/band/charts" && req.method === "POST") {
-      const body = await readJsonBody(req, 1024 * 1024);
+      const body = await readJsonBody(req, 2 * 1024 * 1024);
       const title = String(body.title || "").trim().slice(0, 64);
       if (!title) {
         sendJson(res, 400, { error: "请填写曲谱标题" });
@@ -2475,6 +2479,12 @@ const server = http.createServer(async (req, res) => {
       characterById,
       readJsonBody,
       sendJson,
+      notifyUser: (targetQq, payload) => {
+        const target = onlineClients.get(targetQq);
+        if (target && target.ws.readyState === 1) {
+          target.ws.send(JSON.stringify(payload));
+        }
+      },
     });
     if (handledBbs) return;
 
@@ -2587,6 +2597,12 @@ wss.on("connection", (ws, user) => {
       instrumentStates: Array.from(playerInstruments.values()),
       npcs: buildLiveNpcSnapshots(),
       tapeStates: Array.from(activeTapePlaybacks.values()),
+      bbsUnreadCount: (() => {
+        const r = db
+          .prepare("SELECT COUNT(*) AS cnt FROM bbs_notifications WHERE recipient_qq = ? AND is_read = 0")
+          .get(user.qq);
+        return r ? r.cnt : 0;
+      })(),
     }),
   );
 
@@ -2785,7 +2801,7 @@ wss.on("connection", (ws, user) => {
           trackId: wasEmpty ? nextQueue[0] : sharedRadio.trackId,
           positionSec: wasEmpty ? 0 : livePos,
           updatedAt: now,
-          playing: wasEmpty ? Boolean(msg.autoPlay ?? true) : sharedRadio.playing,
+          playing: wasEmpty ? Boolean(msg.autoPlay ?? false) : sharedRadio.playing,
           djNickname: player.nickname,
         });
         return;
@@ -3540,6 +3556,48 @@ wss.on("connection", (ws, user) => {
         if (typeof msg.backingAutoPlay === "boolean") {
           lobby.backingAutoPlay = msg.backingAutoPlay;
         }
+        broadcast({ type: "band_state", roomKey, lobby });
+        return;
+      }
+
+      if (action === "add_slot") {
+        if (lobby.slots.length >= MAX_BAND_SLOTS) {
+          sendBandErr(`单场乐队合奏最多支持 ${MAX_BAND_SLOTS} 人`);
+          return;
+        }
+        const srcIdx = Math.round(Number(msg.slotIndex));
+        const src = lobby.slots[srcIdx] || lobby.slots[0];
+        if (!src) return;
+        lobby.slots.push({
+          slotIndex: lobby.slots.length,
+          trackIndex: src.trackIndex,
+          trackName: src.trackName,
+          instrument: src.instrument,
+          playerQq: null,
+          playerNickname: "",
+          ready: false,
+        });
+        broadcast({ type: "band_state", roomKey, lobby });
+        return;
+      }
+
+      if (action === "remove_slot") {
+        const idx = Math.round(Number(msg.slotIndex));
+        const target = lobby.slots[idx];
+        if (!target) return;
+        if (target.playerQq) {
+          sendBandErr("有人认领的席位不可直接移除");
+          return;
+        }
+        const sameTrackCount = lobby.slots.filter((s) => s.trackIndex === target.trackIndex).length;
+        if (sameTrackCount <= 1) {
+          sendBandErr("每个声部至少保留 1 个席位");
+          return;
+        }
+        lobby.slots.splice(idx, 1);
+        lobby.slots.forEach((s, i) => {
+          s.slotIndex = i;
+        });
         broadcast({ type: "band_state", roomKey, lobby });
         return;
       }

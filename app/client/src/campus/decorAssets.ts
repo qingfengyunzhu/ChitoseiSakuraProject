@@ -58,7 +58,7 @@ export interface DecorAssetSpec {
   /** Local collision AABBs (if omitted for floor items, auto-derived from footprint) */
   colliders?: DecorBoxDef[];
   /** Optional interactive action kind triggered by [E] */
-  actionKind?: "pc_bbs" | "book_guestbook" | "gomoku" | "blackboard" | "instrument_piano" | "instrument_guitar" | "instrument_drum" | "cassette_recorder";
+  actionKind?: "pc_bbs" | "book_guestbook" | "gomoku" | "blackboard" | "instrument_piano" | "instrument_guitar" | "instrument_drum" | "instrument_bass" | "instrument_trumpet" | "instrument_violin" | "cassette_recorder";
   actionLabel?: string;
   /** Local position of [E] interact trigger (defaults to 0, 0) */
   actionLocalPos?: [number, number];
@@ -332,6 +332,47 @@ export const DECOR_ASSET_CATALOG: DecorAssetSpec[] = [
     actionLabel: "敲击架子鼓",
     actionLocalPos: [0, 0.28],
     hint: "爵士架子鼓与鼓凳：按 R 坐鼓凳，按 E 进入打击乐演奏",
+  },
+  {
+    id: "bass_stand",
+    name: "贝斯",
+    category: "instrument",
+    categoryLabel: "乐器",
+    icon: "🎸",
+    spanX: 1,
+    spanZ: 1,
+    placement: "floor",
+    colliders: [{ minX: -0.22, maxX: 0.22, minZ: -0.22, maxZ: 0.22 }],
+    actionKind: "instrument_bass",
+    actionLabel: "拿起贝斯弹奏",
+    hint: "落地电贝斯与琴架：按 E 拿起贝斯进入演奏",
+  },
+  {
+    id: "trumpet_stand",
+    name: "小号",
+    category: "instrument",
+    categoryLabel: "乐器",
+    icon: "🎺",
+    spanX: 1,
+    spanZ: 1,
+    placement: "floor",
+    colliders: [{ minX: -0.20, maxX: 0.20, minZ: -0.20, maxZ: 0.20 }],
+    actionKind: "instrument_trumpet",
+    actionLabel: "拿起小号吹奏",
+    hint: "落地小号支架：按 E 拿起小号进入吹奏",
+  },
+  {
+    id: "violin_case",
+    name: "小提琴",
+    category: "instrument",
+    categoryLabel: "乐器",
+    icon: "🎻",
+    spanX: 1,
+    spanZ: 1,
+    placement: "any_desk",
+    actionKind: "instrument_violin",
+    actionLabel: "取出小提琴演奏",
+    hint: "须放在课桌或任意桌面上，按 E 取出小提琴与琴弓演奏",
   },
   {
     id: "cassette_recorder",
@@ -711,6 +752,72 @@ export function buildDecorAssetMesh(assetId: DecorAssetId): THREE.Group {
       break;
     }
 
+    case "bass_stand": {
+      // A-frame metal stand (identical floor footprint to guitar_stand)
+      addBox(g, 0.36, 0.03, 0.30, 0, 0.015, 0, m.metalDark);
+      addBox(g, 0.03, 0.64, 0.03, -0.14, 0.33, -0.06, m.metalDark);
+      addBox(g, 0.03, 0.64, 0.03, 0.14, 0.33, -0.06, m.metalDark);
+      addBox(g, 0.03, 0.60, 0.03, 0, 0.31, -0.14, m.metalDark);
+      // Sleek dark-blue electric bass resting on stand
+      const bass = new THREE.Group();
+      bass.name = "Decor_HandheldInstrumentGroup";
+      bass.position.set(0, 0.10, 0.02);
+      bass.rotation.x = -0.15;
+      addBox(bass, 0.30, 0.38, 0.055, 0, 0.24, 0, m.bookBlue);
+      addBox(bass, 0.19, 0.22, 0.06, 0.02, 0.22, 0.004, m.paper); // pickguard
+      addBox(bass, 0.09, 0.035, 0.065, 0, 0.24, 0.005, m.screen); // pickup
+      addBox(bass, 0.05, 0.64, 0.028, 0, 0.74, 0, m.woodLight); // longer bass neck
+      addBox(bass, 0.075, 0.15, 0.025, 0.01, 1.11, 0, m.bookBlue); // headstock
+      g.add(bass);
+      break;
+    }
+
+    case "trumpet_stand": {
+      // Floor tripod stand with upright center peg
+      for (const ang of [0, (Math.PI * 2) / 3, (Math.PI * 4) / 3]) {
+        const leg = new THREE.Mesh(getPooledBoxGeo(0.028, 0.024, 0.26), m.metalDark);
+        leg.position.set(Math.sin(ang) * 0.11, 0.025, Math.cos(ang) * 0.11);
+        leg.rotation.y = ang;
+        g.add(leg);
+      }
+      addCyl(g, 0.022, 0.028, 0.62, 0, 0.32, 0, m.metalDark, 10);
+      addCyl(g, 0.05, 0.02, 0.14, 0, 0.68, 0, m.screen, 12);
+      // Brass trumpet resting bell-down on the floor stand
+      const trumpet = new THREE.Group();
+      trumpet.name = "Decor_HandheldInstrumentGroup";
+      trumpet.position.set(0, 0.64, 0);
+      addCyl(trumpet, 0.024, 0.078, 0.20, 0, 0.08, 0, m.brass, 14); // bell flare
+      addCyl(trumpet, 0.014, 0.014, 0.34, 0, 0.31, 0, m.brass, 10); // main tube
+      addCyl(trumpet, 0.011, 0.011, 0.24, 0.048, 0.28, 0, m.brass, 10); // loop tube
+      addBox(trumpet, 0.052, 0.08, 0.026, 0.022, 0.28, 0, m.brass); // 3 valves block
+      addCyl(trumpet, 0.016, 0.008, 0.04, 0.048, 0.43, 0, m.metalSteel, 10); // mouthpiece
+      g.add(trumpet);
+      break;
+    }
+
+    case "violin_case": {
+      // Open hard-shell violin case resting on desk (red velvet lining + angled open lid)
+      addBox(g, 0.56, 0.055, 0.23, 0, 0.028, 0, m.screen);
+      addBox(g, 0.52, 0.018, 0.19, 0, 0.056, 0, m.fabric); // plush interior
+      // Open lid leaning slightly backward (-Z)
+      const lid = new THREE.Group();
+      lid.position.set(0, 0.055, -0.11);
+      lid.rotation.x = -1.18;
+      addBox(lid, 0.56, 0.032, 0.22, 0, 0.016, 0.11, m.screen);
+      addBox(lid, 0.52, 0.012, 0.18, 0, 0.002, 0.11, m.fabric);
+      g.add(lid);
+      // Violin + bow nestled inside the case (hidden while picked up)
+      const violin = new THREE.Group();
+      violin.name = "Decor_HandheldInstrumentGroup";
+      violin.position.set(0, 0.072, 0);
+      addCyl(violin, 0.072, 0.072, 0.028, -0.11, 0.012, 0, m.guitarSunburst, 12);
+      addCyl(violin, 0.056, 0.056, 0.028, 0.0, 0.012, 0, m.guitarSunburst, 12);
+      addBox(violin, 0.18, 0.016, 0.024, 0.13, 0.016, 0, m.woodDark); // fingerboard & neck
+      addBox(violin, 0.44, 0.008, 0.008, 0.0, 0.024, 0.068, m.woodLight); // bow
+      g.add(violin);
+      break;
+    }
+
     case "cassette_recorder": {
       // Retro tabletop boombox / cassette deck facing +Z
       addBox(g, 0.42, 0.19, 0.14, 0, 0.105, 0, m.metalDark);
@@ -782,5 +889,63 @@ export function buildHeldGuitarMesh(): THREE.Group {
   addBox(body, 0.035, 0.42, 0.012, 0.06, 0.12, -0.05, m.fabric);
 
   root.add(body);
+  return root;
+}
+
+/** Held electric bass mesh attached to character torso. */
+export function buildHeldBassMesh(): THREE.Group {
+  const m = getMats();
+  const root = new THREE.Group();
+  root.name = "Avatar_HeldBass";
+
+  const body = new THREE.Group();
+  body.rotation.set(0.08, 0.18, -1.04);
+  body.position.set(-0.08, -0.04, 0);
+
+  addBox(body, 0.28, 0.36, 0.055, 0, -0.10, 0, m.bookBlue);
+  addBox(body, 0.17, 0.20, 0.06, 0.02, -0.12, 0.004, m.paper);
+  addBox(body, 0.085, 0.03, 0.065, 0, -0.08, 0.005, m.screen);
+  addBox(body, 0.048, 0.62, 0.026, 0, 0.40, 0, m.woodLight);
+  addBox(body, 0.072, 0.14, 0.024, 0.01, 0.76, 0, m.bookBlue);
+  addBox(body, 0.036, 0.42, 0.012, 0.06, 0.12, -0.05, m.fabric);
+
+  root.add(body);
+  return root;
+}
+
+/** Held brass trumpet raised forward at mouth level. */
+export function buildHeldTrumpetMesh(): THREE.Group {
+  const m = getMats();
+  const root = new THREE.Group();
+  root.name = "Avatar_HeldTrumpet";
+
+  const t = new THREE.Group();
+  // Point along +Z away from character face
+  t.position.set(0, 0.36, 0.16);
+  t.rotation.x = Math.PI / 2 - 0.12;
+  addCyl(t, 0.015, 0.008, 0.045, 0, -0.16, 0, m.metalSteel, 10); // mouthpiece near lips
+  addCyl(t, 0.013, 0.013, 0.34, 0, 0.02, 0, m.brass, 10);
+  addCyl(t, 0.011, 0.011, 0.22, 0.045, 0.04, 0, m.brass, 10);
+  addBox(t, 0.048, 0.075, 0.024, 0.022, 0.04, 0, m.brass); // valve casing
+  addCyl(t, 0.072, 0.022, 0.18, 0, 0.25, 0, m.brass, 14); // bell flare
+  root.add(t);
+  return root;
+}
+
+/** Held violin resting on left shoulder with bow across strings. */
+export function buildHeldViolinMesh(): THREE.Group {
+  const m = getMats();
+  const root = new THREE.Group();
+  root.name = "Avatar_HeldViolin";
+
+  const v = new THREE.Group();
+  v.position.set(-0.14, 0.28, 0.14);
+  v.rotation.set(0.28, 0.42, -0.35);
+  addCyl(v, 0.075, 0.075, 0.032, 0, 0, -0.06, m.guitarSunburst, 12);
+  addCyl(v, 0.058, 0.058, 0.032, 0, 0, 0.06, m.guitarSunburst, 12);
+  addBox(v, 0.026, 0.018, 0.22, 0, 0.018, 0.18, m.woodDark);
+  // Bow resting crosswise
+  addBox(v, 0.46, 0.008, 0.008, 0.08, 0.035, 0.03, m.woodLight);
+  root.add(v);
   return root;
 }

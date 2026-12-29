@@ -19,6 +19,9 @@ export type InteractKind =
   | "instrument_piano"
   | "instrument_guitar"
   | "instrument_drum"
+  | "instrument_bass"
+  | "instrument_trumpet"
+  | "instrument_violin"
   | "cassette_recorder";
 
 export interface CampusInteractSpot {

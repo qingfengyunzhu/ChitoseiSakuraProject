@@ -108,6 +108,7 @@ function formatPostRow(row, currentUser, likedPostIds, avatarByQq) {
     likedByMe: likedPostIds.has(row.id),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    editedAt: row.edited_at || null,
   };
 }
 
@@ -152,7 +153,86 @@ export async function handleBbsAndUploadRoutes({
   characterById,
   readJsonBody,
   sendJson,
+  notifyUser,
 }) {
+  const getUnreadNotifCount = (qq) => {
+    const r = db
+      .prepare("SELECT COUNT(*) AS cnt FROM bbs_notifications WHERE recipient_qq = ? AND is_read = 0")
+      .get(qq);
+    return r ? r.cnt : 0;
+  };
+
+  const pushBbsNotification = ({
+    recipientQq,
+    actorQq,
+    actorName,
+    isAnonymous = false,
+    kind,
+    postId,
+    postTitle,
+    excerpt = "",
+  }) => {
+    if (!recipientQq || recipientQq === actorQq) return;
+    const now = Date.now();
+    const safeActor = isAnonymous ? "千岁樱匿名同学" : String(actorName || "同学").slice(0, 48);
+    const safeTitle = String(postTitle || "").slice(0, 80);
+    const safeExcerpt = String(excerpt || "").replace(/\s+/g, " ").trim().slice(0, 80);
+    let notifId = 0;
+
+    if (kind === "like") {
+      const existing = db
+        .prepare(
+          "SELECT id FROM bbs_notifications WHERE recipient_qq = ? AND actor_qq = ? AND post_id = ? AND kind = 'like'",
+        )
+        .get(recipientQq, actorQq, postId);
+      if (existing) {
+        db.prepare(
+          "UPDATE bbs_notifications SET actor_name = ?, post_title = ?, is_read = 0, created_at = ? WHERE id = ?",
+        ).run(safeActor, safeTitle, now, existing.id);
+        notifId = existing.id;
+      }
+    }
+    if (!notifId) {
+      const info = db
+        .prepare(
+          `
+          INSERT INTO bbs_notifications (
+            recipient_qq, actor_qq, actor_name, is_anonymous, kind,
+            post_id, post_title, excerpt, is_read, created_at
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+        `,
+        )
+        .run(
+          recipientQq,
+          isAnonymous ? "" : actorQq,
+          safeActor,
+          isAnonymous ? 1 : 0,
+          kind,
+          postId,
+          safeTitle,
+          safeExcerpt,
+          now,
+        );
+      notifId = Number(info.lastInsertRowid);
+    }
+
+    const unreadCount = getUnreadNotifCount(recipientQq);
+    notifyUser?.(recipientQq, {
+      type: "bbs_notification",
+      unreadCount,
+      notification: {
+        id: notifId,
+        kind,
+        actorName: safeActor,
+        isAnonymous: Boolean(isAnonymous),
+        postId,
+        postTitle: safeTitle,
+        excerpt: safeExcerpt,
+        isRead: false,
+        createdAt: now,
+      },
+    });
+  };
   // =========================================================================
   // 1. Private Image Host: Upload & Authenticated Retrieval
   // =========================================================================
@@ -367,6 +447,63 @@ export async function handleBbsAndUploadRoutes({
       return true;
     }
 
+    if (req.method === "PUT") {
+      // Strictly author-only edit (admins cannot edit others' posts)
+      if (postRow.author_qq !== user.qq) {
+        sendJson(res, 403, { error: "仅原作者可修改帖子内容" });
+        return true;
+      }
+      const body = await readJsonBody(req, 128 * 1024);
+      const board = VALID_BOARDS.has(body.board) ? body.board : postRow.board;
+      const title = String(body.title ?? "").trim();
+      const content = String(body.content ?? "").trim();
+      const images = Array.isArray(body.images)
+        ? sanitizeImageUrls(body.images, MAX_POST_IMAGES)
+        : (() => {
+            try {
+              return JSON.parse(postRow.images_json || "[]");
+            } catch {
+              return [];
+            }
+          })();
+
+      if (title.length < 1 || title.length > 80) {
+        sendJson(res, 400, { error: "标题长度需为 1–80 个字符" });
+        return true;
+      }
+      if (content.length < 1 || content.length > 5000) {
+        sendJson(res, 400, { error: "正文长度需为 1–5000 个字符" });
+        return true;
+      }
+
+      const now = Date.now();
+      db.prepare(
+        `
+        UPDATE bbs_posts
+        SET board = ?, title = ?, content = ?, images_json = ?, updated_at = ?, edited_at = ?
+        WHERE id = ?
+      `,
+      ).run(board, title, content, JSON.stringify(images), now, now, postId);
+
+      const updated = db
+        .prepare("SELECT * FROM bbs_posts WHERE id = ?")
+        .get(postId);
+      const liked = db
+        .prepare("SELECT 1 FROM bbs_likes WHERE post_id = ? AND qq = ?")
+        .get(postId, user.qq);
+      const avatarByQq = buildAuthorAvatarMap(db);
+      sendJson(res, 200, {
+        ok: true,
+        post: formatPostRow(
+          updated,
+          user,
+          new Set(liked ? [postId] : []),
+          avatarByQq,
+        ),
+      });
+      return true;
+    }
+
     if (req.method === "DELETE") {
       if (postRow.author_qq !== user.qq && user.role !== "admin") {
         sendJson(res, 403, { error: "无权删除他人帖子" });
@@ -382,7 +519,7 @@ export async function handleBbsAndUploadRoutes({
   if (likeMatch && req.method === "POST") {
     const postId = Number(likeMatch[1]);
     const postRow = db
-      .prepare("SELECT id, like_count FROM bbs_posts WHERE id = ?")
+      .prepare("SELECT id, author_qq, title, like_count FROM bbs_posts WHERE id = ?")
       .get(postId);
     if (!postRow) {
       sendJson(res, 404, { error: "帖子不存在" });
@@ -411,6 +548,15 @@ export async function handleBbsAndUploadRoutes({
         "UPDATE bbs_posts SET like_count = like_count + 1 WHERE id = ?",
       ).run(postId);
       liked = true;
+      pushBbsNotification({
+        recipientQq: postRow.author_qq,
+        actorQq: user.qq,
+        actorName: user.nickname,
+        isAnonymous: false,
+        kind: "like",
+        postId,
+        postTitle: postRow.title,
+      });
     }
 
     const updated = db
@@ -462,7 +608,7 @@ export async function handleBbsAndUploadRoutes({
   if (repliesPostMatch && req.method === "POST") {
     const postId = Number(repliesPostMatch[1]);
     const postRow = db
-      .prepare("SELECT id FROM bbs_posts WHERE id = ?")
+      .prepare("SELECT id, author_qq, title FROM bbs_posts WHERE id = ?")
       .get(postId);
     if (!postRow) {
       sendJson(res, 404, { error: "帖子不存在" });
@@ -503,6 +649,17 @@ export async function handleBbsAndUploadRoutes({
       "UPDATE bbs_posts SET reply_count = reply_count + 1, updated_at = ? WHERE id = ?",
     ).run(now, postId);
 
+    pushBbsNotification({
+      recipientQq: postRow.author_qq,
+      actorQq: user.qq,
+      actorName: user.nickname,
+      isAnonymous,
+      kind: "reply",
+      postId,
+      postTitle: postRow.title,
+      excerpt: content,
+    });
+
     const created = db
       .prepare("SELECT * FROM bbs_replies WHERE id = ?")
       .get(resIns.lastInsertRowid);
@@ -533,6 +690,60 @@ export async function handleBbsAndUploadRoutes({
       "UPDATE bbs_posts SET reply_count = MAX(0, reply_count - 1) WHERE id = ?",
     ).run(replyRow.post_id);
     sendJson(res, 200, { ok: true });
+    return true;
+  }
+
+  // =========================================================================
+  // 3b. BBS Notifications (Replies & Likes on User's Own Posts)
+  // =========================================================================
+  if (pathname === "/api/bbs/notifications" && req.method === "GET") {
+    const rows = db
+      .prepare(
+        `
+        SELECT id, kind, actor_name, is_anonymous, post_id, post_title, excerpt, is_read, created_at
+        FROM bbs_notifications
+        WHERE recipient_qq = ?
+        ORDER BY is_read ASC, created_at DESC, id DESC
+        LIMIT 50
+      `,
+      )
+      .all(user.qq);
+    const unreadCount = getUnreadNotifCount(user.qq);
+    sendJson(res, 200, {
+      unreadCount,
+      notifications: rows.map((r) => ({
+        id: r.id,
+        kind: r.kind,
+        actorName: r.is_anonymous ? "千岁樱匿名同学" : r.actor_name,
+        isAnonymous: Boolean(r.is_anonymous),
+        postId: r.post_id,
+        postTitle: r.post_title,
+        excerpt: r.excerpt || "",
+        isRead: Boolean(r.is_read),
+        createdAt: r.created_at,
+      })),
+    });
+    return true;
+  }
+
+  if (pathname === "/api/bbs/notifications/read" && req.method === "POST") {
+    const body = await readJsonBody(req, 16 * 1024);
+    const ids = Array.isArray(body.ids)
+      ? body.ids.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)
+      : [];
+    if (ids.length > 0) {
+      const stmt = db.prepare(
+        "UPDATE bbs_notifications SET is_read = 1 WHERE recipient_qq = ? AND id = ?",
+      );
+      for (const id of ids.slice(0, 100)) {
+        stmt.run(user.qq, id);
+      }
+    } else {
+      db.prepare(
+        "UPDATE bbs_notifications SET is_read = 1 WHERE recipient_qq = ? AND is_read = 0",
+      ).run(user.qq);
+    }
+    sendJson(res, 200, { ok: true, unreadCount: getUnreadNotifCount(user.qq) });
     return true;
   }
 

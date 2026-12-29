@@ -1,5 +1,8 @@
 import type { RadioState, RadioTrackInfo } from "../types";
 
+const RADIO_VOL_STORAGE_KEY = "chitosei_radio_vol_v1";
+const RADIO_MUTED_STORAGE_KEY = "chitosei_radio_muted_v1";
+
 /**
  * Cloudflare R2 Campus Radio Player (2F 放送室).
  * - Streams real album tracks hosted on Cloudflare R2 (`audioUrl`)
@@ -26,6 +29,18 @@ export class CampusRadioEngine {
   private onTrackEnded?: (index: number, trackId: string) => void;
   private onDurationDiscovered?: (trackId: string, durationSec: number) => void;
   private lastReportedEndedKey = "";
+
+  constructor() {
+    try {
+      const savedVol = Number(localStorage.getItem(RADIO_VOL_STORAGE_KEY));
+      if (Number.isFinite(savedVol) && savedVol >= 0 && savedVol <= 1) {
+        this.volume = savedVol;
+      }
+      this.muted = localStorage.getItem(RADIO_MUTED_STORAGE_KEY) === "1";
+    } catch {
+      // ignore storage errors
+    }
+  }
 
   setListeners(opts: {
     onStateChange?: () => void;
@@ -110,6 +125,11 @@ export class CampusRadioEngine {
 
   setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
+    try {
+      localStorage.setItem(RADIO_VOL_STORAGE_KEY, String(this.volume));
+    } catch {
+      // ignore
+    }
     if (this.streamAudio) {
       this.streamAudio.volume = this.muted ? 0 : this.volume;
       this.streamAudio.muted = this.muted;
@@ -118,7 +138,15 @@ export class CampusRadioEngine {
 
   setMuted(muted: boolean): void {
     this.muted = muted;
-    this.setVolume(this.volume);
+    try {
+      localStorage.setItem(RADIO_MUTED_STORAGE_KEY, muted ? "1" : "0");
+    } catch {
+      // ignore
+    }
+    if (this.streamAudio) {
+      this.streamAudio.volume = this.muted ? 0 : this.volume;
+      this.streamAudio.muted = this.muted;
+    }
   }
 
   isMuted(): boolean {

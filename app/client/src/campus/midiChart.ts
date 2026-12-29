@@ -39,6 +39,24 @@ export function mapMidiToGuitarNote(midi: number): { noteId: string; mappedMidi:
   return { noteId: `gn${bestIdx}`, mappedMidi: snapped, freq: midiToFreq(snapped) };
 }
 
+export function mapMidiToBassNote(midi: number): { noteId: string; mappedMidi: number; freq: number } {
+  let m = midi;
+  while (m < 36) m += 12;
+  while (m > 60) m -= 12;
+  const rel = m - 36;
+  let bestIdx = 0;
+  let bestDiff = 99;
+  for (let i = 0; i < GUITAR_SEMITONES.length; i++) {
+    const diff = Math.abs(GUITAR_SEMITONES[i] - rel);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      bestIdx = i;
+    }
+  }
+  const snapped = 36 + GUITAR_SEMITONES[bestIdx];
+  return { noteId: `bn${bestIdx}`, mappedMidi: snapped, freq: midiToFreq(snapped) };
+}
+
 /** Maps General MIDI Channel 10 percussion notes to our 9 drum pads */
 export function mapMidiToDrumPad(midi: number): string {
   if (midi === 35 || midi === 36) return "kick";
@@ -55,9 +73,21 @@ export function mapMidiToDrumPad(midi: number): string {
 
 function guessInstrumentFromGm(program: number, isDrumChannel: boolean): InstrumentKind {
   if (isDrumChannel) return "drum";
-  if (program >= 24 && program <= 39) return "guitar";
+  if (program >= 32 && program <= 39) return "bass";
+  if (program >= 24 && program <= 31) return "guitar";
+  if (program >= 56 && program <= 63) return "trumpet";
+  if (program >= 40 && program <= 51) return "violin";
   return "piano";
 }
+
+const INST_ZH_LABEL: Record<InstrumentKind, string> = {
+  piano: "钢琴",
+  guitar: "吉他",
+  drum: "鼓组",
+  bass: "贝斯",
+  trumpet: "小号",
+  violin: "小提琴",
+};
 
 interface RawNoteTick {
   startTick: number;
@@ -285,8 +315,8 @@ export function parseMidiArrayBuffer(
   const convertedTracks: BandChartTrack[] = [];
   let maxDurationMs = 0;
 
-  // Keep up to 4 richest tracks (preferring distinct instruments)
-  const sortedRaw = [...rawTracks].sort((a, b) => b.notes.length - a.notes.length).slice(0, 4);
+  // Keep up to 10 richest tracks for large ensemble support (1–10 players)
+  const sortedRaw = [...rawTracks].sort((a, b) => b.notes.length - a.notes.length).slice(0, 10);
   sortedRaw.forEach((tr, idx) => {
     const inst = guessInstrumentFromGm(tr.program, tr.hasDrumNotes);
     const mappedNotes: BandChartNote[] = [];
@@ -312,6 +342,11 @@ export function parseMidiArrayBuffer(
         noteId = g.noteId;
         midi = g.mappedMidi;
         freq = g.freq;
+      } else if (inst === "bass") {
+        const b = mapMidiToBassNote(rn.midi);
+        noteId = b.noteId;
+        midi = b.mappedMidi;
+        freq = b.freq;
       } else {
         const p = mapMidiToPianoKey(rn.midi);
         noteId = p.noteId;
@@ -343,7 +378,7 @@ export function parseMidiArrayBuffer(
     }
 
     if (mappedNotes.length > 0) {
-      const instLabel = inst === "piano" ? "钢琴" : inst === "guitar" ? "吉他" : "鼓组";
+      const instLabel = INST_ZH_LABEL[inst];
       convertedTracks.push({
         trackIndex: idx,
         name: tr.name ? `${tr.name.slice(0, 24)} (${instLabel})` : `声部 ${idx + 1} · ${instLabel}`,
@@ -380,11 +415,15 @@ export function remapChartTrackInstrument(
       const g = mapMidiToGuitarNote(n.midi);
       return { ...n, noteId: g.noteId, midi: g.mappedMidi, freq: g.freq };
     }
+    if (nextInstrument === "bass") {
+      const b = mapMidiToBassNote(n.midi);
+      return { ...n, noteId: b.noteId, midi: b.mappedMidi, freq: b.freq };
+    }
     const p = mapMidiToPianoKey(n.midi);
     return { ...n, noteId: p.noteId, midi: p.mappedMidi, freq: p.freq };
   });
-  const baseName = track.name.replace(/\s*\((钢琴|吉他|鼓组)\)\s*$/, "");
-  const instLabel = nextInstrument === "piano" ? "钢琴" : nextInstrument === "guitar" ? "吉他" : "鼓组";
+  const baseName = track.name.replace(/\s*\((钢琴|吉他|鼓组|贝斯|小号|小提琴)\)\s*$/, "");
+  const instLabel = INST_ZH_LABEL[nextInstrument];
   return {
     ...track,
     instrument: nextInstrument,
