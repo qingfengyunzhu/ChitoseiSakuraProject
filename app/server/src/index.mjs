@@ -6,6 +6,13 @@ import { WebSocketServer } from "ws";
 
 import { handleBbsAndUploadRoutes } from "./bbs.mjs";
 import {
+  getPartySummary,
+  handlePartyHttpRoutes,
+  initPartyModule,
+  stopPartyHeartbeat,
+  tryHandlePartyUpgrade,
+} from "./clubs/party.mjs";
+import {
   VALID_ACTIONS,
   VALID_EXPRESSIONS,
   createSession,
@@ -38,6 +45,7 @@ const db = openDatabase(process.env.CAMPUS_DB_PATH || undefined);
 const seeded = seedWhitelistIfNeeded(db);
 const characterCatalog = loadCharacterCatalog();
 const characterById = new Map(characterCatalog.map((c) => [c.charId, c]));
+initPartyModule(db, characterById);
 
 // Simple in-memory IP login rate limiter: max 5 failures per 5 min -> 15 min lock
 const loginAttempts = new Map();
@@ -177,7 +185,18 @@ const STATIC_MIME = {
 
 function tryServeBuiltBbsStatic(res, pathname) {
   if (!fs.existsSync(CLIENT_DIST_DIR)) return false;
-  let rel = pathname === "/" || pathname === "/bbs" || pathname === "/bbs/" ? "bbs.html" : pathname.replace(/^\/+/, "");
+  const isPortalRoute =
+    pathname === "/" ||
+    pathname === "/bbs" ||
+    pathname === "/bbs/" ||
+    pathname === "/clubs" ||
+    pathname === "/clubs/" ||
+    (pathname.startsWith("/clubs/") && !pathname.includes(".")) ||
+    pathname === "/party" ||
+    pathname === "/party/" ||
+    pathname === "/chatroom" ||
+    pathname === "/chatroom/";
+  const rel = isPortalRoute ? "bbs.html" : pathname.replace(/^\/+/, "");
   const full = path.resolve(CLIENT_DIST_DIR, rel);
   if (!full.startsWith(CLIENT_DIST_DIR)) return false;
   if (!fs.existsSync(full) || !fs.statSync(full).isFile()) return false;
@@ -2488,6 +2507,27 @@ const server = http.createServer(async (req, res) => {
     });
     if (handledBbs) return;
 
+    if (pathname === "/api/clubs/summary" && req.method === "GET") {
+      sendJson(res, 200, {
+        clubs: {
+          party: getPartySummary(),
+        },
+      });
+      return;
+    }
+
+    const handledParty = await handlePartyHttpRoutes({
+      req,
+      res,
+      pathname,
+      user,
+      db,
+      characterById,
+      readJsonBody,
+      sendJson,
+    });
+    if (handledParty) return;
+
     sendJson(res, 404, { error: "Not Found" });
   } catch (err) {
     if (err.message === "INVALID_JSON") {
@@ -2510,6 +2550,20 @@ const wss = new WebSocketServer({ noServer: true });
 
 server.on("upgrade", (req, socket, head) => {
   const urlObj = new URL(req.url || "/", `http://${req.headers.host || "localhost"}`);
+  if (
+    tryHandlePartyUpgrade({
+      req,
+      socket,
+      head,
+      urlObj,
+      extractBearerToken,
+      getUserByToken,
+      db,
+      characterById,
+    })
+  ) {
+    return;
+  }
   if (urlObj.pathname !== "/ws") {
     socket.write("HTTP/1.1 404 Not Found\r\n\r\n");
     socket.destroy();
@@ -3749,6 +3803,7 @@ const heartbeat = setInterval(() => {
 server.on("close", () => {
   clearInterval(heartbeat);
   clearInterval(radioLoopTimer);
+  stopPartyHeartbeat();
 });
 
 server.listen(PORT, HOST, () => {

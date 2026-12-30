@@ -2002,8 +2002,81 @@
 :root[data-ui-theme="sakura"] .radio-album-shelf,
 :root[data-ui-theme="sakura"] .radio-queue-panel,
 :root[data-ui-theme="sakura"] .radio-player-footer,
-:root[data-ui-theme="sakura"] .emoji-inline-drawer {
+:root[data-ui-theme="sakura"] .emoji-inline-drawer,
+:root[data-ui-theme="sakura"] .clubs-card,
+:root[data-ui-theme="sakura"] .clubs-card-icon,
+:root[data-ui-theme="sakura"] .party-topbar,
+:root[data-ui-theme="sakura"] .party-panel,
+:root[data-ui-theme="sakura"] .party-sub-card,
+:root[data-ui-theme="sakura"] .party-dice-result,
+:root[data-ui-theme="sakura"] .party-vote-card,
+:root[data-ui-theme="sakura"] .party-q-row,
+:root[data-ui-theme="sakura"] .party-msg-bubble {
   border-radius: 10px;
+}
+
+/* ==================== Sakura Club Sites & Tea Party Overrides ==================== */
+:root[data-ui-theme="sakura"] {
+  --party-yes: #235749;
+  --party-yes-bg: rgba(35, 87, 73, 0.12);
+  --party-no: #aa6866;
+  --party-no-bg: rgba(170, 104, 102, 0.14);
+  --party-neutral: #63716a;
+  --party-neutral-bg: rgba(99, 113, 106, 0.12);
+}
+
+:root[data-ui-theme="sakura"].dark {
+  --party-yes: #86c5ac;
+  --party-yes-bg: rgba(134, 197, 172, 0.15);
+  --party-no: #e0aca4;
+  --party-no-bg: rgba(224, 172, 164, 0.16);
+  --party-neutral: #a9b9b1;
+  --party-neutral-bg: rgba(169, 185, 177, 0.14);
+}
+
+:root[data-ui-theme="sakura"] .clubs-card {
+  border-width: 1px;
+  border-top-width: 3px;
+  border-top-color: var(--sk-brass);
+  box-shadow: var(--sk-glow);
+}
+
+:root[data-ui-theme="sakura"] .clubs-card-title,
+:root[data-ui-theme="sakura"] .party-title {
+  font-family: var(--sk-display);
+  letter-spacing: 0.02em;
+}
+
+:root[data-ui-theme="sakura"] .clubs-live-pill.online {
+  color: var(--sk-forest);
+  border-color: color-mix(in srgb, var(--sk-forest) 40%, transparent);
+  background: color-mix(in srgb, var(--sk-forest) 10%, transparent);
+}
+
+:root[data-ui-theme="sakura"].dark .clubs-live-pill.online {
+  color: var(--sk-accent);
+}
+
+:root[data-ui-theme="sakura"] .clubs-live-pill.online .clubs-live-dot {
+  background: var(--sk-forest);
+}
+
+:root[data-ui-theme="sakura"].dark .clubs-live-pill.online .clubs-live-dot {
+  background: var(--sk-accent);
+}
+
+:root[data-ui-theme="sakura"] .party-topbar,
+:root[data-ui-theme="sakura"] .party-panel {
+  border-width: 1px;
+  box-shadow: var(--sk-glow);
+}
+
+:root[data-ui-theme="sakura"] .party-msg-bubble {
+  border-width: 1px;
+}
+
+:root[data-ui-theme="sakura"].sakura-still .clubs-card {
+  transition: none;
 }
 
 

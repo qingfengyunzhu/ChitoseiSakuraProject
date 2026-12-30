@@ -35,6 +35,7 @@
 node --check app/server/src/db.mjs
 node --check app/server/src/index.mjs
 node --check app/server/src/bbs.mjs
+node --check app/server/src/clubs/party.mjs
 
 # 2. 客户端 TypeScript 全量类型检查 + Vite 生产构建
 npm --prefix app/client run build
@@ -119,3 +120,13 @@ D:\Blender5.3\blender.exe --background --python-exit-code 1 --python app\tools\b
 2. 在 [main.ts](./app/client/src/main.ts) 与 [bbs-entry.ts](./app/client/src/bbs-entry.ts) 顶部导入该 CSS 文件。
 3. 在 [themeManager.ts](./app/client/src/ui/themeManager.ts) 扩展 `UiThemeId`、`normalizeUiTheme()` 与 `UI_THEME_PRESETS`（填写中英文名、简介与浅/深 4 色色卡）。
 4. 运行 `npm --prefix app/client run build` 并在登录页、门户顶栏主题浮层、手机设置及横屏视口下核对浅/深模式显示效果。
+
+---
+
+## 六、接入新的「社团网站」小应用
+
+网页门户（`bbs.html`）的 **「社团网站」** 页签采用卡片式插件大厅设计，面向无需下载 3D 客户端即可游玩的纯网页互动项目（共享 QQ 白名单登录态、图床与双主题变量）：
+
+1. **前端模块**：在 `app/client/src/portal/clubs/<appId>/` 下编写独立组件（实现 `dispose()` 清理定时器与 WS 连接），并在 [registry.ts](./app/client/src/portal/clubs/registry.ts) 的 `CLUB_APPS` 中登记卡片元数据、社团标签、直达别名与按需动态 `import()` 挂载函数。
+2. **后端路由（如需）**：在 `app/server/src/clubs/<appId>.mjs` 中实现独立路由与 `/ws?channel=<appId>` 通道，并在 [index.mjs](./app/server/src/index.mjs) 中挂载；如在大厅卡片上展示实时人数/状态，可在 `/api/clubs/summary` 中补充概览字段。
+3. **直达路径与校验**：如新增顶层短链接（如 `/party`），同步加入 `index.mjs` 的 `tryServeBuiltBbsStatic` 与 `app/client/vite.config.ts` 的 `rewritePortalRoutes`，完成后运行服务端 `node --check` 与客户端 `npm --prefix app/client run build`。

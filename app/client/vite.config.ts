@@ -29,9 +29,35 @@ function serveYsmCharacters(): Plugin {
   };
 }
 
+function rewritePortalRoutes(): Plugin {
+  return {
+    name: "rewrite-portal-routes",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const rawUrl = req.url || "/";
+        const qIdx = rawUrl.indexOf("?");
+        const pathname = (qIdx >= 0 ? rawUrl.slice(0, qIdx) : rawUrl).toLowerCase();
+        const search = qIdx >= 0 ? rawUrl.slice(qIdx) : "";
+        const isClubPortalPath =
+          pathname === "/clubs" ||
+          pathname === "/clubs/" ||
+          (pathname.startsWith("/clubs/") && !pathname.includes(".")) ||
+          pathname === "/party" ||
+          pathname === "/party/" ||
+          pathname === "/chatroom" ||
+          pathname === "/chatroom/";
+        if (isClubPortalPath) {
+          req.url = `/bbs.html${search}`;
+        }
+        next();
+      });
+    },
+  };
+}
+
 export default defineConfig({
   clearScreen: false,
-  plugins: [serveYsmCharacters()],
+  plugins: [serveYsmCharacters(), rewritePortalRoutes()],
   server: {
     port: 5173,
     strictPort: true,

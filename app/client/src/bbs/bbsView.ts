@@ -209,7 +209,10 @@ export class CampusBbsView {
     const drawer = this.container.querySelector<HTMLElement>("#bbs-notif-drawer");
     if (!drawer) return;
     drawer.hidden = !this.notifDrawerOpen;
-    if (!this.notifDrawerOpen) return;
+    if (!this.notifDrawerOpen) {
+      drawer.innerHTML = "";
+      return;
+    }
 
     drawer.innerHTML = `
       <div class="nga-notif-head">

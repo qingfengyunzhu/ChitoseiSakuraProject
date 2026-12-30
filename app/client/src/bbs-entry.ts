@@ -1,6 +1,7 @@
 import "./style.css";
 import "./bbs/bbs.css";
 import "./portal/portal.css";
+import "./portal/clubs/clubs.css";
 import "./themes/sakuraCollegium.css";
 
 import {
@@ -12,6 +13,8 @@ import {
 import { fetchBbsNotifications } from "./bbs/api";
 import { CampusBbsView } from "./bbs/bbsView";
 import { AdminConsoleView } from "./portal/adminView";
+import { ClubsHubView } from "./portal/clubs/clubsView";
+import { resolveClubRoute } from "./portal/clubs/registry";
 import { ContactsView } from "./portal/contactsView";
 import { ProfileDossierView } from "./portal/profileView";
 import { renderResourcesView } from "./portal/resourcesView";
@@ -30,7 +33,7 @@ import {
   type UiThemeId,
 } from "./ui/themeManager";
 
-type PortalTab = "bbs" | "profile" | "contacts" | "resources" | "admin";
+type PortalTab = "bbs" | "clubs" | "profile" | "contacts" | "resources" | "admin";
 
 const rootEl = document.getElementById("bbs-app")!;
 initThemeSystem();
@@ -39,11 +42,30 @@ let currentUser: UserProfile | null = null;
 let currentChar: CharacterCatalogItem | null = null;
 let currentOnline = false;
 let activeTab: PortalTab = "bbs";
+let activeClubAppId: string | null = null;
 let activeDisposable: { dispose: () => void } | null = null;
 let themePopoverOpen = false;
 let popoverOutsideCleanup: (() => void) | null = null;
 let bbsUnreadCount = 0;
 let bbsNotifTimer: number | null = null;
+
+function syncPortalUrl(): void {
+  const basePath = window.location.pathname.endsWith(".html")
+    ? window.location.pathname
+    : "/";
+  const sp = new URLSearchParams();
+  if (activeTab !== "bbs") {
+    sp.set("tab", activeTab);
+  }
+  if (activeTab === "clubs" && activeClubAppId) {
+    sp.set("app", activeClubAppId);
+  }
+  const qs = sp.toString();
+  const nextUrl = qs ? `${basePath}?${qs}` : basePath;
+  if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+    window.history.replaceState({}, "", nextUrl);
+  }
+}
 
 function updatePortalBbsDot(count: number): void {
   bbsUnreadCount = Math.max(0, count);
@@ -219,6 +241,7 @@ function renderPortalShell(): void {
           </div>
           <nav class="portal-tabs">
             <button class="portal-tab ${activeTab === "bbs" ? "active" : ""}" data-tab="bbs">BBS<span id="portal-bbs-dot" class="portal-red-dot" ${bbsUnreadCount > 0 ? "" : "hidden"}></span></button>
+            <button class="portal-tab ${activeTab === "clubs" ? "active" : ""}" data-tab="clubs">社团网站</button>
             <button class="portal-tab ${activeTab === "profile" ? "active" : ""}" data-tab="profile">个人档案</button>
             <button class="portal-tab ${activeTab === "contacts" ? "active" : ""}" data-tab="contacts">通讯录</button>
             <button class="portal-tab ${activeTab === "resources" ? "active" : ""}" data-tab="resources">VR校园资源</button>
@@ -248,11 +271,23 @@ function renderPortalShell(): void {
     btn.onclick = () => {
       closeThemePopover();
       const next = btn.dataset.tab as PortalTab;
-      if (next === activeTab) return;
+      if (next === activeTab) {
+        // Clicking 「社团网站」 while inside a club app returns to the hub
+        if (next === "clubs" && activeClubAppId) {
+          activeClubAppId = null;
+          syncPortalUrl();
+          mountActiveTab();
+        }
+        return;
+      }
       activeTab = next;
+      if (next !== "clubs") {
+        activeClubAppId = null;
+      }
       rootEl
         .querySelectorAll(".portal-tab")
         .forEach((b) => b.classList.toggle("active", (b as HTMLElement).dataset.tab === activeTab));
+      syncPortalUrl();
       mountActiveTab();
     };
   });
@@ -312,6 +347,16 @@ async function mountActiveTab(): Promise<void> {
       compact: false,
       hideHeaderBrand: true,
       onUnreadCountChange: (cnt) => updatePortalBbsDot(cnt),
+    });
+  } else if (activeTab === "clubs") {
+    activeDisposable = new ClubsHubView({
+      container: contentEl,
+      currentUser,
+      initialAppId: activeClubAppId,
+      onAppRouteChange: (appId) => {
+        activeClubAppId = appId;
+        syncPortalUrl();
+      },
     });
   } else if (activeTab === "profile") {
     try {
@@ -376,10 +421,29 @@ async function mountActiveTab(): Promise<void> {
 
 async function boot(): Promise<void> {
   const sp = new URLSearchParams(window.location.search);
+  const clubRoute = resolveClubRoute(window.location.pathname, sp);
+  if (clubRoute.isClubs) {
+    activeTab = "clubs";
+    activeClubAppId = clubRoute.appId;
+  } else {
+    const tabParam = (sp.get("tab") || "").toLowerCase();
+    if (
+      tabParam === "bbs" ||
+      tabParam === "profile" ||
+      tabParam === "contacts" ||
+      tabParam === "resources" ||
+      tabParam === "admin"
+    ) {
+      activeTab = tabParam;
+    }
+  }
+
   const queryToken = sp.get("token");
   if (queryToken) {
     setSavedToken(queryToken);
-    window.history.replaceState({}, "", window.location.pathname);
+    sp.delete("token");
+    const qs = sp.toString();
+    window.history.replaceState({}, "", qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
   }
 
   const token = getSavedToken();
@@ -393,6 +457,7 @@ async function boot(): Promise<void> {
     currentChar = me.character;
     currentOnline = me.online;
     renderPortalShell();
+    syncPortalUrl();
   } catch {
     setSavedToken("");
     showLogin();

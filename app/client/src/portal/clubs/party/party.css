@@ -1,0 +1,1132 @@
+/* ==========================================================================
+   娜歌朵雷的茶话会 — Public Chatroom & Multiplayer Party Games
+   Harmonized with Mondrian Flat (default) & Sakura Collegium (Light / Dark)
+   ========================================================================== */
+
+:root {
+  --party-yes: #15803d;
+  --party-yes-bg: rgba(21, 128, 61, 0.12);
+  --party-no: #d93829;
+  --party-no-bg: rgba(217, 56, 41, 0.12);
+  --party-neutral: #52525b;
+  --party-neutral-bg: rgba(82, 82, 91, 0.12);
+}
+
+.dark {
+  --party-yes: #4ade80;
+  --party-yes-bg: rgba(74, 222, 128, 0.14);
+  --party-no: #f87171;
+  --party-no-bg: rgba(248, 113, 113, 0.14);
+  --party-neutral: #94a3b8;
+  --party-neutral-bg: rgba(148, 163, 184, 0.15);
+}
+
+.party-page {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px max(16px, calc((100% - 1320px) / 2)) 20px;
+  overflow-y: auto;
+  background: var(--background);
+  color: var(--foreground);
+  user-select: text;
+}
+
+.party-btn-compact {
+  height: 32px;
+  min-height: 32px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.party-inline-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.party-stack-sm {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.party-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.party-truncate {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 180px;
+}
+
+.party-card-label {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--card-foreground);
+}
+
+/* ==================== Top Bar ==================== */
+.party-topbar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  padding: 10px 14px;
+  background: var(--popover);
+  color: var(--card-foreground);
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.party-topbar-left,
+.party-topbar-right {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.party-title-group {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.party-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.party-title::before {
+  content: "";
+  width: 5px;
+  height: 16px;
+  background: var(--primary);
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.party-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--sidebar);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.party-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--muted-foreground);
+}
+
+.party-status-dot.online {
+  background: var(--party-yes);
+}
+
+.party-me-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px 3px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: var(--sidebar);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.party-rename-inline {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.party-input,
+.party-textarea {
+  width: 100%;
+  padding: 8px 11px;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--foreground);
+  background: var(--background);
+  border: 1.5px solid var(--input, var(--border));
+  border-radius: var(--radius);
+}
+
+.party-input:focus,
+.party-textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+  background: var(--popover);
+}
+
+.party-input-sm {
+  width: 140px;
+  height: 32px;
+  padding: 4px 9px;
+  font-size: 13px;
+}
+
+.party-input-num {
+  width: 74px;
+  height: 34px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.party-host-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.party-seg {
+  display: inline-flex;
+  background: var(--popover);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.party-seg-btn {
+  min-height: 32px;
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+}
+
+.party-seg-btn:hover:not(:disabled) {
+  color: var(--foreground);
+}
+
+.party-seg-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.party-seg-btn.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.party-host-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12.5px;
+  font-weight: 700;
+  padding: 0 4px;
+  color: var(--card-foreground);
+}
+
+/* ==================== Mobile / Landscape View Switcher ==================== */
+.party-mobile-switcher {
+  display: none;
+  flex-shrink: 0;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+
+.party-mobile-tab {
+  min-height: 36px;
+  padding: 6px 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  background: var(--popover);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.party-mobile-tab.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+/* ==================== Main Split Grid ==================== */
+.party-grid {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1.32fr) minmax(330px, 1fr);
+  gap: 14px;
+  align-items: stretch;
+}
+
+.party-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--popover);
+  color: var(--card-foreground);
+  border: 2px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-sm);
+  overflow: hidden;
+}
+
+.party-tabs-bar {
+  flex-shrink: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 12px;
+  background: var(--sidebar);
+  border-bottom: 1.5px solid var(--border);
+}
+
+.party-tab-btn {
+  min-height: 36px;
+  padding: 6px 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--muted-foreground);
+  background: var(--popover);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.party-tab-btn:hover {
+  color: var(--foreground);
+  border-color: var(--border-strong);
+}
+
+.party-tab-btn.active {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.party-game-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.party-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.party-section-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.party-sub-card {
+  padding: 13px 14px;
+  background: var(--sidebar);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.party-muted {
+  color: var(--muted-foreground);
+  font-size: 12.5px;
+}
+
+.party-warn-text {
+  color: var(--destructive);
+  font-size: 13.5px;
+}
+
+/* ==================== Game 1: Dice Truth or Dare ==================== */
+.party-dice-result {
+  padding: 16px;
+  text-align: center;
+  background: var(--sidebar);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.party-dice-rolling {
+  color: var(--primary);
+}
+
+.party-dice-vs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.party-dice-winner {
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  border: 2px solid var(--party-yes);
+  background: var(--party-yes-bg);
+}
+
+.party-dice-loser {
+  padding: 6px 12px;
+  border-radius: var(--radius);
+  border: 2px solid var(--party-no);
+  background: var(--party-no-bg);
+}
+
+.party-dice-rolls-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+}
+
+.party-die-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 10px;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.party-die-val {
+  font-size: 15px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.party-lb-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.party-lb-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.party-lb-col-title {
+  font-weight: 700;
+}
+
+.party-lb-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+
+/* ==================== Game 2: Two Truths & A Lie ==================== */
+.party-opt-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.party-opt-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  font-weight: 700;
+  font-size: 13px;
+  background: var(--popover);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  flex-shrink: 0;
+}
+
+.party-secret-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.party-vote-card {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  text-align: left;
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--foreground);
+  background: var(--popover);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  cursor: pointer;
+}
+
+.party-vote-card:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.party-vote-card:disabled {
+  cursor: default;
+}
+
+.party-vote-card.selected {
+  border: 2px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, var(--popover));
+  font-weight: 700;
+}
+
+.party-vote-card-result {
+  cursor: default;
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.party-vote-card.revealed-hit {
+  border: 2px solid var(--party-yes);
+  background: var(--party-yes-bg);
+}
+
+.party-vote-text {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.party-reveal-title {
+  font-size: 15px;
+  color: var(--card-foreground);
+}
+
+.party-settle-box {
+  padding: 10px 12px;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.party-settle-line {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.party-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.party-mini-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--popover);
+  color: var(--card-foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  flex-shrink: 0;
+}
+
+.party-mini-chip.done {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+/* ==================== Game 3: Turtle Soup ==================== */
+.party-soup-surface {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.party-soup-quote {
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.party-soup-ended-title {
+  color: var(--party-yes);
+  font-size: 14.5px;
+}
+
+.party-soup-propose-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.party-soup-propose-row .party-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.party-progress-track {
+  width: 100%;
+  height: 7px;
+  background: var(--popover);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.party-progress-fill {
+  height: 100%;
+  background: var(--primary);
+  transition: width 0.12s linear;
+}
+
+.sakura-still .party-progress-fill {
+  transition: none;
+}
+
+.party-ans-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.party-ans-btn {
+  min-height: 36px;
+  min-width: 68px;
+  padding: 6px 16px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius);
+  cursor: pointer;
+}
+
+.party-ans-btn:hover {
+  filter: brightness(1.08);
+}
+
+.party-ans-yes {
+  background: var(--party-yes);
+}
+
+.party-ans-no {
+  background: var(--party-no);
+}
+
+.party-ans-irr {
+  background: var(--party-neutral);
+}
+
+.dark .party-ans-yes,
+.dark .party-ans-no,
+.dark .party-ans-irr {
+  color: #111111;
+}
+
+.party-q-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.party-q-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: var(--radius);
+}
+
+.party-q-content {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.party-q-text {
+  font-size: 13.5px;
+  word-break: break-word;
+}
+
+.party-q-row.is-yes {
+  border: 2px solid var(--party-yes);
+  background: var(--party-yes-bg);
+}
+
+.party-q-row.is-no {
+  border: 2px solid var(--party-no);
+  background: var(--party-no-bg);
+}
+
+.party-q-row.is-irrelevant {
+  border: 2px solid var(--party-neutral);
+  background: var(--party-neutral-bg);
+}
+
+.party-q-badge {
+  padding: 3px 10px;
+  border-radius: var(--radius);
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  flex-shrink: 0;
+}
+
+.dark .party-q-badge {
+  color: #111111;
+}
+
+.party-q-row.is-yes .party-q-badge {
+  background: var(--party-yes);
+}
+
+.party-q-row.is-no .party-q-badge {
+  background: var(--party-no);
+}
+
+.party-q-row.is-irrelevant .party-q-badge {
+  background: var(--party-neutral);
+}
+
+/* ==================== Right Column: Public Chat & Roster ==================== */
+.party-right-body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.party-right-body[hidden] {
+  display: none;
+}
+
+.party-chat-stream {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.party-sys-msg {
+  align-self: center;
+  max-width: 92%;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  background: var(--sidebar);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  text-align: center;
+}
+
+.party-msg-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+}
+
+.party-msg-item.mine {
+  flex-direction: row-reverse;
+}
+
+.party-avatar {
+  width: 34px;
+  height: 34px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #ffffff;
+  flex-shrink: 0;
+  overflow: hidden;
+  position: relative;
+}
+
+.party-avatar-sm {
+  width: 28px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.party-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  position: absolute;
+  inset: 0;
+}
+
+.party-msg-col {
+  max-width: 78%;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.party-msg-item.mine .party-msg-col {
+  align-items: flex-end;
+}
+
+.party-msg-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+}
+
+.party-msg-bubble {
+  padding: 8px 12px;
+  background: var(--sidebar);
+  color: var(--foreground);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  font-size: 13.5px;
+  line-height: 1.55;
+  word-break: break-word;
+}
+
+.party-msg-bubble .md-para {
+  margin: 0;
+}
+
+.party-msg-item.mine .party-msg-bubble {
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border-color: var(--primary);
+}
+
+.party-msg-item.mine .party-msg-bubble .md-link {
+  color: inherit;
+}
+
+.party-msg-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.party-msg-images img {
+  max-width: 160px;
+  max-height: 140px;
+  border-radius: var(--radius);
+  object-fit: cover;
+  cursor: zoom-in;
+  border: 1px solid var(--border);
+}
+
+.party-msg-del {
+  font-size: 11.5px;
+  color: var(--muted-foreground);
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.party-msg-del:hover {
+  color: var(--destructive);
+}
+
+.party-chat-composer {
+  flex-shrink: 0;
+  padding: 10px 12px;
+  border-top: 1.5px solid var(--border);
+  background: var(--sidebar);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.party-composer-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+}
+
+.party-roster-pane {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.party-roster-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 11px;
+  background: var(--sidebar);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.party-roster-item.is-me {
+  border-color: var(--primary);
+}
+
+.party-roster-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.party-roster-name {
+  font-size: 13.5px;
+}
+
+.party-roster-score {
+  font-size: 14px;
+  flex-shrink: 0;
+}
+
+.party-streak-pill {
+  padding: 2px 7px;
+  border-radius: var(--radius);
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--popover);
+  border: 1px solid var(--border);
+}
+
+.party-streak-pill.buff {
+  background: var(--party-yes);
+  color: #ffffff;
+  border-color: var(--party-yes);
+}
+
+.dark .party-streak-pill.buff {
+  color: #111111;
+}
+
+/* ==================== Toast & Image Lightbox ==================== */
+.party-toast {
+  position: fixed;
+  top: 66px;
+  right: 18px;
+  z-index: 900;
+  padding: 9px 15px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--primary);
+  color: var(--primary-foreground);
+  border: 1.5px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-md);
+}
+
+.party-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.8);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.party-lightbox-inner {
+  position: relative;
+  max-width: min(94vw, 1100px);
+  max-height: 90vh;
+}
+
+.party-lightbox-inner img {
+  display: block;
+  max-width: 100%;
+  max-height: 90vh;
+  object-fit: contain;
+  border: 2px solid #ffffff;
+}
+
+.party-lightbox-close {
+  position: absolute;
+  top: -14px;
+  right: -14px;
+  width: 34px;
+  height: 34px;
+  border: 2px solid #ffffff;
+  background: #111111;
+  color: #ffffff;
+  font-size: 20px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+/* ==================== Narrow & Mobile Landscape Responsive ==================== */
+@media (max-width: 980px), (orientation: landscape) and (max-height: 540px) {
+  .party-page {
+    padding: 10px 12px 12px;
+    gap: 8px;
+    overflow: hidden;
+  }
+
+  .party-topbar {
+    padding: 8px 10px;
+    gap: 6px 10px;
+  }
+
+  .party-mobile-switcher {
+    display: grid;
+  }
+
+  .party-right-tabs-desktop {
+    display: none;
+  }
+
+  .party-grid {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .party-page[data-mobile-pane="game"] .party-panel-right {
+    display: none;
+  }
+
+  .party-page[data-mobile-pane="chat"] .party-panel-game,
+  .party-page[data-mobile-pane="roster"] .party-panel-game {
+    display: none;
+  }
+
+  .party-game-body {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .party-lb-two {
+    grid-template-columns: 1fr;
+  }
+
+  .party-soup-propose-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .party-topbar {
+    padding: 6px 10px;
+  }
+
+  .party-title {
+    font-size: 14px;
+  }
+
+  .party-mobile-tab,
+  .party-tab-btn {
+    min-height: 32px;
+    padding: 4px 10px;
+    font-size: 12.5px;
+  }
+
+  .party-chat-composer {
+    padding: 6px 10px;
+  }
+
+  .party-chat-composer .dm-textarea {
+    min-height: 36px;
+    padding: 6px 10px;
+  }
+
+  .party-chat-composer .dm-send-btn {
+    height: 36px;
+  }
+}

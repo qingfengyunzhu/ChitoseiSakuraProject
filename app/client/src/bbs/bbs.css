@@ -1559,6 +1559,14 @@
   pointer-events: none;
 }
 
+.nga-notif-badge[hidden],
+.nga-notif-drawer[hidden],
+.portal-red-dot[hidden],
+.hud-phone-red-dot[hidden],
+.phone-app-red-dot[hidden] {
+  display: none !important;
+}
+
 .nga-notif-drawer {
   margin: 0 max(24px, calc((100% - 1100px) / 2)) 10px;
   border: 1.5px solid var(--border);

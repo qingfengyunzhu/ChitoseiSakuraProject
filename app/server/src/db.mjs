@@ -290,6 +290,32 @@ export function openDatabase(dbPath = DB_PATH) {
 
     CREATE INDEX IF NOT EXISTS idx_bbs_notif_recipient
       ON bbs_notifications(recipient_qq, is_read, created_at DESC);
+
+    -- Club Site: Tea Party Public Chatroom & Multiplayer Party Game Stats
+    CREATE TABLE IF NOT EXISTS public_chat_messages (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      room_id TEXT NOT NULL DEFAULT 'main',
+      author_qq TEXT NOT NULL,
+      author_nickname TEXT NOT NULL,
+      author_char_name TEXT NOT NULL DEFAULT '',
+      kind TEXT NOT NULL DEFAULT 'user',
+      content TEXT NOT NULL DEFAULT '',
+      images_json TEXT NOT NULL DEFAULT '[]',
+      created_at INTEGER NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_public_chat_room_time
+      ON public_chat_messages(room_id, created_at DESC, id DESC);
+
+    CREATE TABLE IF NOT EXISTS party_player_stats (
+      qq TEXT PRIMARY KEY REFERENCES users(qq) ON DELETE CASCADE,
+      party_nickname TEXT NOT NULL DEFAULT '',
+      dice_max_count INTEGER NOT NULL DEFAULT 0,
+      dice_min_count INTEGER NOT NULL DEFAULT 0,
+      tl_score INTEGER NOT NULL DEFAULT 0,
+      tl_streak INTEGER NOT NULL DEFAULT 0,
+      updated_at INTEGER NOT NULL
+    );
   `);
 
   // Safe backwards-compatible migrations for live production campus.db
@@ -302,6 +328,7 @@ export function openDatabase(dbPath = DB_PATH) {
   ensureColumn("direct_messages", "images_json", "images_json TEXT NOT NULL DEFAULT '[]'");
   ensureColumn("users", "avatar_url", "avatar_url TEXT NOT NULL DEFAULT ''");
   ensureColumn("bbs_posts", "edited_at", "edited_at INTEGER");
+  ensureColumn("party_player_stats", "party_nickname", "party_nickname TEXT NOT NULL DEFAULT ''");
 
   return db;
 }
